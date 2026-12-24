@@ -303,7 +303,15 @@ try {
   step('the app, and the driver');
   if (!existsSync(electron)) throw new Error(`no Electron at ${electron}: run node node_modules/electron/install.js first`);
   const log = openSync(join(out, 'electron.log'), 'w');
-  const app = spawn(electron, [repo, '--remote-debugging-port=9222', '--remote-allow-origins=*'], { env, stdio: ['ignore', log, log] });
+  // A runner has no one at its screen, so macOS reports the window as hidden and Chromium stops
+  // drawing it. A style left from the "connecting" animation then lingered (the dot read amber
+  // while the page said connected). These switches keep it drawing, as browser test tools do;
+  // they are for this test only, not the app.
+  const app = spawn(
+    electron,
+    [repo, '--remote-debugging-port=9222', '--remote-allow-origins=*', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'],
+    { env, stdio: ['ignore', log, log] },
+  );
   app.on('error', (error) => console.log(`the app did not start: ${error.message}`));
   children.push(app);
   status = spawnSync(process.execPath, [join(here, 'driver.mjs')], { env, stdio: 'inherit' }).status ?? 1;
