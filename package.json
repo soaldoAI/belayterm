@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:real-aws": "vitest run --config vitest.real.config.ts",
     "test:e2e": "node test/e2e/run.mjs",
     "check-host": "npm run build:main --silent && node scripts/check-host.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit",
