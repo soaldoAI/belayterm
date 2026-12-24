@@ -1,0 +1,374 @@
+/**
+ * File → Preferences… (⌘,), and the gear in the sidebar.
+ *
+ * Three things, all read from main and none invented here:
+ *  - Appearance: the same choice as View → Appearance. Main owns it (`nativeTheme`), so the
+ *    switch shows what main reports and changes it only through `settings:setAppearance`.
+ *  - Updates: whether main checks GitHub (every four hours) for a newer release (update-check.ts).
+ *  - Connections: every host in `~/.ssh/config`, with how that file says to reach it, whether
+ *    it is shown in the sidebar (RTM F-12), and a Test that logs in and out again (F-12a).
+ *    The config itself is read-only here; editing hosts is the Add host dialog's job
+ *    (DESIGN §4.2), and changing the file belongs to the user's editor.
+ */
+
+import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import type { Appearance, HostChoice, UpdateState } from '../../shared/ipc';
+import { HOST_STATE_GLYPH, HOST_STATE_LABEL, describeReason } from '../hostStatus';
+import type { Host } from '../types';
+import { Dialog } from './Dialog';
+import { advanceTest, startTest, TEST_CONCURRENCY, type HostTest } from './host-tests';
+import './SettingsDialog.css';
+
+export type AppearanceState =
+  | { status: 'loading' }
+  | { status: 'unavailable' }
+  | { status: 'ready'; appearance: Appearance };
+
+interface SettingsDialogProps {
+  hosts: readonly Host[];
+  appearance: AppearanceState;
+  onSetAppearance: (appearance: Appearance) => void;
+  /** Null until main has answered, or when this build's preload has no update check. */
+  updates: UpdateState | null;
+  onSetUpdateCheck: (enabled: boolean) => void;
+  /** Which hosts the sidebar shows (RTM F-12). */
+  onChooseHosts: (choice: HostChoice) => void;
+  /** Test connects and disconnects through the sidebar's own path. */
+  onConnectHost: (host: Host) => void;
+  onDisconnectHost: (host: Host) => void;
+  /** RTM F-12b: only for hosts main says belayterm can edit. */
+  onEditHost: (host: Host) => void;
+  onClose: () => void;
+}
+
+const APPEARANCE_CHOICES: readonly { value: Appearance; label: string }[] = [
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'Same as system' },
+];
+
+/** How the config says to get there, in words. ProxyCommand wins, as it does in `ssh`. */
+export function routeText(host: Host): string {
+  if (host.usesProxyCommand) {
+    return 'Proxy command';
+  }
+  if (host.jumpHosts.length > 0) {
+    return `Via ${host.jumpHosts.join(' → ')}`;
+  }
+  return 'Direct';
+}
+
+function AppearanceSwitch({
+  state,
+  onChange,
+}: {
+  state: AppearanceState;
+  onChange: (appearance: Appearance) => void;
+}): JSX.Element {
+  if (state.status === 'unavailable') {
+    return <p className="bt-settings__note">Appearance is kept by the main process, and this window has no bridge to it.</p>;
+  }
+  return (
+    <div className="bt-settings__segmented" role="radiogroup" aria-label="Appearance">
+      {APPEARANCE_CHOICES.map((choice) => {
+        const checked = state.status === 'ready' && state.appearance === choice.value;
+        return (
+          <button
+            key={choice.value}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            className="bt-settings__segment"
+            data-value={choice.value}
+            disabled={state.status === 'loading'}
+            onClick={() => onChange(choice.value)}
+          >
+            {choice.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Tests in progress and their answers, by host id; and the hosts waiting for Test all. */
+function useHostTests(
+  hosts: readonly Host[],
+  connect: (host: Host) => void,
+  disconnect: (host: Host) => void,
+): { tests: ReadonlyMap<string, HostTest>; test: (host: Host) => void; testAll: () => void; busy: boolean } {
+  const [tests, setTests] = useState<ReadonlyMap<string, HostTest>>(new Map());
+  const [queue, setQueue] = useState<readonly string[]>([]);
+  const [tick, setTick] = useState(0);
+
+  const running = [...tests.values()].filter((test) => test.phase === 'running').length;
+
+  function begin(host: Host): void {
+    const test = startTest(host, Date.now());
+    setTests((previous) => new Map(previous).set(host.id, test));
+    if (test.phase === 'running') {
+      connect(host);
+    }
+  }
+
+  // Every host change, and a slow tick for the give-up time: move each running test on.
+  useEffect(() => {
+    const now = Date.now();
+    let changed = false;
+    const next = new Map(tests);
+    for (const [id, test] of tests) {
+      const host = hosts.find((candidate) => candidate.id === id);
+      if (host === undefined || test.phase !== 'running') {
+        continue;
+      }
+      const advanced = advanceTest(test, host, now);
+      if (advanced !== test) {
+        next.set(id, advanced);
+        changed = true;
+        // It was not connected before the test, so the test leaves it as it found it.
+        if (advanced.phase === 'done' && host.state === 'connected') {
+          disconnect(host);
+        }
+      }
+    }
+    if (changed) {
+      setTests(next);
+    }
+  }, [hosts, tests, tick, disconnect]);
+
+  useEffect(() => {
+    if (running === 0) {
+      return;
+    }
+    const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+
+  // Test all: start the next ones as earlier ones finish, a few at a time.
+  useEffect(() => {
+    if (queue.length === 0 || running >= TEST_CONCURRENCY) {
+      return;
+    }
+    const [id, ...rest] = queue;
+    setQueue(rest);
+    const host = hosts.find((candidate) => candidate.id === id);
+    if (host !== undefined) {
+      begin(host);
+    }
+    // Runs on the queue and the count only: `begin` and `hosts` are read as they are now.
+  }, [queue, running]);
+
+  return {
+    tests,
+    test: begin,
+    testAll: () => setQueue(hosts.map((host) => host.id)),
+    busy: running > 0 || queue.length > 0,
+  };
+}
+
+function ConnectionsTable({
+  hosts,
+  onChooseHosts,
+  onConnectHost,
+  onDisconnectHost,
+  onEditHost,
+}: {
+  hosts: readonly Host[];
+  onChooseHosts: (choice: HostChoice) => void;
+  onConnectHost: (host: Host) => void;
+  onDisconnectHost: (host: Host) => void;
+  onEditHost: (host: Host) => void;
+}): JSX.Element {
+  const { tests, test, testAll, busy } = useHostTests(hosts, onConnectHost, onDisconnectHost);
+  if (hosts.length === 0) {
+    return <p className="bt-settings__note">No hosts in ~/.ssh/config yet.</p>;
+  }
+  const shownCount = hosts.filter((host) => host.shown).length;
+
+  function setShown(host: Host, shown: boolean): void {
+    const aliases = hosts.filter((other) => (other.id === host.id ? shown : other.shown)).map((other) => other.alias);
+    onChooseHosts({ aliases });
+  }
+
+  return (
+    <>
+      <div className="bt-settings__toolbar">
+        <span className="bt-settings__note">
+          Showing {shownCount} of {hosts.length} in the sidebar.
+        </span>
+        {shownCount < hosts.length ? (
+          <button type="button" className="bt-button" onClick={() => onChooseHosts({ all: true })}>
+            Show all
+          </button>
+        ) : null}
+        <button type="button" className="bt-button" onClick={testAll} disabled={busy}>
+          {busy ? 'Testing…' : 'Test all'}
+        </button>
+      </div>
+      <div className="bt-settings__tablewrap">
+        <table className="bt-settings__table">
+          <thead>
+            <tr>
+              <th scope="col">Show</th>
+              <th scope="col">Host</th>
+              <th scope="col">Address</th>
+              <th scope="col">User</th>
+              <th scope="col">Port</th>
+              <th scope="col">Route</th>
+              <th scope="col">Key</th>
+              <th scope="col">Status</th>
+              <th scope="col">
+                <span className="bt-sr-only">Test and edit</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {hosts.map((host) => {
+              const reason = describeReason(host);
+              const result = tests.get(host.id);
+              return (
+                <tr key={host.id} data-host={host.alias} data-shown={host.shown}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={host.shown}
+                      aria-label={`Show ${host.alias} in the sidebar`}
+                      onChange={(event) => setShown(host, event.currentTarget.checked)}
+                    />
+                  </td>
+                  <th scope="row">{host.alias}</th>
+                  <td>{host.address}</td>
+                  <td>{host.user}</td>
+                  <td>{host.port}</td>
+                  <td>{routeText(host)}</td>
+                  <td>{host.keyFiles.length > 0 ? host.keyFiles.join(', ') : 'Any key in the agent'}</td>
+                  <td
+                    className="bt-settings__status"
+                    data-state={host.state}
+                    data-test={result === undefined ? undefined : result.phase === 'running' ? 'running' : result.ok ? 'ok' : 'failed'}
+                    title={reason ?? undefined}
+                    aria-live="polite"
+                  >
+                    {result?.phase === 'done' ? (
+                      <>
+                        <span aria-hidden="true" className="bt-settings__glyph">
+                          {result.ok ? '✓' : '✕'}
+                        </span>{' '}
+                        {result.text}
+                      </>
+                    ) : result?.phase === 'running' ? (
+                      'testing…'
+                    ) : (
+                      <>
+                        <span aria-hidden="true" className="bt-settings__glyph">
+                          {HOST_STATE_GLYPH[host.state]}
+                        </span>{' '}
+                        {HOST_STATE_LABEL[host.state]}
+                        {/* "failed" alone is a dead end; the reason is on screen, as in the sidebar. */}
+                        {reason !== null && (host.state === 'failed' || host.state === 'offline') ? `: ${reason}` : null}
+                      </>
+                    )}
+                  </td>
+                  <td className="bt-settings__actions">
+                    <button
+                      type="button"
+                      className="bt-button bt-settings__test"
+                      disabled={result?.phase === 'running'}
+                      onClick={() => test(host)}
+                      aria-label={`Test ${host.alias}`}
+                    >
+                      Test
+                    </button>
+                    {host.editable ? (
+                      <button
+                        type="button"
+                        className="bt-button bt-settings__edit"
+                        onClick={() => onEditHost(host)}
+                        aria-label={`Edit ${host.alias}`}
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+export function SettingsDialog({
+  hosts,
+  appearance,
+  onSetAppearance,
+  updates,
+  onSetUpdateCheck,
+  onChooseHosts,
+  onConnectHost,
+  onDisconnectHost,
+  onEditHost,
+  onClose,
+}: SettingsDialogProps): JSX.Element {
+  return (
+    <Dialog
+      title="Settings"
+      wide
+      onDismiss={onClose}
+      footer={
+        <button type="button" className="bt-button bt-button--primary" onClick={onClose} autoFocus>
+          Done
+        </button>
+      }
+    >
+      <section className="bt-settings__section" aria-labelledby="bt-settings-appearance">
+        <h3 id="bt-settings-appearance" className="bt-settings__heading">
+          Appearance
+        </h3>
+        <AppearanceSwitch state={appearance} onChange={onSetAppearance} />
+      </section>
+
+      <section className="bt-settings__section" aria-labelledby="bt-settings-updates">
+        <h3 id="bt-settings-updates" className="bt-settings__heading">
+          Updates
+        </h3>
+        <label className="bt-settings__check">
+          <input
+            type="checkbox"
+            checked={updates?.enabled ?? false}
+            disabled={updates === null}
+            onChange={(event) => onSetUpdateCheck(event.currentTarget.checked)}
+          />{' '}
+          Tell me when a new version is available
+        </label>
+        <p className="bt-settings__note">
+          Every few hours belayterm asks GitHub for the latest release number. It sends nothing about
+          you or your hosts, and never installs anything by itself.
+        </p>
+      </section>
+
+      <section className="bt-settings__section" aria-labelledby="bt-settings-connections">
+        <h3 id="bt-settings-connections" className="bt-settings__heading">
+          Connections
+        </h3>
+        <p className="bt-settings__note">
+          Read from <code>~/.ssh/config</code>, which stays the one place they are defined. Choosing
+          which to show changes nothing there. Test logs in and out again, to say whether a host
+          works and why not. Hosts you added in belayterm have Edit; edit the others in{' '}
+          <code>~/.ssh/config</code> itself. belayterm uses your SSH agent and never stores keys or
+          passwords.
+        </p>
+        <ConnectionsTable
+          hosts={hosts}
+          onChooseHosts={onChooseHosts}
+          onConnectHost={onConnectHost}
+          onDisconnectHost={onDisconnectHost}
+          onEditHost={onEditHost}
+        />
+      </section>
+    </Dialog>
+  );
+}

@@ -1,0 +1,99 @@
+.bt-dialog {
+  padding: 0;
+  max-width: min(32rem, calc(100vw - 2rem));
+  background: transparent;
+  border: 0;
+  color: var(--bt-text);
+}
+
+.bt-dialog--wide {
+  width: min(56rem, calc(100vw - 2rem));
+  max-width: min(56rem, calc(100vw - 2rem));
+}
+
+.bt-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.bt-dialog__card {
+  background: var(--bt-bg-raised);
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius-lg);
+  box-shadow: var(--bt-shadow-dialog);
+  padding: 1rem 1.125rem 0.875rem;
+}
+
+.bt-dialog__title {
+  margin: 0 0 0.6rem;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.bt-dialog__body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.bt-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+/* Shared button shapes. Dialogs are the only place in Phase 1 with real buttons, so they
+   live here rather than in a global sheet nothing else would use. */
+.bt-button {
+  padding: 0.35rem 0.85rem;
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font-size: 13px;
+}
+
+.bt-button:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-button--primary {
+  background: var(--bt-accent);
+  border-color: var(--bt-accent);
+  color: var(--bt-text-on-accent);
+}
+
+.bt-button--primary:hover {
+  background: var(--bt-accent-hover);
+  border-color: var(--bt-accent-hover);
+}
+
+/*
+ * Destructive styling appears only once the user has actually chosen the destructive option,
+ * so the dialog never opens wearing a red button.
+ */
+.bt-button--danger {
+  background: var(--bt-bg);
+  border-color: var(--bt-danger);
+  color: var(--bt-danger);
+  font-weight: 600;
+}
+
+.bt-button--danger:hover {
+  background: var(--bt-danger);
+  border-color: var(--bt-danger);
+  color: var(--bt-text-on-accent);
+}
+
+/*
+ * Degraded mode for a host with no `showModal` (see Dialog.tsx). An `open` but non-modal
+ * `<dialog>` is laid out in flow, so it needs positioning by hand; there is no `::backdrop`
+ * either, hence the heavier shadow to separate it from the page.
+ */
+.bt-dialog[data-native-modal='false'] {
+  position: fixed;
+  inset: 0;
+  width: fit-content;
+  height: fit-content;
+  margin: auto;
+  z-index: 100;
+}

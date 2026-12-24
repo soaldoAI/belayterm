@@ -1,0 +1,6 @@
+user alice
+hostname both.example.com
+port 22
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
+proxycommand nc %h %p

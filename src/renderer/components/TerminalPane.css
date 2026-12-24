@@ -1,0 +1,69 @@
+.bt-terminal {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+  background: var(--bt-terminal-bg);
+  overflow: hidden;
+}
+
+.bt-terminal--live:focus {
+  outline: none;
+}
+
+.bt-terminal__note {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  background: var(--bt-bg-sunken);
+  border-bottom: 1px solid var(--bt-border);
+  color: var(--bt-text-muted);
+  font-size: 11px;
+}
+
+.bt-terminal__screens {
+  position: relative;
+  min-height: 0;
+  /* Grid row 2 even when there is no note above it. */
+  grid-row: 2;
+}
+
+/*
+ * The box a terminal measures for its size (the fit addon reads its padding-free content
+ * box). Absolutely filled, so a terminal drawn larger than the space — tmux sized the window
+ * for a bigger client — is clipped rather than pushing the layout around.
+ */
+.bt-xterm {
+  position: absolute;
+  inset: 0.5rem 0.25rem 0.25rem 0.75rem;
+  overflow: hidden;
+}
+
+.bt-xterm[hidden] {
+  display: none;
+}
+
+/* xterm's own focus ring is none; the frame shows where the keyboard is instead. */
+.bt-terminal--live:has(.xterm.focus) {
+  box-shadow: inset 0 0 0 1px var(--bt-border-strong);
+}
+
+/*
+ * xterm.js 6 colours its scrollbar from a <style> it writes at run time. Restated here, from
+ * the tokens, so it still looks right on a page where that element is not allowed to apply.
+ */
+.bt-xterm .xterm .xterm-scrollable-element > .scrollbar > .slider {
+  background: color-mix(in srgb, var(--bt-text-muted) 35%, transparent);
+}
+
+.bt-terminal--empty {
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+
+.bt-terminal__empty-text {
+  margin: 0;
+  max-width: 32rem;
+  text-align: center;
+  color: var(--bt-text-muted);
+  white-space: pre-line;
+}

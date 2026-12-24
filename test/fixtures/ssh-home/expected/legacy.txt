@@ -1,0 +1,6 @@
+user alice
+hostname legacy.example.com
+port 22
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
+proxycommand ssh -W %h:%p "bastion"   # not a comment: part of the command

@@ -1,0 +1,71 @@
+.bt-close__context {
+  margin: 0 0 0.5rem;
+  color: var(--bt-text);
+}
+
+.bt-close__hint {
+  margin: 0 0 0.75rem;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-close__choices {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bt-close__choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+}
+
+.bt-close__choice:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-close__choice:has(input:checked) {
+  border-color: var(--bt-border-strong);
+  background: var(--bt-bg-sunken);
+}
+
+.bt-close__choice input {
+  margin: 0.15rem 0 0;
+}
+
+.bt-close__choice-text {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.bt-close__choice-detail {
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-close__ends {
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-close__ends code {
+  font-family: var(--bt-font-mono);
+  font-size: 11px;
+  color: var(--bt-text);
+}
+
+.bt-close__remember {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}

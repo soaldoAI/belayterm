@@ -1,0 +1,395 @@
+/*
+ * Every child has its own row, so only the host list ever scrolls. With three rows and the
+ * "+" note open, the note took the stretchy row and the list grew past the window; focusing
+ * a host lower down then scrolled the whole app, hiding the header and leaving a blank band
+ * at the bottom (seen on macOS, 2026-12-23).
+ */
+.bt-sidebar {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bt-bg-sunken);
+  border-right: 1px solid var(--bt-border);
+}
+
+.bt-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-sidebar__title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bt-text-muted);
+}
+
+.bt-iconbutton {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--bt-radius);
+  color: var(--bt-text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.bt-iconbutton:hover:not([aria-disabled='true']) {
+  background: var(--bt-bg-hover);
+  border-color: var(--bt-border);
+  color: var(--bt-text);
+}
+
+/* Still focusable, still explains itself — just visibly not ready. */
+.bt-iconbutton[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
+.bt-tree {
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.bt-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bt-tree__host,
+.bt-tree__session {
+  /* The treeitem itself holds focus, so the outline belongs on the row, inset to survive
+     the scroll container's clipping. */
+  border-radius: var(--bt-radius);
+}
+
+.bt-tree__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.75rem;
+  min-height: 1.6rem;
+}
+
+.bt-tree__host > .bt-tree__row:hover,
+.bt-tree__session > .bt-tree__row:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-tree__state {
+  font-size: 10px;
+  line-height: 1;
+  color: var(--bt-status-running);
+}
+
+.bt-tree__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bt-text);
+}
+
+.bt-tree__host > .bt-tree__row .bt-tree__name {
+  font-weight: 600;
+}
+
+.bt-tree__count {
+  flex: 0 0 auto;
+  min-width: 1.1rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--bt-text-muted);
+}
+
+.bt-tree__count--none {
+  color: var(--bt-text-faint);
+}
+
+/*
+ * One look per connection state. Colour is never the only signal: each state also has its
+ * own glyph (hostStatus.ts) and its own words for a screen reader.
+ *
+ * Idle and offline hosts are greyed but still legible and still in place (DESIGN §4.1).
+ * Greyed means "nothing is connected", not "disabled" — the row still focuses, and Return
+ * on it connects.
+ */
+.bt-tree__host[data-state='idle'] .bt-tree__state,
+.bt-tree__host[data-state='offline'] .bt-tree__state {
+  color: var(--bt-text-faint);
+}
+
+.bt-tree__host[data-state='idle'] .bt-tree__name,
+.bt-tree__host[data-state='offline'] .bt-tree__name {
+  color: var(--bt-text-faint);
+  font-weight: 500;
+}
+
+.bt-tree__host[data-state='connecting'] .bt-tree__state {
+  color: var(--bt-status-awaiting);
+  animation: bt-pulse 1s ease-in-out infinite alternate;
+}
+
+/* Green, and only for a verified, authenticated connection. */
+.bt-tree__host[data-state='connected'] .bt-tree__state {
+  color: var(--bt-status-connected);
+}
+
+.bt-tree__reason--progress {
+  color: var(--bt-status-awaiting);
+}
+
+@keyframes bt-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-tree__host[data-state='connecting'] .bt-tree__state {
+    animation: none;
+  }
+}
+
+.bt-tree__host[data-state='failed'] .bt-tree__state {
+  color: var(--bt-status-failed);
+}
+
+/* Why it failed, under the name. Wraps rather than truncating: the reason is the content. */
+.bt-tree__reason {
+  display: block;
+  padding: 0 0.75rem 0.3rem 1.75rem;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--bt-text-muted);
+}
+
+/*
+ * A changed or revoked host key (CLAUDE.md security rule 5: "loud"). The only row in the
+ * sidebar that gets a filled border, so it cannot be mistaken for an ordinary failure.
+ */
+.bt-tree__host[data-alarm='true'] {
+  box-shadow: inset 3px 0 0 var(--bt-danger);
+}
+
+.bt-tree__host[data-alarm='true'] .bt-tree__reason,
+.bt-tree__host[data-alarm='true'] .bt-tree__name {
+  color: var(--bt-danger);
+  font-weight: 700;
+}
+
+.bt-tree__action {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--bt-radius);
+  color: var(--bt-text-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.bt-tree__connect {
+  color: var(--bt-status-connected);
+}
+
+.bt-tree__action:hover {
+  background: var(--bt-bg-hover);
+  border-color: var(--bt-border);
+  color: var(--bt-text);
+}
+
+.bt-tree__empty p {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--bt-text-muted);
+}
+
+/* Indent plus a hairline rule instead of the ├ └ glyphs in the wireframe: the glyphs break
+   as soon as a session name wraps or a row is filtered out. */
+/* `.bt-tree` in front: the `.bt-tree ul` reset above is more specific than this class
+   alone, and silently zeroed the indent (found by the UI test, test/e2e). */
+.bt-tree .bt-tree__group {
+  margin-left: 1.45rem;
+  border-left: 1px solid var(--bt-border);
+}
+
+.bt-tree__session > .bt-tree__row {
+  padding-left: 0.6rem;
+}
+
+.bt-tree__session[data-selected='true'] > .bt-tree__row {
+  background: var(--bt-bg-selected);
+  box-shadow: inset 2px 0 0 0 var(--bt-accent);
+}
+
+.bt-sidebar__header {
+  grid-row: 1;
+}
+
+.bt-sidebar__note {
+  grid-row: 2;
+}
+
+.bt-sidebar > .bt-tree {
+  grid-row: 3;
+}
+
+.bt-sidebar__footer {
+  grid-row: 4;
+  padding: 0.5rem 0.75rem 0.625rem;
+  border-top: 1px solid var(--bt-border);
+}
+
+.bt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  margin: 0;
+  font-size: 11px;
+  color: var(--bt-text-muted);
+}
+
+.bt-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* The key uses the same colours as the rows, or it does not explain them. */
+.bt-legend__item[data-state='connected'] .bt-legend__glyph {
+  color: var(--bt-status-connected);
+}
+
+.bt-legend__item[data-state='connecting'] .bt-legend__glyph {
+  color: var(--bt-status-awaiting);
+}
+
+.bt-legend__item[data-state='failed'] .bt-legend__glyph {
+  color: var(--bt-status-failed);
+}
+
+.bt-legend__item[data-state='idle'] .bt-legend__glyph,
+.bt-legend__item[data-state='offline'] .bt-legend__glyph {
+  color: var(--bt-text-faint);
+}
+
+.bt-legend__note {
+  margin: 0.25rem 0 0.4rem;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--bt-text-faint);
+}
+
+.bt-textbutton {
+  padding: 0.2rem 0;
+  background: none;
+  border: 0;
+  color: var(--bt-accent);
+  font-size: 11px;
+  text-align: left;
+}
+
+.bt-textbutton:hover {
+  color: var(--bt-accent-hover);
+  text-decoration: underline;
+}
+
+.bt-sidebar__note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--bt-text-muted);
+  border-bottom: 1px solid var(--bt-border);
+}
+
+/* "no tmux sessions yet": a fact, not a problem, so it is quieter than a reason. */
+.bt-tree__reason--quiet {
+  color: var(--bt-text-faint);
+}
+
+/* Someone is in this session right now. Words, not a dot: a dot here would read as "connected". */
+.bt-tree__attached {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--bt-text-muted);
+  border: 1px solid var(--bt-border);
+  border-radius: 3px;
+  padding: 0 0.25rem;
+}
+
+/* Green, as in the design sketch: the one thing to do on a host that just connected. */
+.bt-tree__newsession {
+  display: block;
+  margin: 0.1rem 0.75rem 0.35rem 1.75rem;
+  padding: 0.15rem 0.5rem;
+  background: transparent;
+  border: 1px solid var(--bt-status-connected);
+  border-radius: var(--bt-radius);
+  color: var(--bt-status-connected);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bt-tree__newsession:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-sidebar__links {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+/* RTM F-27: a project folder between a host and its sessions. Quieter than a host row. */
+.bt-tree__folder {
+  border-radius: var(--bt-radius);
+}
+
+.bt-tree__folder > .bt-tree__row {
+  padding-left: 0.6rem;
+  color: var(--bt-text-muted);
+  cursor: pointer;
+}
+
+.bt-tree__folder > .bt-tree__row:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-tree__twisty {
+  width: 0.8rem;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.bt-tree__folder .bt-tree__session > .bt-tree__row {
+  padding-left: 1.6rem;
+}

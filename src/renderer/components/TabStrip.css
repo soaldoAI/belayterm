@@ -1,0 +1,114 @@
+.bt-tabstrip {
+  background: var(--bt-bg-sunken);
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-tabstrip__list {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  padding: 0 0.25rem;
+  overflow-x: auto;
+}
+
+.bt-tab__wrap {
+  display: flex;
+  align-items: center;
+  border-top: 2px solid transparent;
+  background: transparent;
+}
+
+.bt-tab__wrap:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-tab__wrap:has(.bt-tab[aria-selected='true']) {
+  background: var(--bt-bg);
+  border-top-color: var(--bt-accent);
+}
+
+.bt-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 14rem;
+  padding: 0.4rem 0.3rem 0.4rem 0.6rem;
+  background: transparent;
+  border: 0;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-tab[aria-selected='true'] {
+  color: var(--bt-text);
+}
+
+.bt-tab__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-tab__close {
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: 0.35rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--bt-radius);
+  color: var(--bt-text-faint);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.bt-tab__close:hover {
+  background: var(--bt-bg-hover);
+  color: var(--bt-text);
+}
+
+.bt-tabstrip__new {
+  align-self: center;
+  margin-left: 0.25rem;
+}
+
+/* Renaming a tab in place (double-click or F2). */
+.bt-tab__wrap--editing {
+  position: relative;
+  background: var(--bt-bg);
+  border-top-color: var(--bt-accent);
+}
+
+.bt-tab__rename {
+  width: 11rem;
+  margin: 0.2rem 0.35rem;
+  padding: 0.15rem 0.35rem;
+  background: var(--bt-bg-sunken);
+  border: 1px solid var(--bt-accent);
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.bt-tab__rename[aria-invalid='true'] {
+  border-color: var(--bt-danger);
+}
+
+.bt-tab__rename-error {
+  position: absolute;
+  top: 100%;
+  left: 0.35rem;
+  z-index: 2;
+  margin-top: 0.25rem;
+  padding: 0.3rem 0.5rem;
+  width: max-content;
+  max-width: 22rem;
+  background: var(--bt-bg-raised);
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font-size: 12px;
+}

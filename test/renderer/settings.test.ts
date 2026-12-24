@@ -1,0 +1,632 @@
+/**
+ * The Settings page: every connection's details, read from main, the appearance switch,
+ * which main owns, and the update notice with its switch. Runs the real App against a recorded stand-in for `window.belayterm`.
+ */
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { Appearance, BelaytermApi, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
+
+import { App } from '../../src/renderer/App';
+import { applyChoice } from '../helpers/host-choice-fake';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const summary = (alias: string, extra: Partial<HostSummary> = {}): HostSummary => ({
+  id: alias,
+  alias,
+  address: `${alias}.example.com`,
+  skippedMatch: false,
+  user: 'alice',
+  port: 22,
+  jumpHosts: [],
+  usesProxyCommand: false,
+  keyFiles: [],
+  shown: true,
+  editable: false,
+  state: 'idle',
+  reason: null,
+  failedHop: null,
+  ...extra,
+});
+
+const DB_FIELDS: NewHost = {
+  template: 'jump',
+  alias: 'db',
+  hostName: '10.0.0.5',
+  user: 'postgres',
+  port: null,
+  identityFile: null,
+  jumpHost: 'bastion',
+  region: null,
+  profile: null,
+  project: null,
+  zone: null,
+};
+
+const HOSTS: HostList = {
+  configProblem: null,
+  choice: 'all',
+  hosts: [
+    summary('web', { port: 2222, keyFiles: ['id_ed25519'], state: 'connected' }),
+    summary('db', { address: '10.0.0.5', user: 'postgres', jumpHosts: ['bastion', 'inner'], editable: true }),
+    summary('cloud', { usesProxyCommand: true, state: 'failed', reason: 'proxy-command-failed' }),
+  ],
+};
+
+interface Harness {
+  setCalls: unknown[][];
+  getCalls: number;
+  /** What main would answer `getAppearance` with next. */
+  mainAppearance: Appearance;
+  /** What main would answer `getUpdates` with next. */
+  mainUpdates: UpdateState;
+  updateSwitches: unknown[][];
+  updateOpens: unknown[][];
+  /** What main would answer `checkUpdates` with next, and how often it was asked. */
+  checkResult: UpdateCheckResult;
+  checks: number;
+  menu(command: MainEvent): void;
+  /** Host calls the Settings page made: setShown, connect, disconnect. */
+  hostCalls: { method: string; args: unknown[] }[];
+  /** Pushes a host state change, as main does. */
+  hostState(event: HostStateEvent): void;
+  /** What main answers saveEdit and remove with. */
+  editAnswer: EditHostResult;
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let harness: Harness;
+
+function install(): Harness {
+  const menuHandlers = new Set<(command: MainEvent) => void>();
+  const stateHandlers = new Set<(event: HostStateEvent) => void>();
+  let list = structuredClone(HOSTS);
+  const h: Harness = {
+    setCalls: [],
+    getCalls: 0,
+    mainAppearance: 'dark',
+    mainUpdates: { enabled: true, available: null },
+    updateSwitches: [],
+    updateOpens: [],
+    checkResult: { outcome: 'current', available: null },
+    hostCalls: [],
+    editAnswer: { ok: true },
+    hostState: (event) => {
+      act(() => {
+        for (const handler of stateHandlers) handler(event);
+      });
+    },
+    checks: 0,
+    menu(command) {
+      act(() => menuHandlers.forEach((handler) => handler(command)));
+    },
+  };
+  const api: BelaytermApi = {
+    getInfo: () => new Promise(() => undefined),
+    window: {
+      minimize: () => undefined,
+      maximize: () => undefined,
+      close: () => undefined,
+      resolveClose: () => undefined,
+      setSessionMenu: () => undefined,
+    },
+    onMenuCommand: (handler) => {
+      menuHandlers.add(handler);
+      return () => menuHandlers.delete(handler);
+    },
+    attach: {
+      open: () => new Promise(() => undefined),
+      detach: () => Promise.resolve(),
+      input: () => Promise.resolve(),
+      resize: () => Promise.resolve(),
+      selectWindow: () => Promise.resolve(),
+      newWindow: () => Promise.resolve(),
+      killWindow: () => Promise.resolve(),
+      killSession: () => Promise.resolve(),
+      renameWindow: () => Promise.resolve(),
+      setJournal: () => Promise.resolve(),
+      onEvent: () => () => undefined,
+    },
+    hosts: {
+      list: () => Promise.resolve(structuredClone(list)),
+      setShown: (choice) => {
+        h.hostCalls.push({ method: 'setShown', args: [choice] });
+        list = applyChoice(list, choice);
+        return Promise.resolve(structuredClone(list));
+      },
+      connect: (...args: unknown[]) => {
+        h.hostCalls.push({ method: 'connect', args });
+        return Promise.resolve();
+      },
+      disconnect: (...args: unknown[]) => {
+        h.hostCalls.push({ method: 'disconnect', args });
+        return Promise.resolve();
+      },
+      onState: (handler) => {
+        stateHandlers.add(handler);
+        return () => stateHandlers.delete(handler);
+      },
+      previewNew: () => Promise.resolve({ ok: false, errors: {} }),
+      addNew: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
+      parsePasted: () => Promise.resolve({ ok: false, problem: 'not in this test' }),
+      // RTM F-12b: 'db' is the one host belayterm added, so the only one it can edit.
+      getEditable: (id) => Promise.resolve(id === 'db' ? structuredClone(DB_FIELDS) : null),
+      previewEdit: (_id, host) =>
+        Promise.resolve({ ok: true, text: `Host ${host.alias}\n    HostName ${host.hostName}\n    User ${host.user}\n`, addsInclude: false }),
+      saveEdit: (...args: unknown[]) => {
+        h.hostCalls.push({ method: 'saveEdit', args });
+        return Promise.resolve(h.editAnswer);
+      },
+      remove: (...args: unknown[]) => {
+        h.hostCalls.push({ method: 'remove', args });
+        return Promise.resolve(h.editAnswer);
+      },
+      lookUpHostKey: () => Promise.resolve(null),
+      trustHostKey: () => Promise.resolve(false),
+    },
+    sessions: {
+      list: () => Promise.resolve({ ok: true, sessions: [] }),
+      create: () => Promise.resolve({ ok: true, sessions: [] }),
+      rename: () => Promise.resolve({ ok: true as const, sessions: [] }),
+    },
+    settings: {
+      getAppearance: () => {
+        h.getCalls += 1;
+        return Promise.resolve(h.mainAppearance);
+      },
+      setAppearance: (...args: unknown[]) => {
+        h.setCalls.push(args);
+        h.mainAppearance = args[0] as Appearance;
+        return Promise.resolve();
+      },
+      getUpdates: () => Promise.resolve(structuredClone(h.mainUpdates)),
+      setUpdateCheck: (...args: unknown[]) => {
+        h.updateSwitches.push(args);
+        h.mainUpdates = { enabled: args[0] as boolean, available: null };
+        return Promise.resolve();
+      },
+      openUpdate: (...args: unknown[]) => {
+        h.updateOpens.push(args);
+        return Promise.resolve();
+      },
+      checkUpdates: (...args: unknown[]) => {
+        expect(args).toEqual([]);
+        h.checks += 1;
+        return Promise.resolve(structuredClone(h.checkResult));
+      },
+    },
+  };
+  (window as { belayterm?: BelaytermApi }).belayterm = api;
+  return h;
+}
+
+/** Lets the bridge's promises settle and React commit what they set. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await act(() => Promise.resolve());
+  }
+}
+
+beforeEach(async () => {
+  harness = install();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  act(() => root.render(createElement(App)));
+  await settle();
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  delete (window as { belayterm?: BelaytermApi }).belayterm;
+});
+
+const settingsButton = (): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>('.bt-settings-button')!;
+const dialog = (): HTMLElement | null => container.querySelector('.bt-dialog--wide');
+const segment = (value: Appearance): HTMLButtonElement =>
+  dialog()!.querySelector<HTMLButtonElement>(`.bt-settings__segment[data-value="${value}"]`)!;
+const rowCells = (alias: string): string[] =>
+  [...dialog()!.querySelectorAll(`tr[data-host="${alias}"] > *`)].map((cell) => cell.textContent?.trim() ?? '');
+
+async function openFromSidebar(): Promise<void> {
+  act(() => settingsButton().click());
+  await settle();
+}
+
+describe('opening Settings', () => {
+  it('opens from the sidebar button', async () => {
+    expect(dialog()).toBeNull();
+    await openFromSidebar();
+    expect(dialog()?.textContent).toContain('Settings');
+  });
+
+  it('opens from File → Preferences… (menu:showSettings)', async () => {
+    harness.menu('menu:showSettings');
+    await settle();
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('closes with Done', async () => {
+    await openFromSidebar();
+    const done = [...dialog()!.querySelectorAll('button')].find((button) => button.textContent === 'Done')!;
+    act(() => done.click());
+    expect(dialog()).toBeNull();
+  });
+});
+
+describe('connections', () => {
+  it('lists every host from the config, in the order main gave them', async () => {
+    await openFromSidebar();
+    const aliases = [...dialog()!.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-host'));
+    expect(aliases).toEqual(['web', 'db', 'cloud']);
+  });
+
+  it('shows address, user, port, route, key and status for each', async () => {
+    await openFromSidebar();
+    // 0.1.10 added the Show box (first, no text) and the Test button (last).
+    expect(rowCells('web')).toEqual(['', 'web', 'web.example.com', 'alice', '2222', 'Direct', 'id_ed25519', '● connected', 'Test']);
+    expect(rowCells('db').slice(2, 6)).toEqual(['10.0.0.5', 'postgres', '22', 'Via bastion → inner']);
+    expect(rowCells('db')[6]).toBe('Any key in the agent');
+    expect(rowCells('cloud')[5]).toBe('Proxy command');
+  });
+
+  it('says why a failed host failed, as the sidebar does', async () => {
+    await openFromSidebar();
+    const status = dialog()!.querySelector<HTMLElement>('tr[data-host="cloud"] .bt-settings__status')!;
+    expect(status.dataset['state']).toBe('failed');
+    expect(status.title).not.toBe('');
+  });
+});
+
+// RTM F-57: Help → belayterm Guide and Help → Keyboard Shortcuts, plus File → New Host….
+describe('the guide', () => {
+  const guide = (): HTMLElement | null =>
+    [...document.querySelectorAll<HTMLElement>('.bt-dialog')].find((node) => node.querySelector('.bt-guide') !== null) ?? null;
+  const page = (): string => guide()?.querySelector<HTMLElement>('.bt-guide__page')?.dataset['section'] ?? '';
+  const topics = (): string[] => [...(guide()?.querySelectorAll('.bt-guide__topic') ?? [])].map((node) => node.textContent ?? '');
+  function search(text: string): void {
+    act(() => {
+      const box = guide()!.querySelector<HTMLInputElement>('.bt-guide__search')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('opens from the menu at the start, and from the sidebar link', async () => {
+    harness.menu('menu:showGuide');
+    await settle();
+    expect(page()).toBe('start');
+    act(() => [...guide()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Done')!.click());
+    expect(guide()).toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('.bt-guide-button')!.click());
+    expect(page()).toBe('start');
+  });
+
+  it('opens at the shortcuts, written for this keyboard', async () => {
+    harness.menu('menu:showShortcuts');
+    await settle();
+    expect(page()).toBe('shortcuts');
+    // jsdom's user agent is not a Mac's: Ctrl, and F1 for the guide.
+    const text = guide()!.querySelector('.bt-guide__page')!.textContent ?? '';
+    expect(text).toContain('Ctrl+Shift+D');
+    expect(text).toContain('F1');
+    expect(text).not.toContain('⌘');
+  });
+
+  it('searches, and says so when nothing matches', async () => {
+    harness.menu('menu:showGuide');
+    await settle();
+    search('journal');
+    expect(topics()).toContain('Journal: a record of what happened');
+    expect(page()).toBe('journal');
+    expect(guide()!.textContent).toContain('.belayterm/journal');
+    search('zzz-not-a-word');
+    expect(topics()).toEqual([]);
+    expect(guide()!.textContent).toContain('Nothing in the guide matches');
+  });
+
+  it('File → New Host… opens Add host', async () => {
+    harness.menu('menu:addHost');
+    await settle();
+    expect(document.querySelector('.bt-addhost')).not.toBeNull();
+  });
+});
+
+// RTM F-12b: Edit, for hosts belayterm added; the others are edited in ~/.ssh/config itself.
+describe('Connections: editing a host belayterm added', () => {
+  const editButton = (alias: string): HTMLButtonElement | null =>
+    dialog()?.querySelector<HTMLButtonElement>(`tr[data-host="${alias}"] .bt-settings__edit`) ?? null;
+  const editDialog = (): HTMLElement | null =>
+    [...document.querySelectorAll<HTMLElement>('.bt-dialog')].find((node) => node.querySelector('.bt-addhost') !== null) ?? null;
+  const footerButton = (label: string): HTMLButtonElement | undefined =>
+    [...(editDialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((button) => button.textContent === label);
+  const input = (field: string): HTMLInputElement => editDialog()!.querySelector<HTMLInputElement>(`input[data-field="${field}"]`)!;
+  async function openEdit(): Promise<void> {
+    await openFromSidebar();
+    act(() => editButton('db')!.click());
+    await settle();
+  }
+  function type(field: string, value: string): void {
+    act(() => {
+      const box = input(field);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, value);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('offers Edit only on the hosts belayterm added', async () => {
+    await openFromSidebar();
+    expect(editButton('db')).not.toBeNull();
+    expect(editButton('web')).toBeNull();
+    expect(editButton('cloud')).toBeNull();
+    expect(dialog()!.textContent).toContain('edit the others in');
+  });
+
+  it('opens the form filled in from main, and saves the changed fields', async () => {
+    await openEdit();
+    expect(editDialog()!.textContent).toContain('Edit db');
+    expect(input('hostName').value).toBe('10.0.0.5');
+    expect(input('jumpHost').value).toBe('bastion');
+    // No "ask an AI" in an edit: the fields are already the host's own.
+    expect(editDialog()!.querySelector('.bt-addhost__ai')).toBeNull();
+    type('user', 'admin');
+    // The form asks main for its preview 150 ms after the last keystroke.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await settle();
+    await act(async () => {
+      footerButton('Save…')!.click();
+      await Promise.resolve();
+    });
+    expect(harness.hostCalls.at(-1)).toEqual({ method: 'saveEdit', args: ['db', { ...DB_FIELDS, user: 'admin' }] });
+    await settle();
+    // Back to Settings once saved.
+    expect(editDialog()).toBeNull();
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('removes, through main', async () => {
+    await openEdit();
+    await act(async () => {
+      footerButton('Remove host…')!.click();
+      await Promise.resolve();
+    });
+    expect(harness.hostCalls.at(-1)).toEqual({ method: 'remove', args: ['db'] });
+  });
+
+  it('says why when main would not, and keeps the form open', async () => {
+    harness.editAnswer = { ok: false, problem: 'connected' };
+    await openEdit();
+    await act(async () => {
+      footerButton('Remove host…')!.click();
+      await Promise.resolve();
+    });
+    expect(editDialog()!.textContent).toContain('Disconnect this host first');
+    harness.editAnswer = { ok: false, problem: 'cancelled' };
+    await act(async () => {
+      footerButton('Save…')!.click();
+      await Promise.resolve();
+    });
+    expect(editDialog()).not.toBeNull();
+  });
+});
+
+// RTM F-12 / F-12a: what the sidebar shows, and Test, in Settings → Connections.
+describe('Connections: show and test', () => {
+  const rowOf = (alias: string): HTMLElement => dialog()!.querySelector<HTMLElement>(`tr[data-host="${alias}"]`)!;
+  const status = (alias: string): HTMLElement => rowOf(alias).querySelector<HTMLElement>('.bt-settings__status')!;
+  const toolbarButton = (label: string): HTMLButtonElement | undefined =>
+    [...dialog()!.querySelectorAll<HTMLButtonElement>('.bt-settings__toolbar button')].find((b) => b.textContent === label);
+  const sidebarHosts = (): string[] =>
+    [...container.querySelectorAll('.bt-tree__host > .bt-tree__row .bt-tree__name')].map((node) => node.textContent ?? '');
+
+  it('unticking Show hides the host from the sidebar, and Show all brings it back', async () => {
+    await openFromSidebar();
+    await act(async () => {
+      rowOf('db').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+      await Promise.resolve();
+    });
+    expect(harness.hostCalls.at(-1)).toEqual({ method: 'setShown', args: [{ aliases: ['web', 'cloud'] }] });
+    expect(sidebarHosts()).toEqual(['web', 'cloud']);
+    expect(rowOf('db').dataset['shown']).toBe('false');
+    expect(dialog()!.textContent).toContain('Showing 2 of 3');
+    await act(async () => {
+      toolbarButton('Show all')!.click();
+      await Promise.resolve();
+    });
+    expect(harness.hostCalls.at(-1)).toEqual({ method: 'setShown', args: [{ all: true }] });
+    expect(sidebarHosts()).toEqual(['web', 'db', 'cloud']);
+  });
+
+  it('Test on a working host logs in, says it works, and logs out again', async () => {
+    await openFromSidebar();
+    act(() => rowOf('db').querySelector<HTMLButtonElement>('.bt-settings__test')!.click());
+    expect(harness.hostCalls).toEqual([{ method: 'connect', args: ['db'] }]);
+    expect(status('db').textContent).toContain('testing');
+    harness.hostState({ id: 'db', state: 'connecting', reason: null, failedHop: null });
+    harness.hostState({ id: 'db', state: 'connected', reason: null, failedHop: null });
+    expect(status('db').dataset['test']).toBe('ok');
+    expect(status('db').textContent).toContain('Works');
+    expect(harness.hostCalls.at(-1)).toEqual({ method: 'disconnect', args: ['db'] });
+  });
+
+  it('Test on a failing host says why, in words, and leaves nothing to disconnect', async () => {
+    await openFromSidebar();
+    act(() => rowOf('db').querySelector<HTMLButtonElement>('.bt-settings__test')!.click());
+    harness.hostState({ id: 'db', state: 'connecting', reason: null, failedHop: null });
+    harness.hostState({ id: 'db', state: 'offline', reason: 'refused', failedHop: null });
+    expect(status('db').dataset['test']).toBe('failed');
+    expect(status('db').textContent?.length).toBeGreaterThan(10);
+    expect(harness.hostCalls.some((call) => call.method === 'disconnect')).toBe(false);
+  });
+
+  it('Test on a host already connected says so, and does not disconnect it', async () => {
+    await openFromSidebar();
+    act(() => rowOf('web').querySelector<HTMLButtonElement>('.bt-settings__test')!.click());
+    expect(status('web').dataset['test']).toBe('ok');
+    expect(harness.hostCalls).toEqual([]);
+  });
+
+  it('Test all tests the hosts not yet connected, a few at a time', async () => {
+    await openFromSidebar();
+    await act(async () => {
+      toolbarButton('Test all')!.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(harness.hostCalls.filter((call) => call.method === 'connect').map((call) => call.args[0])).toEqual(['db', 'cloud']);
+    expect(status('web').dataset['test']).toBe('ok');
+  });
+});
+
+describe('appearance', () => {
+  it("shows the appearance main has in force, and only that one as chosen", async () => {
+    harness.mainAppearance = 'light';
+    await openFromSidebar();
+    expect(segment('light').getAttribute('aria-checked')).toBe('true');
+    expect(segment('dark').getAttribute('aria-checked')).toBe('false');
+    expect(segment('system').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('asks main to change it, with the one word and nothing else, then shows what main reports', async () => {
+    await openFromSidebar();
+    act(() => segment('light').click());
+    await settle();
+    expect(harness.setCalls).toEqual([['light']]);
+    expect(segment('light').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('follows a change made from View → Appearance while the page is open', async () => {
+    await openFromSidebar();
+    expect(segment('dark').getAttribute('aria-checked')).toBe('true');
+    harness.mainAppearance = 'system';
+    harness.menu('menu:appearanceChanged');
+    await settle();
+    expect(segment('system').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('does not ask main for it until Settings is opened', () => {
+    expect(harness.getCalls).toBe(0);
+  });
+});
+
+describe('the update notice', () => {
+  const notice = (): HTMLElement | null => container.querySelector('.bt-update');
+  const button = (label: string): HTMLButtonElement =>
+    [...notice()!.querySelectorAll('button')].find((candidate) => candidate.textContent === label)!;
+
+  async function announce(version: string): Promise<void> {
+    harness.mainUpdates = { enabled: true, available: version };
+    harness.menu('menu:updatesChanged');
+    await settle();
+  }
+
+  it('shows nothing while main has found nothing newer', () => {
+    expect(notice()).toBeNull();
+  });
+
+  it("appears when main says a newer version exists, and names it", async () => {
+    await announce('0.1.6');
+    expect(notice()?.textContent).toContain('belayterm 0.1.6 is available');
+  });
+
+  it('asks main to open the download or the notes by a word, never a URL', async () => {
+    await announce('0.1.6');
+    act(() => button('Download').click());
+    act(() => button("What's new").click());
+    await settle();
+    expect(harness.updateOpens).toEqual([['download'], ['notes']]);
+  });
+
+  it('hides on Later, and comes back for a newer version', async () => {
+    await announce('0.1.6');
+    act(() => button('Later').click());
+    expect(notice()).toBeNull();
+    await announce('0.1.7');
+    expect(notice()?.textContent).toContain('0.1.7');
+  });
+
+  it('switches the daily check from Settings, and shows what main then reports', async () => {
+    await openFromSidebar();
+    const box = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('.bt-settings__check input')!;
+    expect(box().checked).toBe(true);
+    act(() => box().click());
+    await settle();
+    expect(harness.updateSwitches).toEqual([[false]]);
+    expect(box().checked).toBe(false);
+  });
+});
+
+// Owner, 2026-12-23: "in About have an option to update to the new version, and if already
+// updated just say you have the new version".
+describe('About: is there a newer version?', () => {
+  const line = (): HTMLElement | null => container.querySelector('.bt-about__update');
+  const button = (label: string): HTMLButtonElement =>
+    [...line()!.querySelectorAll('button')].find((candidate) => candidate.textContent === label)!;
+  async function openAbout(): Promise<void> {
+    harness.menu('menu:showAbout');
+    await settle();
+  }
+
+  it('checks once on opening, and says so when this is the latest', async () => {
+    await openAbout();
+    expect(harness.checks).toBe(1);
+    expect(line()?.dataset.update).toBe('current');
+    expect(line()?.textContent).toContain('You have the latest version');
+  });
+
+  it('offers the download, by a word, when a newer version exists', async () => {
+    harness.checkResult = { outcome: 'newer', available: '0.1.8' };
+    await openAbout();
+    expect(line()?.textContent).toContain('belayterm 0.1.8 is available');
+    act(() => button('Download 0.1.8').click());
+    act(() => button("What's new").click());
+    await settle();
+    expect(harness.updateOpens).toEqual([['download'], ['notes']]);
+  });
+
+  it('shows a version main already found without asking GitHub again', async () => {
+    harness.mainUpdates = { enabled: true, available: '0.1.8' };
+    harness.menu('menu:updatesChanged');
+    await settle();
+    await openAbout();
+    expect(harness.checks).toBe(0);
+    expect(button('Download 0.1.8')).toBeDefined();
+  });
+
+  // 0.1.9: a private repository is not a network fault, and must not be described as one.
+  it('says when GitHub has no public release, without blaming the connection', async () => {
+    harness.checkResult = { outcome: 'unpublished', available: null };
+    await openAbout();
+    expect(line()?.textContent).toContain('no public release');
+    expect(line()?.textContent).not.toContain('Could not reach');
+  });
+
+  it('says when GitHub could not be reached, and lets the user try again', async () => {
+    harness.checkResult = { outcome: 'failed', available: null };
+    await openAbout();
+    expect(line()?.textContent).toContain('Could not reach GitHub');
+    harness.checkResult = { outcome: 'current', available: null };
+    act(() => button('Try again').click());
+    await settle();
+    expect(harness.checks).toBe(2);
+    expect(line()?.dataset.update).toBe('current');
+  });
+
+  it('asks nobody by itself when the daily check is switched off: only on Check now', async () => {
+    harness.mainUpdates = { enabled: false, available: null };
+    harness.menu('menu:updatesChanged');
+    await settle();
+    await openAbout();
+    expect(harness.checks).toBe(0);
+    expect(line()?.textContent).toContain('Automatic update checks are off');
+    act(() => button('Check now').click());
+    await settle();
+    expect(harness.checks).toBe(1);
+    expect(line()?.dataset.update).toBe('current');
+  });
+});

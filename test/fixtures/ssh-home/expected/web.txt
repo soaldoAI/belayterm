@@ -1,0 +1,6 @@
+user alice
+hostname web.example.com
+port 9999
+identitiesonly no
+identityfile ~/.ssh/keys/web_ed25519
+identityfile ~/.ssh/keys/everyone

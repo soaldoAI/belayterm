@@ -1,0 +1,6 @@
+user alice
+hostname 10.0.0.62
+port 22
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
+proxyjump legacy

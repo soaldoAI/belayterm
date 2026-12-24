@@ -1,0 +1,221 @@
+/**
+ * The belayterm Guide (RTM F-57): every feature in plain words, shipped inside the app so it
+ * works offline and matches the version installed. It is written once and used three times:
+ * Help → belayterm Guide, the website's docs later, and the source the AI release answers
+ * "what does journal do?" from (F-57a).
+ *
+ * Plain text only: nothing here is HTML, so nothing here can run. Keep it true to the app; a
+ * guide that describes something the app does not do is a bug like any other.
+ */
+
+export type GuideBlock = { kind: 'p'; text: string } | { kind: 'list'; items: readonly string[] };
+
+export interface GuideSection {
+  id: string;
+  title: string;
+  /** Words people might search for that the text does not use. */
+  keywords: readonly string[];
+  blocks: readonly GuideBlock[];
+}
+
+const p = (text: string): GuideBlock => ({ kind: 'p', text });
+const list = (...items: string[]): GuideBlock => ({ kind: 'list', items });
+
+/** The id of the generated shortcuts page, which has no blocks of its own. */
+export const SHORTCUTS_SECTION = 'shortcuts';
+
+export const GUIDE_SECTIONS: readonly GuideSection[] = [
+  {
+    id: 'start',
+    title: 'Getting started',
+    keywords: ['intro', 'overview', 'what is', 'tmux', 'ssh config', 'agent'],
+    blocks: [
+      p('belayterm opens, watches and keeps the tmux sessions on your servers. Your sessions live on the server, inside tmux, so they keep running when you close belayterm, lose Wi-Fi or shut the laptop.'),
+      p('It reads the hosts you already have in ~/.ssh/config, and logs in with your SSH agent, the same way the ssh command does. belayterm never stores keys or passwords.'),
+      list(
+        'Click a host (or press ▶) to connect. Its tmux sessions appear under it.',
+        'Click a session to open it. Each tab is one tmux window.',
+        'Detach when you are done: the session keeps running on the server for next time.',
+      ),
+    ],
+  },
+  {
+    id: 'hosts',
+    title: 'Hosts and what their dots mean',
+    keywords: ['status', 'state', 'dot', 'colour', 'color', 'legend', 'offline', 'failed', 'idle'],
+    blocks: [
+      p('Each host shows a symbol and a word, so colour is never the only clue:'),
+      list(
+        '○ not connected: nothing has been asked of it yet. belayterm contacts no server until you ask.',
+        '◌ connecting: an attempt is under way.',
+        '● connected: logged in, and the server’s identity checked.',
+        '✕ failed: belayterm reached it and the answer was no, for example a key it would not accept, or a changed server identity.',
+        '⊘ offline: it could not be reached: the name was not found, it refused, or it timed out.',
+      ),
+      p('A failed or offline host says why, in words, under its name, and in Settings → Connections.'),
+    ],
+  },
+  {
+    id: 'trust',
+    title: 'First connection, and server identity',
+    keywords: ['host key', 'fingerprint', 'known_hosts', 'trust', 'changed', 'security warning', 'man in the middle'],
+    blocks: [
+      p('The first time you connect to a server, belayterm asks you to check its identity (its host key fingerprint) before trusting it. Trusting it adds one line to ~/.ssh/known_hosts, exactly as answering “yes” to ssh does.'),
+      p('If a server you trusted before shows a different identity, belayterm refuses to connect and shows HOST KEY HAS CHANGED in red. That can mean the server was reinstalled, or that someone is in the way. belayterm never accepts it for you: check with whoever runs the server, then fix ~/.ssh/known_hosts yourself.'),
+    ],
+  },
+  {
+    id: 'choose',
+    title: 'Choosing which hosts to show',
+    keywords: ['hide', 'show', 'filter', 'sidebar', 'first start', 'too many hosts'],
+    blocks: [
+      p('On first start belayterm asks whether to show every host in your SSH config, or only the ones you pick. Change it any time in Settings → Connections: tick Show for each host, or press Show all.'),
+      p('Hiding a host changes nothing in ~/.ssh: ssh and other tools still see it. A host you add in belayterm is always shown.'),
+    ],
+  },
+  {
+    id: 'add',
+    title: 'Adding a host',
+    keywords: ['new host', 'add server', 'aws', 'ec2', 'google cloud', 'gcp', 'jump host', 'bastion', 'ai', 'paste', 'session manager', 'iap'],
+    blocks: [
+      p('Press + above the host list, or File → New Host…. Pick the kind of server and fill in a few boxes: a plain server, one reached through a jump host, an AWS EC2 instance through Session Manager, or a Google Cloud VM through IAP. The form shows the exact lines it will add.'),
+      p('Not sure what to fill in? Open “Ask an AI”, copy the request into any AI assistant, describe your server, and paste its answer back. belayterm fills in the boxes for you to check. It accepts only what the form itself could write.'),
+      p('Hosts you add go in ~/.ssh/belayterm.conf, belayterm’s own file. The first time, one line (Include belayterm.conf) is added to the top of ~/.ssh/config, after a backup copy is saved, so ssh and other tools see these hosts too. belayterm asks before writing anything.'),
+    ],
+  },
+  {
+    id: 'edit',
+    title: 'Editing and removing hosts',
+    keywords: ['change host', 'rename host', 'delete host', 'remove server', 'edit address', 'port', 'user'],
+    blocks: [
+      p('In Settings → Connections, hosts you added in belayterm have an Edit button. It opens the same form, filled in. Save shows the entry before and after, and changes nothing until you agree. Remove host takes the entry out the same way.'),
+      p('A backup of ~/.ssh/belayterm.conf is saved before every change, and only that one entry changes. Hosts in your own ~/.ssh/config are never changed by belayterm: edit those in the file itself.'),
+      p('A connected host can have its details changed (used the next time you connect), but disconnect it before renaming or removing it.'),
+    ],
+  },
+  {
+    id: 'test',
+    title: 'Testing connections',
+    keywords: ['test all', 'check hosts', 'does it work', 'diagnose', 'troubleshoot connection'],
+    blocks: [
+      p('Settings → Connections has Test on every host, and Test all. A test logs in and out again, then says “Works”, or why not in plain words. Test all checks three hosts at a time.'),
+      p('A host that was already connected stays connected.'),
+    ],
+  },
+  {
+    id: 'sessions',
+    title: 'Sessions and project folders',
+    keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session'],
+    blocks: [
+      p('Under a connected host are its tmux sessions. Click one to open it, or press + New session to start one. Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
+      p('When a host’s sessions were started in different folders, they are grouped by folder, such as ~/projects/api. Sessions tmux gave no folder for go under Other.'),
+    ],
+  },
+  {
+    id: 'tabs',
+    title: 'Tabs',
+    keywords: ['window', 'tmux window', 'new tab', 'rename tab', 'close tab'],
+    blocks: [
+      p('Each tab is a tmux window in the open session. Press + on the tab bar, or Session → New Window, for another. Double-click a tab, right-click it, or press F2 to rename it.'),
+    ],
+  },
+  {
+    id: 'detach',
+    title: 'Detach or Kill: closing without losing work',
+    keywords: ['close', 'quit', 'end session', 'stop', 'lose work', 'difference between detach and kill'],
+    blocks: [
+      p('Detach closes the session here and leaves it running on the server, with everything in it. Open it again any time, from this computer or another. This is the safe choice, and what closing the window does by default.'),
+      p('Kill ends the tmux window or session on the server, and every program running in it. It cannot be undone, so belayterm always asks first and names what will end.'),
+      p('Disconnecting a host or quitting belayterm only detaches. Your sessions keep running.'),
+    ],
+  },
+  {
+    id: 'agents',
+    title: 'Agent status: which sessions need you',
+    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'notification', 'running', 'finished'],
+    blocks: [
+      p('belayterm watches each tmux window of a connected host and shows a hint next to it:'),
+      list(
+        '● running: printed something in the last 30 seconds.',
+        '◆ awaiting you: quiet for a while, and the last lines look like a question. A guess, not a fact.',
+        '✓ finished: the program ended successfully.',
+        '✕ failed: the program ended with an error.',
+        '○ idle shell: just a shell, with nothing running.',
+      ),
+      p('The number of windows awaiting you shows as a badge on the app icon (the Dock on a Mac). There is no pop-up and no sound, and belayterm never answers an agent for you.'),
+    ],
+  },
+  {
+    id: 'journal',
+    title: 'Journal: a record of what happened',
+    keywords: ['log', 'record', 'history', 'output', 'save output', 'pipe-pane', 'what does journal do'],
+    blocks: [
+      p('The Journal switch at the top of an open session saves everything its windows print to files on the server, in each window’s folder under .belayterm/journal. tmux keeps writing after you detach or close belayterm, so you can read later what an agent did while you were away.'),
+      p('It is off until you turn it on, for each session. Files stop at 128 MiB each, are readable only by you, and are hidden from git. A journal holds whatever was on screen, passwords or keys shown there included. Read one with less -R.'),
+    ],
+  },
+  {
+    id: 'reconnect',
+    title: 'Dropped connections',
+    keywords: ['sleep', 'wake', 'wifi', 'lost connection', 'retry', 'reconnect', 'laptop lid'],
+    blocks: [
+      p('If a connection drops, belayterm tries again by itself: after 2, 5, 10 and 30 seconds, then every minute for up to 15 minutes. It also tries straight away when the computer wakes from sleep. Once the host is back, the session you had open opens again.'),
+      p('It does not retry a refused login or a changed server identity: those need you. Disconnect stops the retries.'),
+    ],
+  },
+  {
+    id: 'copy',
+    title: 'Copy, paste and scrolling',
+    keywords: ['clipboard', 'select', 'scrollback', 'history', 'ctrl c'],
+    blocks: [
+      p('Select text with the mouse, then copy: ⌘C on a Mac, Ctrl+Shift+C on Windows and Linux. Paste with ⌘V, or Ctrl+Shift+V. On Windows and Linux plain Ctrl+C still stops the running program, as in any terminal.'),
+      p('Scroll with the mouse wheel or trackpad to see earlier output.'),
+    ],
+  },
+  {
+    id: 'appearance',
+    title: 'Appearance',
+    keywords: ['dark', 'light', 'theme', 'colours', 'colors', 'font size', 'zoom'],
+    blocks: [
+      p('Settings → Appearance, or View → Appearance: Dark, Light, or the same as your system. Make text bigger or smaller with View → Zoom In and Zoom Out.'),
+    ],
+  },
+  {
+    id: 'updates',
+    title: 'Updates',
+    keywords: ['new version', 'upgrade', 'check for updates', 'download'],
+    blocks: [
+      p('Every few hours belayterm asks GitHub for the latest version number. When a newer one is out, About shows a link to download it. It sends nothing about you or your hosts, and never installs anything by itself. Turn the check off in Settings → Updates.'),
+    ],
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy and security',
+    keywords: ['keys', 'passwords', 'data', 'telemetry', 'tracking', 'safe', 'what is stored', 'what does belayterm write'],
+    blocks: [
+      list(
+        'No keys or passwords are ever stored, logged or sent anywhere. Your SSH agent does the logging in.',
+        'No telemetry: belayterm reports nothing about you. The only request it makes on its own is the update check.',
+        'It writes in ~/.ssh only after you agree: hosts you add (in belayterm.conf), one Include line at the top of ~/.ssh/config, servers you trust (in known_hosts), and edits to hosts you added. Adding only ever appends; before it changes ~/.ssh/config or edits belayterm.conf, it saves a backup copy. Nothing is ever deleted.',
+        'Its own settings, such as which hosts to show and the appearance, are kept in its own settings file, readable only by you.',
+      ),
+    ],
+  },
+  {
+    id: 'trouble',
+    title: 'When a host will not connect',
+    keywords: ['error', 'problem', 'not working', 'refused', 'timed out', 'agent', 'ssh-add', 'permission denied', 'tmux not installed', 'aws credentials'],
+    blocks: [
+      p('The reason under the host’s name says what went wrong. The common ones:'),
+      list(
+        '“the host accepted none of the keys in your SSH agent”: add your key to the agent (ssh-add ~/.ssh/your_key), or check the server has your public key.',
+        '“no SSH agent to authenticate with”: start your SSH agent and add your key to it (ssh-add).',
+        '“nothing is accepting SSH connections there” or “timed out”: the server may be off, asleep, or behind a firewall. Check the address and port.',
+        '“the name could not be resolved”: check the address for typos, or your VPN.',
+        '“tmux is not installed on this host”: install it on the server (for example sudo apt install tmux).',
+        'AWS hosts: the reason says if credentials or a profile are missing. Run aws configure, or check the profile name.',
+      ),
+      p('Settings → Connections → Test checks any host on demand.'),
+    ],
+  },
+];

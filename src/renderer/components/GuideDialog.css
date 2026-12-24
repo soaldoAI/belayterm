@@ -1,0 +1,116 @@
+/* Topics on the left, the page on the right; each scrolls by itself inside the dialog. */
+.bt-guide {
+  display: grid;
+  grid-template-columns: 14rem 1fr;
+  gap: 1.25rem;
+  height: min(60vh, 34rem);
+  min-height: 0;
+}
+
+.bt-guide__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+
+.bt-guide__search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius);
+  background: var(--bt-bg-sunken);
+  color: var(--bt-text);
+  font: inherit;
+}
+
+.bt-guide__topics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.bt-guide__topic {
+  display: block;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--bt-radius);
+  background: none;
+  color: var(--bt-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bt-guide__topic:hover {
+  background: var(--bt-bg-hover);
+  color: var(--bt-text);
+}
+
+.bt-guide__topic[aria-current='page'] {
+  background: var(--bt-bg-selected);
+  color: var(--bt-text);
+}
+
+.bt-guide__none {
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-guide__page {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 0.5rem;
+  line-height: 1.55;
+}
+
+.bt-guide__heading {
+  margin: 0 0 0.75rem;
+  font-size: 15px;
+}
+
+.bt-guide__subheading {
+  margin: 1rem 0 0.35rem;
+  color: var(--bt-text-muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.bt-guide__list {
+  padding-left: 1.25rem;
+}
+
+.bt-guide__list li + li {
+  margin-top: 0.3rem;
+}
+
+.bt-guide__keys {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bt-guide__keys td {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--bt-border);
+  vertical-align: top;
+}
+
+.bt-guide__keys td:last-child {
+  padding-left: 1rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bt-guide__keys kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius);
+  background: var(--bt-bg-sunken);
+  font-family: var(--bt-font-ui);
+  font-size: 12px;
+}

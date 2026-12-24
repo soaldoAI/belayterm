@@ -1,0 +1,5 @@
+user deploy
+hostname staged
+port 2400
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

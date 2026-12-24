@@ -1,0 +1,33 @@
+.bt-hostchoice__note {
+  color: var(--bt-text-muted);
+}
+
+.bt-hostchoice__list {
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.bt-hostchoice__bulk {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.bt-hostchoice__item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.15rem 0;
+}
+
+.bt-hostchoice__alias {
+  font-weight: 600;
+}
+
+.bt-hostchoice__address {
+  color: var(--bt-text-muted);
+}

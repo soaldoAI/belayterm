@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#24283b"/><stop offset="1" stop-color="#16161e"/></linearGradient><linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="200" y1="200" x2="824" y2="824"><stop offset="0" stop-color="#7dcfff"/><stop offset="1" stop-color="#7aa2f7"/></linearGradient><linearGradient id="rope" gradientUnits="userSpaceOnUse" x1="200" y1="200" x2="824" y2="824"><stop offset="0" stop-color="#ff9e64"/><stop offset="1" stop-color="#f7768e"/></linearGradient></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/><rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+<g transform="rotate(28 512 512)">
+<rect x="332" y="212" width="360" height="600" rx="170" fill="none" stroke="url(#blue)" stroke-width="60" stroke-linecap="round" stroke-dasharray="1110 230 1700"/>
+<line x1="332" y1="382" x2="372" y2="620" stroke="#c0caf5" stroke-width="30" stroke-linecap="round"/>
+</g>
+<text x="530" y="575" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-weight="bold" font-size="150" fill="#9ece6a">&gt;_</text>
+</svg>

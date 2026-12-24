@@ -1,0 +1,110 @@
+---
+description: belayterm working agreement — security rules, conventions and known traps
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# belayterm — working agreement
+
+Mirrors `CLAUDE.md`. If the two ever disagree, `CLAUDE.md` wins and this file is stale —
+fix it.
+
+A cross-platform desktop GUI for connecting to remote hosts and working in their tmux
+sessions. Electron + TypeScript. MIT.
+
+**Read `docs/DESIGN.md` before writing code.** It holds the feature set, wireframes and
+security model. If a change contradicts it, update the doc in the same commit or say why not.
+
+## Security rules — not negotiable
+
+This app holds SSH access to whatever the user puts in it. That is the product's primary
+risk, not an afterthought.
+
+1. **Never write a private key, passphrase or password to disk, to a log, or to telemetry.**
+   There is no telemetry and there will be none.
+2. **Prefer the system SSH agent.** Read `~/.ssh/config` and use `ssh-agent`. Only read a key
+   file directly when the user has explicitly pointed at one.
+3. **The renderer gets no Node and no filesystem.** `contextIsolation: true`,
+   `nodeIntegration: false`, `sandbox: true`. Keys and sockets stay in the main process.
+   Everything crosses the boundary through the enumerated IPC surface in
+   `src/shared/ipc.ts`, and **every handler validates its input**.
+4. **No remote code.** No CDN script tags. No auto-update from anywhere but signed releases.
+5. **Host key verification is on by default**, and a changed host key is a loud, blocking
+   error — never a silent accept. (A genuinely changed host key was found in the author's own
+   fleet while this was being designed.)
+6. **Never log a hostname, username or IP.** Not even in debug output.
+7. **Dependencies are a liability.** Justify every new one in the commit body. Prefer the
+   standard library.
+
+## Do not weaken a test to make something pass
+
+Several tests assert the security posture itself — `sandbox`, `contextIsolation`, the CSP
+contents, the `openExternal` allowlist, and that File → Close carries no `role`. They exist
+specifically to **fail when someone trades security for convenience**. Every one has been
+mutation-tested: break the protection and the test fails.
+
+If one blocks you, that is the test doing its job. **Report the conflict; do not silence it.**
+
+## Code conventions
+
+- TypeScript strict. No `any` without a comment justifying it — a custom lint rule
+  (`belayterm/no-unjustified-any`) enforces exactly this, and an `eslint-disable` does not
+  count as the explanation.
+- `src/main/` main process · `src/renderer/` renderer · `src/shared/` types crossing IPC.
+  **Nothing in `shared/` may import from `main/` or `renderer/`** — lint enforces it.
+- Callback props use arrow properties (`onClose: () => void`), never method shorthand
+  (`onClose(): void`). Shorthand is bivariant under `strictFunctionTypes` and trips
+  `unbound-method`.
+- No real hostnames, IPs or usernames in code, fixtures or tests. Use `example.com`,
+  `10.0.0.x`, `alice`. `test/repo-hygiene.test.ts` enforces this — read it before writing
+  fixtures.
+- Commits: imperative mood, explain *why* in the body, reference the design doc section.
+- Comments explain **why**, never what. If a workaround exists, name the bug it works around.
+
+## Testing standard
+
+- **Parsers get fixture-based tests, with fixtures captured from the real thing** — a real
+  `~/.ssh/config`, a real tmux. Hand-written strings miss the sharp edges, and tmux's format
+  output has several.
+- Integration tests run against a real `tmux`, not a mock. A mocked multiplexer proves nothing.
+- Every bug fixed gets a regression test naming the symptom.
+- **Mutation-check your own assertions**: break the thing deliberately and confirm a test
+  catches it. `test/README.md` has the Phase 1 table.
+
+## Known traps — already paid for, do not rediscover
+
+- **A sandboxed Electron preload cannot use ESM `import`.** It fails with
+  `SyntaxError: Cannot use import statement outside a module` and the renderer silently gets
+  **no bridge**. The preload uses `require('electron')` and type-only imports deliberately.
+- **`tsc` emits a bare `export {}`** into a file whose every import is type-only, which breaks
+  that classic script. Hence the `import(...)` type queries in preload.
+- **File → Close must never use `role: 'close'`.** An Electron menu accelerator is handled in
+  the main process and never reaches the renderer, so that one-line "simplification" silently
+  makes the detach-vs-kill safeguard bypassable. Read the long comment in `src/shared/ipc.ts`
+  before touching the close path. Five tests enforce it.
+- **Nothing in the close path may close on a timer.** A timer cannot distinguish "no dialog
+  appeared" from "the user is still reading it", so any timer polite enough to use is long
+  enough to pull the window away mid-decision — turning a safeguard against losing work into
+  a way of losing it. A test advances 60 s and asserts zero closes.
+- **In tmux control mode, closing a tab kills the remote window.** Any close affordance must
+  distinguish detach from kill and default to detach. This is the single most likely way a
+  user of this class of app loses work.
+- **tmux control mode is incompatible with `aggressive-resize`** — iTerm2 refuses to start its
+  integration if it is set. Relevant from phase 4.
+- **jsdom's `HTMLDialogElement` has `showModal` undefined.** `Dialog.tsx` has a documented
+  fallback; do not "fix" it by removing the guard. A `<dialog>` without `open` is
+  `display: none`, so a crashed dialog holding an unanswered close request is a window that
+  can never be closed.
+- **tmux sessions do not survive a server reboot.** If we ever offer "restore", it means
+  recreating layout from a saved spec, not resurrecting processes. Say so in the UI.
+
+## Working style
+
+**Verify rather than assume, and say plainly what you could not verify.** A confident claim
+that turns out to be wrong costs more than an honest gap. Phase 1 was built by three agents
+and the most valuable thing each did was report the last inch it could not prove.
+
+If you run agents in parallel, give them disjoint file ownership (see
+`docs/PHASE1-OWNERSHIP.md`). Note that ownership stops them writing over each other but does
+**not** stop one reading another's half-written files and reporting confidently wrong
+conclusions — that happened twice in Phase 1.

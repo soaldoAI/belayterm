@@ -1,0 +1,42 @@
+# belayterm test fixture: captured by capture.sh from ubuntu:22.04, do not edit by hand
+@@version
+tmux 3.2a
+@@list-sessions, no server
+error connecting to /tmp/tmux-0/default (No such file or directory)
+@@exit 1
+@@list-sessions
+$5|1|0|1798029815|1798029815|0123
+$1|1|0|1798029815|1798029815|has space
+$2|1|0|1798029815|1798029815|pipe|in|name
+$0|3|0|1798029815|1798029815|plain
+$4|1|0|1798029815|1798029815|tab\tname
+$3|1|0|1798029815|1798029815|ünïcødé-名前
+@@exit 0
+@@list-sessions with folders
+$5|1|0|1798029815|1798029815|0123
+$1|1|0|1798029815|1798029815|has space
+$9|1|0|1798029815|1798029815|homed
+$6|1|0|1798029815|1798029815|in-app
+$8|1|0|1798029815|1798029815|newline-dir
+$7|1|0|1798029815|1798029815|odd-dir
+$2|1|0|1798029815|1798029815|pipe|in|name
+$0|3|0|1798029815|1798029815|plain
+$4|1|0|1798029815|1798029815|tab\tname
+$3|1|0|1798029815|1798029815|ünïcødé-名前
+@path|$5|/
+@path|$1|/
+@path|$9|/home/alice/proj/
+@path|$6|/srv/app
+@path|$8|/srv/two
+lines
+@path|$7|/srv/odd|dir,x
+@path|$2|/
+@path|$0|/
+@path|$4|/
+@path|$3|/
+@@exit 0
+@@new-session, duplicate name
+duplicate session: plain
+@@exit 1
+@@missing tmux
+@@exit 127

@@ -1,0 +1,18 @@
+# belayterm test fixture: the journal lines control-commands.ts builds, for session $0 and panes %0-%2.
+# test/main/journal.test.ts fails if they disagree. capture-journal.sh sends them to real tmux.
+@@on
+display-message -p -t '$0' "#{@belayterm-journal}" ; list-panes -s -t '$0' -F "#{pane_id}|#{pane_pipe}"
+set-hook -t '$0' 'after-new-window[77]' "pipe-pane -o 'set -f; umask 077; ulimit -f 262144; mkdir -p #{q:pane_current_path}/.belayterm/journal && (test -e #{q:pane_current_path}/.belayterm/.gitignore || echo * > #{q:pane_current_path}/.belayterm/.gitignore) && exec cat >> #{q:pane_current_path}/.belayterm/journal/#{s/[^A-Za-z0-9._-]/_/:session_name}-#{window_index}.#{pane_index}-%Y%m%d-%H%M%S.log'"
+set-hook -t '$0' 'after-split-window[77]' "pipe-pane -o 'set -f; umask 077; ulimit -f 262144; mkdir -p #{q:pane_current_path}/.belayterm/journal && (test -e #{q:pane_current_path}/.belayterm/.gitignore || echo * > #{q:pane_current_path}/.belayterm/.gitignore) && exec cat >> #{q:pane_current_path}/.belayterm/journal/#{s/[^A-Za-z0-9._-]/_/:session_name}-#{window_index}.#{pane_index}-%Y%m%d-%H%M%S.log'"
+set-option -t '$0' @belayterm-journal on
+pipe-pane -o -t %0 'set -f; umask 077; ulimit -f 262144; mkdir -p #{q:pane_current_path}/.belayterm/journal && (test -e #{q:pane_current_path}/.belayterm/.gitignore || echo * > #{q:pane_current_path}/.belayterm/.gitignore) && exec cat >> #{q:pane_current_path}/.belayterm/journal/#{s/[^A-Za-z0-9._-]/_/:session_name}-#{window_index}.#{pane_index}-%Y%m%d-%H%M%S.log'
+pipe-pane -o -t %1 'set -f; umask 077; ulimit -f 262144; mkdir -p #{q:pane_current_path}/.belayterm/journal && (test -e #{q:pane_current_path}/.belayterm/.gitignore || echo * > #{q:pane_current_path}/.belayterm/.gitignore) && exec cat >> #{q:pane_current_path}/.belayterm/journal/#{s/[^A-Za-z0-9._-]/_/:session_name}-#{window_index}.#{pane_index}-%Y%m%d-%H%M%S.log'
+display-message -p -t '$0' "#{@belayterm-journal}" ; list-panes -s -t '$0' -F "#{pane_id}|#{pane_pipe}"
+@@off
+set-hook -u -t '$0' 'after-new-window[77]'
+set-hook -u -t '$0' 'after-split-window[77]'
+set-option -u -t '$0' @belayterm-journal
+pipe-pane -t %0
+pipe-pane -t %1
+pipe-pane -t %2
+display-message -p -t '$0' "#{@belayterm-journal}" ; list-panes -s -t '$0' -F "#{pane_id}|#{pane_pipe}"

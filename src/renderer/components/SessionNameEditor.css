@@ -1,0 +1,30 @@
+.bt-session-rename {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bt-session-rename__input {
+  width: 12rem;
+  max-width: 100%;
+  padding: 0.1rem 0.35rem;
+  background: var(--bt-bg-sunken);
+  border: 1px solid var(--bt-accent);
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font: inherit;
+  font-size: inherit;
+}
+
+.bt-session-rename__input[aria-invalid='true'] {
+  border-color: var(--bt-danger);
+}
+
+.bt-session-rename__error {
+  margin-top: 0.2rem;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--bt-status-failed);
+}

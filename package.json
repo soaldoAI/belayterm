@@ -1,0 +1,137 @@
+{
+  "name": "belayterm",
+  "version": "0.1.10",
+  "description": "A desktop client for your remote tmux sessions. macOS, Windows and Linux.",
+  "license": "MIT",
+  "author": "Sohan Domingo",
+  "main": "dist/main/index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:*\"",
+    "dev:renderer": "vite",
+    "dev:main": "tsc -p tsconfig.main.json --watch",
+    "build": "npm run build:renderer && npm run build:main",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.main.json",
+    "start": "electron .",
+    "start:dev": "NODE_ENV=development electron .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "node test/e2e/run.mjs",
+    "check-host": "npm run build:main --silent && node scripts/check-host.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "lint": "eslint src test --ext .ts,.tsx",
+    "package": "npm run build && electron-builder --publish never",
+    "package:all": "npm run build && electron-builder -mwl --publish never"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@types/ssh2": "^1.15.6",
+    "@typescript-eslint/eslint-plugin": "^8.18.1",
+    "@typescript-eslint/parser": "^8.18.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "concurrently": "^9.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "eslint": "^9.17.0",
+    "jsdom": "^29.1.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "dev.belayterm.app",
+    "productName": "belayterm",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**",
+      "!node_modules/ssh2/lib/protocol/crypto/src/**",
+      "!node_modules/cpu-features/**",
+      "!node_modules/buildcheck/**",
+      "!node_modules/nan/**",
+      "!dist/**/*.map"
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extraResources": [
+        {
+          "from": "resources/askpass-macos",
+          "to": "askpass-macos"
+        }
+      ],
+      "artifactName": "belayterm-mac-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "maintainer": "Sohan Domingo",
+      "artifactName": "belayterm-linux-${arch}.${ext}"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableCookieEncryption": true,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
+      "loadBrowserProcessSpecificV8Snapshot": false
+    },
+    "nsis": {
+      "artifactName": "belayterm-windows-setup.${ext}"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/soaldoAI/belayterm.git"
+  },
+  "homepage": "https://github.com/soaldoAI/belayterm",
+  "bugs": {
+    "url": "https://github.com/soaldoAI/belayterm/issues"
+  },
+  "dependencies": {
+    "ssh2": "2.0.0"
+  }
+}

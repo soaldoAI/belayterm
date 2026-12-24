@@ -1,0 +1,626 @@
+/**
+ * belayterm main process — the privileged side of DESIGN.md §3.
+ *
+ * Owns the window, the menus, the security posture and, since phase 2, the SSH connections.
+ * Everything that touches `~/.ssh`, the agent or a socket lives under `./ssh/` and stays on
+ * this side of the IPC boundary; the renderer is told a host's name and state and nothing
+ * that could authenticate anywhere.
+ */
+import path from "node:path";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeTheme,
+  net,
+  powerMonitor,
+  protocol,
+  session,
+  shell,
+  type BaseWindow,
+} from "electron";
+import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
+import {
+  loadAppearance,
+  loadHostChoice,
+  loadUpdateCheck,
+  saveAppearance,
+  saveHostChoice,
+  saveUpdateCheck,
+  type Appearance,
+} from "./appearance.js";
+import {
+  createUpdateChecker,
+  MAX_RESPONSE_BYTES,
+  NoPublicRelease,
+  type UpdateChecker,
+} from "./update-check.js";
+import { showAboutDialog } from "./about.js";
+import {
+  installCloseGuard,
+  markQuitting,
+  requestClose,
+} from "./close-guard.js";
+import {
+  askpassScript,
+  devServerUrl,
+  isDevelopment,
+  preloadScript,
+  rendererEntryFile,
+} from "./env.js";
+import { parseExternalUrl } from "./external-url.js";
+import { registerIpcHandlers, type UpdateControl } from "./ipc/handlers.js";
+import { AttachmentRegistry } from "./attachments.js";
+import {
+  sendAttachEvent,
+  sendHostState,
+  sendMenuCommand,
+} from "./main-events.js";
+import { buildMenuTemplate } from "./menu.js";
+import {
+  applyResponseHeaderPolicy,
+  denyAllPermissions,
+  hardenWebContents,
+} from "./security.js";
+import {
+  createHostService,
+  type WriteConfirmation,
+} from "./ssh/host-service.js";
+import { proxyCommandEnvironment } from "./ssh/proxy-command.js";
+import { macKeyLoader } from "./ssh/key-loader.js";
+import type { MainEvent, SessionMenuState } from "../shared/ipc.js";
+
+/*
+ * Forces `sandbox: true` on every renderer this app will ever create, including any future
+ * window whose `webPreferences` forgets it. The per-window flag below is still written out
+ * explicitly, because the non-negotiable part of CLAUDE.md security rule 3 should be legible
+ * at the point where the window is created, not only as a process-wide side effect.
+ *
+ * Must run before `app.whenReady()`.
+ */
+app.enableSandbox();
+
+/*
+ * The renderer's own scheme (app-protocol.ts). Must be registered before ready. `standard`
+ * gives it real origins, so `'self'` in the CSP means `app://belayterm` and nothing else;
+ * `secure` lets it run as a secure context, as file:// and https:// pages do.
+ */
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true } },
+]);
+
+/*
+ * One running copy. A second would read the same config and open its own connections to the
+ * same hosts, and two windows showing the same session's state from two processes disagree.
+ * The second launch just brings the first one forward.
+ *
+ * `app.exit`, not `app.quit`: quit runs the quit handlers (detach everything, the close guard)
+ * of a copy that has set nothing up, and on macOS left such copies running with no window
+ * (seen 2026-12-23: three of them). Nothing below runs in a copy that is not the primary.
+ */
+const isPrimaryInstance = app.requestSingleInstanceLock();
+if (!isPrimaryInstance) {
+  app.exit(0);
+}
+app.on("second-instance", () => {
+  const [window] = BrowserWindow.getAllWindows();
+  if (window === undefined) {
+    // macOS keeps the app running after its last window closes. Launching it again must
+    // then open one, or the launch appears to do nothing at all (seen 2026-12-23).
+    if (app.isReady()) {
+      createWindow();
+    }
+    return;
+  }
+  if (window.isMinimized()) {
+    window.restore();
+  }
+  window.focus();
+});
+
+/*
+ * One service for the whole app. Every window sees the same hosts in the same states, so a
+ * state change goes to all of them.
+ */
+const hostService = createHostService({
+  // Nothing is written to ~/.ssh without the user's answer in a dialog only main can show.
+  confirmWrite: (request) => confirmSshWrite(request),
+  // On a Mac, a key the config names but the agent lacks is loaded the way Terminal's `ssh`
+  // would: from the Keychain, else with a native passphrase prompt (key-loader.ts).
+  ...(process.platform === "darwin"
+    ? {
+        keyLoader: macKeyLoader({
+          askpass: askpassScript(),
+          homeDir: app.getPath("home"),
+        }),
+      }
+    : {}),
+  notify: (event) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      sendHostState(window, event);
+    }
+  },
+  // DESIGN §5: a hint, so a badge on the app icon (the Dock on macOS; Unity-style launchers on
+  // Linux; nothing on Windows) — no pop-up, no sound. 0 clears it.
+  onAwaiting: (count) => {
+    app.setBadgeCount(count);
+  },
+  // RTM F-12: which hosts the sidebar shows, in belayterm's own preferences, never ~/.ssh.
+  hostChoice: {
+    get: () => loadHostChoice(app.getPath("userData")),
+    set: (choice) => saveHostChoice(app.getPath("userData"), choice),
+  },
+});
+
+/*
+ * The attached tmux sessions (phase 4). One registry for the app, like the hosts. A renderer
+ * that reloads or crashes forgets its attachment ids, so they are detached then — never killed:
+ * the sessions keep running on their servers.
+ */
+const attachments = new AttachmentRegistry(hostService, (event) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    sendAttachEvent(window, event);
+  }
+});
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    // The sidebar plus a usable terminal; below this the §4.1 layout stops making sense.
+    minWidth: 900,
+    minHeight: 560,
+    // Shown on 'ready-to-show' instead, so the user never sees an empty white frame.
+    show: false,
+    // Matches the dark UI the renderer paints, so the gap before first paint is not a flash.
+    backgroundColor: "#14161b",
+    title: "belayterm",
+    webPreferences: {
+      preload: preloadScript,
+
+      // ---- CLAUDE.md security rule 3. Not negotiable, not configurable. ----
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      // ---------------------------------------------------------------------
+
+      // Everything below is already the Electron default (33 and 45). Stated anyway: a default is a
+      // decision someone else made, and these are the ones that would matter if it changed.
+      nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
+      allowRunningInsecureContent: false,
+      experimentalFeatures: false,
+      // No text fields worth spell-checking, and it is a network-touching feature on macOS.
+      spellcheck: false,
+    },
+  });
+
+  window.once("ready-to-show", () => {
+    window.show();
+  });
+
+  // Routes the titlebar X and `window.belayterm.window.close()` through the same question the
+  // menu asks. A safeguard that only covers File → Close is not a safeguard.
+  installCloseGuard(window);
+
+  window.webContents.on("did-start-navigation", (details) => {
+    // A reload of the page itself; in-page hash changes are not a new renderer.
+    if (details.isMainFrame && !details.isSameDocument) {
+      attachments.detachAll();
+    }
+  });
+  window.webContents.on("render-process-gone", () => {
+    attachments.detachAll();
+  });
+  window.on("closed", () => {
+    attachments.detachAll();
+  });
+
+  void loadRenderer(window);
+  return window;
+}
+
+async function loadRenderer(window: BrowserWindow): Promise<void> {
+  try {
+    if (isDevelopment) {
+      await window.loadURL(devServerUrl);
+    } else {
+      await window.loadURL(APP_ENTRY_URL);
+    }
+  } catch {
+    /*
+     * The two ways this fails are both developer-facing and both look identical from the
+     * outside (a blank window), so they are worth distinguishing in the log. The error object
+     * is not printed: it contains the URL or path, and keeping file paths and origins out of
+     * logs is the habit CLAUDE.md asks for even where this particular one is harmless.
+     */
+    if (isDevelopment) {
+      console.error(
+        "[belayterm] dev server unreachable — is `npm run dev:renderer` running?",
+      );
+    } else {
+      console.error(
+        "[belayterm] renderer bundle missing — run `npm run build:renderer`.",
+      );
+    }
+    window.show();
+  }
+}
+
+/**
+ * A menu item's click callback hands over a `BaseWindow`, and only the focused one when the
+ * accelerator fired with the menu bar itself focused. Narrow to the BrowserWindow that owns a
+ * renderer, because that is the only thing a command can be delivered to.
+ */
+function resolveTargetWindow(
+  candidate: BaseWindow | undefined,
+): BrowserWindow | null {
+  if (candidate instanceof BrowserWindow) {
+    return candidate;
+  }
+  return BrowserWindow.getFocusedWindow();
+}
+
+function handleMenuCommand(
+  parent: BaseWindow | undefined,
+  command: MainEvent,
+): void {
+  const window = resolveTargetWindow(parent);
+
+  if (command === "menu:closeRequest") {
+    /*
+     * The one command main does not simply forward. `requestClose` tracks the in-flight
+     * question per window so that a second attempt can break a deadlock if the renderer never
+     * answers — see close-guard.ts.
+     */
+    if (window !== null) {
+      requestClose(window);
+    }
+    return;
+  }
+
+  if (command === "menu:updatesChanged") {
+    void checkForUpdatesByHand(window);
+    return;
+  }
+
+  if (window === null) {
+    /*
+     * macOS keeps the menu bar live with no windows open. About is the only command that
+     * still means anything then, and main can answer it itself — which also keeps "what
+     * version is this?" answerable when there is no renderer to ask.
+     */
+    if (command === "menu:showAbout") {
+      void showAboutDialog(undefined);
+    }
+    return;
+  }
+
+  sendMenuCommand(window, command);
+}
+
+function setAppearance(appearance: Appearance): void {
+  nativeTheme.themeSource = appearance;
+  saveAppearance(app.getPath("userData"), appearance);
+  // Rebuilt so the radio item matches what is now in force.
+  installApplicationMenu();
+}
+
+/**
+ * The release check's one request: GitHub's public API, no cookies, no credentials, a generic
+ * User-Agent (GitHub's API requires one), and a size cap on what it will read.
+ */
+async function fetchLatestRelease(url: string): Promise<unknown> {
+  const response = await net.fetch(url, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "belayterm",
+    },
+    credentials: "omit",
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (response.status === 404) {
+    throw new NoPublicRelease();
+  }
+  if (!response.ok) {
+    throw new Error(`release check answered ${response.status}`);
+  }
+  const text = await response.text();
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new Error("release check answer too large");
+  }
+  return JSON.parse(text) as unknown;
+}
+
+/**
+ * The last word before belayterm writes to ~/.ssh (host-files.ts): a native dialog, owned by
+ * main, showing exactly what will be written. The page can ask for it but cannot answer it.
+ * Cancel is the default button, as it is for every dialog here that changes something.
+ */
+async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
+  const parent =
+    BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const options: Electron.MessageBoxOptions =
+    request.kind === "add-host"
+      ? {
+          type: "question",
+          // Windows and Linux show a title; macOS does not.
+          title: "Add host",
+          buttons: ["Cancel", "Add host"],
+          defaultId: 0,
+          cancelId: 0,
+          message: `Add "${request.alias}" to your SSH config?`,
+          detail: [
+            "belayterm will add these lines to ~/.ssh/belayterm.conf:",
+            "",
+            request.text.trimEnd(),
+            ...(request.addsInclude
+              ? [
+                  "",
+                  'It will also add one line, "Include belayterm.conf", to the top of ~/.ssh/config, after saving a backup copy of that file. Nothing else in it changes.',
+                ]
+              : []),
+          ].join("\n"),
+        }
+      : request.kind === "edit-host"
+        ? {
+            type: "question",
+            title: "Edit host",
+            buttons: ["Cancel", "Save"],
+            defaultId: 0,
+            cancelId: 0,
+            message: `Save your changes to "${request.alias}"?`,
+            detail: [
+              "In ~/.ssh/belayterm.conf, this entry:",
+              "",
+              request.before.trimEnd(),
+              "",
+              "becomes:",
+              "",
+              request.text.trimEnd(),
+              "",
+              "A backup copy of the file is saved first. Nothing else in it changes, and ~/.ssh/config is not touched.",
+            ].join("\n"),
+          }
+        : request.kind === "remove-host"
+          ? {
+              type: "warning",
+              title: "Remove host",
+              buttons: ["Cancel", "Remove"],
+              defaultId: 0,
+              cancelId: 0,
+              message: `Remove "${request.alias}" from your SSH config?`,
+              detail: [
+                "This entry is removed from ~/.ssh/belayterm.conf:",
+                "",
+                request.before.trimEnd(),
+                "",
+                "A backup copy of the file is saved first. Nothing changes on the server: its tmux sessions keep running, and you can add the host again any time.",
+              ].join("\n"),
+            }
+          : {
+              type: "warning",
+              title: "Trust a new server",
+              buttons: ["Cancel", "Trust and connect"],
+              defaultId: 0,
+              cancelId: 0,
+              message: `First connection to "${request.alias}". Trust this server?`,
+              detail: [
+                `${request.server} has not been seen before. It identified itself with this key:`,
+                "",
+                `${request.keyType}`,
+                `${request.fingerprint}`,
+                "",
+                'If you can, check this matches what the server\'s owner gives you (on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub). Trusting it adds one line to ~/.ssh/known_hosts, as ssh does when you answer "yes".',
+              ].join("\n"),
+            };
+  const { response } = await (parent !== undefined
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options));
+  return response === 1;
+}
+
+let updateChecker: UpdateChecker | null = null;
+
+/** Help → Check for Updates…: a newer version shows in the window's bar; otherwise say so here. */
+async function checkForUpdatesByHand(
+  window: BrowserWindow | null,
+): Promise<void> {
+  const outcome = (await updateChecker?.checkNow(true)) ?? "failed";
+  if (outcome === "newer") {
+    return;
+  }
+  const options: Electron.MessageBoxOptions =
+    outcome === "current"
+      ? {
+          type: "info",
+          message: `belayterm ${app.getVersion()} is the latest version.`,
+        }
+      : outcome === "unpublished"
+        ? {
+            type: "info",
+            message: "No public release to compare with yet.",
+            detail:
+              "GitHub answered, but belayterm has no public release there. Nothing is wrong with your connection.",
+          }
+        : {
+            type: "info",
+            message: "Could not check for updates.",
+            detail:
+              "GitHub did not answer. Check your internet connection and try again later.",
+          };
+  await (window !== null
+    ? dialog.showMessageBox(window, options)
+    : dialog.showMessageBox(options));
+}
+
+function notifyUpdatesChanged(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    sendMenuCommand(window, "menu:updatesChanged");
+  }
+}
+
+/** What main's checker offers the IPC handlers: the checker, with a by-hand check that answers a result. */
+function updateControl(): UpdateControl {
+  const checker = createChecker();
+  return {
+    state: () => checker.state(),
+    setEnabled: (enabled) => checker.setEnabled(enabled),
+    open: (which) => checker.open(which),
+    checkNow: async () => {
+      const outcome = await checker.checkNow(true);
+      const available = checker.state().available;
+      return outcome === "newer" && available !== null
+        ? { outcome, available }
+        : {
+            outcome:
+              outcome === "current" || outcome === "unpublished"
+                ? outcome
+                : "failed",
+            available: null,
+          };
+    },
+  };
+}
+
+function createChecker(): UpdateChecker {
+  const userData = app.getPath("userData");
+  updateChecker = createUpdateChecker({
+    currentVersion: app.getVersion(),
+    enabled: loadUpdateCheck(userData),
+    platform: process.platform,
+    arch: process.arch,
+    fetchJson: fetchLatestRelease,
+    onChange: notifyUpdatesChanged,
+    // Only the two github.com URLs update-check.ts builds reach this.
+    openExternal: (url) => void shell.openExternal(url),
+    saveEnabled: (enabled) => saveUpdateCheck(userData, enabled),
+  });
+  return updateChecker;
+}
+
+/** What the window last said is open; the Session menu is enabled from it. */
+let sessionMenuState: SessionMenuState = {
+  open: false,
+  hasWindow: false,
+  canReopen: false,
+};
+
+function setSessionMenu(state: SessionMenuState): void {
+  if (
+    state.open === sessionMenuState.open &&
+    state.hasWindow === sessionMenuState.hasWindow &&
+    state.canReopen === sessionMenuState.canReopen
+  ) {
+    return;
+  }
+  sessionMenuState = state;
+  installApplicationMenu();
+}
+
+function installApplicationMenu(): void {
+  const template = buildMenuTemplate({
+    session: sessionMenuState,
+    platform: process.platform,
+    appName: app.getName(),
+    isDevelopment,
+    onCommand: handleMenuCommand,
+    appearance: nativeTheme.themeSource,
+    onSetAppearance: setAppearance,
+    onOpenHelpLink: (url) => {
+      // Same validator the renderer's `app:openExternal` goes through. The menu is trusted
+      // code, but a single gate is easier to audit than a trusted path and an untrusted one.
+      const external = parseExternalUrl(url);
+      if (external !== null) {
+        void shell.openExternal(external.toString());
+      }
+    },
+  });
+
+  // On macOS this is the menu bar; on Windows and Linux Electron attaches it to each window.
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/*
+ * Applies to every webContents, not just the first window's, so a surface added later cannot
+ * be born without the navigation and window-open restrictions.
+ */
+app.on("web-contents-created", (_event, contents) => {
+  hardenWebContents(contents);
+});
+
+void app.whenReady().then(() => {
+  if (!isPrimaryInstance) {
+    return;
+  }
+  // Ask the login shell for its PATH now, not on the first click of a ProxyCommand host: a
+  // heavy .zshrc can take seconds (proxy-command.ts). It reads PATH only, and on macOS only.
+  void proxyCommandEnvironment();
+  const mode = isDevelopment ? "development" : "production";
+
+  // Before any window exists, so the entry document itself is covered.
+  applyResponseHeaderPolicy(session.defaultSession, mode, devServerUrl);
+  denyAllPermissions(session.defaultSession);
+  if (!isDevelopment) {
+    const root = path.dirname(rendererEntryFile);
+    session.defaultSession.protocol.handle(APP_SCHEME, (request) =>
+      serveAppRequest(root, request.url),
+    );
+  }
+
+  registerIpcHandlers(
+    hostService,
+    {
+      get: () => nativeTheme.themeSource,
+      set: setAppearance,
+    },
+    attachments,
+    updateControl(),
+    setSessionMenu,
+  );
+  // Before the window, so it is never painted in the wrong scheme first.
+  nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
+  installApplicationMenu();
+  // A connection that dropped while the computer slept is tried again the moment it wakes,
+  // not at its next timer (connection-manager.ts). powerMonitor exists only once ready.
+  powerMonitor.on("resume", () => {
+    hostService.wake();
+  });
+  createWindow();
+  updateChecker?.start();
+});
+
+/*
+ * Intercepting 'close' makes quitting hang unless the guard stands down: app.quit() closes
+ * every window, each one asks a renderer that is itself being torn down, and nothing answers.
+ */
+app.on("before-quit", () => {
+  markQuitting();
+  // Detaches every tmux client, then closes the SSH connections this process opened. Nothing
+  // remote is ended by this: quitting detaches, it never kills (CLAUDE.md, DESIGN §4.3).
+  attachments.detachAll();
+  hostService.shutdown();
+});
+
+app.on("window-all-closed", () => {
+  /*
+   * macOS apps stay resident with no windows open — the menu bar is still theirs and the Dock
+   * icon still means something, so quitting here would be wrong. Everywhere else, closing the
+   * last window is how a user quits.
+   */
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});
+
+app.on("activate", () => {
+  // The other half of the macOS contract: clicking the Dock icon with no windows open has to
+  // produce one.
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});

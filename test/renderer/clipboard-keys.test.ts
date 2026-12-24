@@ -1,0 +1,60 @@
+/**
+ * Regression: on Windows and Linux, Ctrl+Shift+C reached the program as Ctrl+C and stopped it
+ * instead of copying (found with real keys in the e2e run, 2026-12-23).
+ */
+import { describe, expect, it } from 'vitest';
+import { clipboardKey, isAppShortcut, runningOnMac, type KeyLike } from '../../src/renderer/terminal/clipboard-keys';
+
+const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({
+  type: 'keydown',
+  code,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  metaKey: false,
+  ...mods,
+});
+
+describe('copy and paste keys in the terminal', () => {
+  it('copies on Ctrl+Shift+C and pastes on Ctrl+Shift+V, off macOS', () => {
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), false)).toBe('copy');
+    expect(clipboardKey(press('KeyV', { ctrlKey: true, shiftKey: true }), false)).toBe('paste');
+  });
+
+  it('leaves plain Ctrl+C and Ctrl+V to the program: Ctrl+C is how you stop one', () => {
+    expect(clipboardKey(press('KeyC', { ctrlKey: true }), false)).toBeNull();
+    expect(clipboardKey(press('KeyV', { ctrlKey: true }), false)).toBeNull();
+  });
+
+  it('leaves other Ctrl+Shift keys, and Alt or Meta combinations, alone', () => {
+    expect(clipboardKey(press('KeyA', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, metaKey: true }), false)).toBeNull();
+  });
+
+  it('does nothing on macOS, where ⌘C and ⌘V are the menu\'s', () => {
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), true)).toBeNull();
+  });
+
+  it('tells macOS from Windows and Linux by the user agent', () => {
+    expect(runningOnMac('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) belayterm/0.1.8')).toBe(true);
+    expect(runningOnMac('Mozilla/5.0 (Windows NT 10.0; Win64; x64) belayterm/0.1.8')).toBe(false);
+    expect(runningOnMac('Mozilla/5.0 (X11; Linux x86_64) belayterm/0.1.8')).toBe(false);
+  });
+});
+
+// Regression: Ctrl+Shift+D (Session → Detach) reached the shell as Ctrl+D (0.1.8 work).
+describe('app shortcuts in the terminal, off macOS', () => {
+  it('leaves every Ctrl+Shift+<letter> to the app menu', () => {
+    for (const code of ['KeyD', 'KeyT', 'KeyR', 'KeyK', 'KeyA']) {
+      expect(isAppShortcut(press(code, { ctrlKey: true, shiftKey: true }), false), code).toBe(true);
+    }
+  });
+
+  it('keeps plain Ctrl+<letter>, other keys, and macOS for the terminal', () => {
+    expect(isAppShortcut(press('KeyD', { ctrlKey: true }), false)).toBe(false);
+    expect(isAppShortcut(press('Digit1', { ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isAppShortcut(press('KeyD', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
+    expect(isAppShortcut(press('KeyD', { ctrlKey: true, shiftKey: true }), true)).toBe(false);
+  });
+});

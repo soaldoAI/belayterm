@@ -1,0 +1,477 @@
+/**
+ * The renderer's only door to anything privileged.
+ *
+ * CLAUDE.md: the renderer has no Node, no `fs` and no `process`. Everything arrives through
+ * the `window.belayterm` surface the preload installs, which is enumerated in
+ * `src/shared/ipc.ts`. Nothing else in `src/renderer/**` should reach for a global —
+ * if a component needs something privileged it comes through here or through props.
+ *
+ * Two different absences are handled here, and conflating them is how this file would get a
+ * bug:
+ *
+ *  1. NO BRIDGE AT ALL — `vite dev` in a plain browser, or a preload that failed to load.
+ *     `src/shared/ipc.ts` declares `window.belayterm` as always present, which is true of a
+ *     packaged app but not of either of those, and a UI that throws then is a UI you cannot
+ *     develop against.
+ *  2. AN OLDER BRIDGE THAN THE CONTRACT — the types come from `src/shared/ipc.ts` at compile
+ *     time, but the functions come from whatever preload is actually running. Verified
+ *     2026-12-21: with the contract already carrying `onMenuCommand` and `resolveClose`,
+ *     `src/main/preload.ts` still exposes only `getInfo`, `openExternal` and the three
+ *     `window` methods. Calling a contract function that the running preload has not caught
+ *     up with is a `TypeError` during mount, which takes the whole UI down. So every call
+ *     into a newer part of the surface is feature-detected, and the renderer degrades to
+ *     "that menu route does not work yet" instead of to a white window.
+ */
+
+import type {
+  Appearance,
+  AttachEvent,
+  AttachOpenResult,
+  BelaytermApi,
+  CloseResolution,
+  HostChoice,
+  HostList,
+  HostStateEvent,
+  MainEvent,
+  SessionListResult,
+  UpdateLink,
+  SessionMenuState,
+  UpdateCheckResult,
+  UpdateState,
+  AddHostResult,
+  EditHostResult,
+  NewHost,
+  NewHostKey,
+  NewHostPreview,
+  ParsedHostResult,
+} from "../../shared/ipc";
+
+interface MaybeBridge {
+  belayterm?: BelaytermApi;
+}
+
+export function getBelaytermApi(): BelaytermApi | undefined {
+  /*
+   * Read it off `window`, not off `globalThis`. In the real renderer the two are the same
+   * object, but they are NOT the same under a jsdom test environment, where the DOM window is
+   * a separate object whose properties are copied onto the Node global. Reading `globalThis`
+   * there would miss a bridge installed as `window.belayterm` — which is exactly how a test
+   * would install one, and exactly what `declare global { interface Window }` in the contract
+   * says it is. The guard covers environments with no DOM at all.
+   */
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+  return (window as unknown as MaybeBridge).belayterm;
+}
+
+/**
+ * Reads a function off the bridge without trusting the compile-time type.
+ *
+ * Goes through `Record<string, unknown>` rather than touching the typed member, because
+ * `typeof api.onMenuCommand` reads as an unbound method reference to the linter and the cast
+ * says plainly that the shape is unverified at runtime.
+ */
+function bridgeHasFunction(target: object | undefined, key: string): boolean {
+  if (target === undefined) {
+    return false;
+  }
+  return (
+    typeof (target as unknown as Record<string, unknown>)[key] === "function"
+  );
+}
+
+/**
+ * Subscribe to main-process menu commands, returning the unsubscriber the contract hands
+ * back — or `undefined` when this build cannot deliver menu commands at all.
+ *
+ * `undefined` is a real answer, not an error: it means File → Close is still whatever main's
+ * menu does on its own, so the caller must not assume its dialog is in that path.
+ */
+export function subscribeToMenuCommands(
+  handler: (command: MainEvent) => void,
+): (() => void) | undefined {
+  const api = getBelaytermApi();
+  if (api === undefined || !bridgeHasFunction(api, "onMenuCommand")) {
+    return undefined;
+  }
+  return api.onMenuCommand(handler);
+}
+
+/**
+ * Answer an in-flight `menu:closeRequest`.
+ *
+ * Returns whether the answer was actually delivered. The caller needs to know: main blocks
+ * the window close until the renderer replies, so an answer that silently went nowhere is
+ * the difference between "the user cancelled" and "the window can never be closed again".
+ */
+/** Tells main which Session menu items apply. Nothing to do without a bridge, or an older one. */
+export function setSessionMenu(state: SessionMenuState): void {
+  const api = getBelaytermApi();
+  if (api !== undefined && bridgeHasFunction(api.window, "setSessionMenu")) {
+    api.window.setSessionMenu(state);
+  }
+}
+
+export function resolveCloseRequest(resolution: CloseResolution): boolean {
+  const api = getBelaytermApi();
+  if (api === undefined || !bridgeHasFunction(api.window, "resolveClose")) {
+    return false;
+  }
+  api.window.resolveClose(resolution);
+  return true;
+}
+
+/** The `hosts` part of the bridge, or undefined when this build's preload predates it. */
+function hostsApi(): BelaytermApi["hosts"] | undefined {
+  const api = getBelaytermApi();
+  if (api === undefined) {
+    return undefined;
+  }
+  const hosts = (api as unknown as { hosts?: BelaytermApi["hosts"] }).hosts;
+  return hosts !== undefined && bridgeHasFunction(hosts, "list")
+    ? hosts
+    : undefined;
+}
+
+/**
+ * The hosts from the user's `~/.ssh/config`, or `undefined` when there is no bridge to ask.
+ *
+ * Takes no argument and neither does the channel behind it: which file is read is main's
+ * decision, and the renderer has no way to name another one.
+ */
+export function listHosts(): Promise<HostList> | undefined {
+  return hostsApi()?.list();
+}
+
+/** Which hosts to show (RTM F-12). Undefined without a bridge, or an older one. */
+export function setHostsShown(
+  choice: HostChoice,
+): Promise<HostList> | undefined {
+  const api = hostsApi();
+  return api !== undefined && bridgeHasFunction(api, "setShown")
+    ? api.setShown(choice)
+    : undefined;
+}
+
+/**
+ * Ask main to connect to a listed host. The id is the whole request — where that host is,
+ * who to log in as and how to get there are read from the config in main.
+ *
+ * Never rejects: a refusal means the id was not one main handed out, which is a renderer bug
+ * rather than something the user can act on, and the row simply stays as it was.
+ */
+export function connectHost(id: string): void {
+  void hostsApi()
+    ?.connect(id)
+    .catch(() => undefined);
+}
+
+export function disconnectHost(id: string): void {
+  void hostsApi()
+    ?.disconnect(id)
+    .catch(() => undefined);
+}
+
+/** Subscribe to connection-state changes, or `undefined` when this build cannot deliver them. */
+export function subscribeToHostState(
+  handler: (event: HostStateEvent) => void,
+): (() => void) | undefined {
+  const hosts = hostsApi();
+  if (hosts === undefined || !bridgeHasFunction(hosts, "onState")) {
+    return undefined;
+  }
+  return hosts.onState(handler);
+}
+
+/** The `sessions` part of the bridge, or undefined when this build's preload predates it. */
+function sessionsApi(): BelaytermApi["sessions"] | undefined {
+  const api = getBelaytermApi();
+  const sessions = (
+    api as unknown as { sessions?: BelaytermApi["sessions"] } | undefined
+  )?.sessions;
+  return sessions !== undefined && bridgeHasFunction(sessions, "list")
+    ? sessions
+    : undefined;
+}
+
+/**
+ * The tmux sessions on a connected host, or undefined when there is no bridge to ask. A
+ * rejection (the id was not one main handed out) is folded into `not-connected`: it is a
+ * renderer bug, and the row should say "not listed" rather than spin forever.
+ */
+export function listSessions(
+  hostId: string,
+): Promise<SessionListResult> | undefined {
+  return sessionsApi()
+    ?.list(hostId)
+    .catch((): SessionListResult => ({ ok: false, problem: "not-connected" }));
+}
+
+/**
+ * Starts a detached session. The name must already pass the same rule main enforces
+ * (`isValidSessionName`); main refusing it anyway surfaces as `tmux-failed`.
+ */
+export function createSession(
+  hostId: string,
+  name: string,
+): Promise<SessionListResult> | undefined {
+  const sessions = sessionsApi();
+  if (sessions === undefined || !bridgeHasFunction(sessions, "create")) {
+    return undefined;
+  }
+  return sessions
+    .create(hostId, name)
+    .catch((): SessionListResult => ({ ok: false, problem: "tmux-failed" }));
+}
+
+export function renameSession(
+  hostId: string,
+  sessionId: string,
+  name: string,
+): Promise<SessionListResult> | undefined {
+  const sessions = sessionsApi();
+  if (sessions === undefined || !bridgeHasFunction(sessions, "rename")) {
+    return undefined;
+  }
+  return sessions
+    .rename(hostId, sessionId, name)
+    .catch((): SessionListResult => ({ ok: false, problem: "tmux-failed" }));
+}
+
+/** The `settings` part of the bridge, or undefined when this build's preload predates it. */
+function settingsApi(): BelaytermApi["settings"] | undefined {
+  const api = getBelaytermApi();
+  const settings = (
+    api as unknown as { settings?: BelaytermApi["settings"] } | undefined
+  )?.settings;
+  return settings !== undefined && bridgeHasFunction(settings, "getAppearance")
+    ? settings
+    : undefined;
+}
+
+/** The appearance main has in force, or undefined when there is no bridge to ask. */
+export function getAppearance(): Promise<Appearance> | undefined {
+  return settingsApi()?.getAppearance();
+}
+
+/** Resolves true once main has applied it; false if there is no bridge or main refused. */
+export function setAppearance(appearance: Appearance): Promise<boolean> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "setAppearance")) {
+    return Promise.resolve(false);
+  }
+  return settings.setAppearance(appearance).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** What main's update check knows, or undefined when this build's preload predates it. */
+export function getUpdates(): Promise<UpdateState> | undefined {
+  const settings = settingsApi();
+  return settings !== undefined && bridgeHasFunction(settings, "getUpdates")
+    ? settings.getUpdates()
+    : undefined;
+}
+
+/** Resolves true once main has it; false if there is no bridge or main refused. */
+export function setUpdateCheck(enabled: boolean): Promise<boolean> {
+  const settings = settingsApi();
+  if (
+    settings === undefined ||
+    !bridgeHasFunction(settings, "setUpdateCheck")
+  ) {
+    return Promise.resolve(false);
+  }
+  return settings.setUpdateCheck(enabled).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Asks main to open the newer release's notes or installer. A word, never a URL. */
+export function openUpdate(which: UpdateLink): void {
+  const settings = settingsApi();
+  if (settings !== undefined && bridgeHasFunction(settings, "openUpdate")) {
+    settings.openUpdate(which).catch(() => undefined);
+  }
+}
+
+/** Asks main to check GitHub once, now. A failed answer when there is no bridge or main refused. */
+export function checkUpdates(): Promise<UpdateCheckResult> {
+  const settings = settingsApi();
+  const failed: UpdateCheckResult = { outcome: "failed", available: null };
+  if (settings === undefined || !bridgeHasFunction(settings, "checkUpdates")) {
+    return Promise.resolve(failed);
+  }
+  return settings.checkUpdates().catch(() => failed);
+}
+
+/** The `attach` part of the bridge (phase 4), or undefined when this build's preload predates it. */
+export function attachApi(): BelaytermApi["attach"] | undefined {
+  const api = getBelaytermApi();
+  const attach = (
+    api as unknown as { attach?: BelaytermApi["attach"] } | undefined
+  )?.attach;
+  return attach !== undefined &&
+    bridgeHasFunction(attach, "open") &&
+    bridgeHasFunction(attach, "onEvent")
+    ? attach
+    : undefined;
+}
+
+/**
+ * Opens a session in this window. A refusal (not a listed host, not a session id) is a
+ * renderer bug; it is reported as the connection having gone, which is what the user can act on.
+ */
+export function openAttachment(
+  hostId: string,
+  sessionId: string,
+): Promise<AttachOpenResult> | undefined {
+  return attachApi()
+    ?.open(hostId, sessionId)
+    .catch((): AttachOpenResult => ({ ok: false, problem: "connection-lost" }));
+}
+
+/**
+ * Fire-and-forget calls on an open attachment. Main refuses an id it did not hand out or a
+ * window it did not report; that can only mean the attachment ended a moment ago, and the
+ * `ended` event that says so is already on its way.
+ */
+export const attachCalls = {
+  detach: (attachId: string): void =>
+    void attachApi()
+      ?.detach(attachId)
+      .catch(() => undefined),
+  input: (attachId: string, windowId: string, data: string): void =>
+    void attachApi()
+      ?.input(attachId, windowId, data)
+      .catch(() => undefined),
+  resize: (attachId: string, columns: number, rows: number): void =>
+    void attachApi()
+      ?.resize(attachId, columns, rows)
+      .catch(() => undefined),
+  selectWindow: (attachId: string, windowId: string): void =>
+    void attachApi()
+      ?.selectWindow(attachId, windowId)
+      .catch(() => undefined),
+  newWindow: (attachId: string): void =>
+    void attachApi()
+      ?.newWindow(attachId)
+      .catch(() => undefined),
+  killWindow: (attachId: string, windowId: string): void =>
+    void attachApi()
+      ?.killWindow(attachId, windowId)
+      .catch(() => undefined),
+  killSession: (attachId: string): void =>
+    void attachApi()
+      ?.killSession(attachId)
+      .catch(() => undefined),
+  renameWindow: (attachId: string, windowId: string, name: string): void =>
+    void attachApi()
+      ?.renameWindow(attachId, windowId, name)
+      .catch(() => undefined),
+  setJournal: (attachId: string, on: boolean): void =>
+    void attachApi()
+      ?.setJournal(attachId, on)
+      .catch(() => undefined),
+};
+
+export function subscribeToAttachEvents(
+  handler: (event: AttachEvent) => void,
+): (() => void) | undefined {
+  return attachApi()?.onEvent(handler);
+}
+
+/** The Add host part of the hosts bridge, or undefined when this build's preload predates it. */
+function addHostApi(): BelaytermApi["hosts"] | undefined {
+  const hosts = getBelaytermApi()?.hosts;
+  return hosts !== undefined &&
+    bridgeHasFunction(hosts, "previewNew") &&
+    bridgeHasFunction(hosts, "addNew")
+    ? hosts
+    : undefined;
+}
+
+export function canAddHosts(): boolean {
+  return addHostApi() !== undefined;
+}
+
+/** Main's check and the exact text; null when there is no bridge or main refused the shape. */
+export function previewNewHost(host: NewHost): Promise<NewHostPreview | null> {
+  const hosts = addHostApi();
+  return hosts === undefined
+    ? Promise.resolve(null)
+    : hosts.previewNew(host).catch(() => null);
+}
+
+export function addNewHost(host: NewHost): Promise<AddHostResult | null> {
+  const hosts = addHostApi();
+  return hosts === undefined
+    ? Promise.resolve(null)
+    : hosts.addNew(host).catch(() => null);
+}
+
+export function parsePastedHost(
+  text: string,
+): Promise<ParsedHostResult | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "parsePasted")
+    ? Promise.resolve(null)
+    : hosts.parsePasted(text).catch(() => null);
+}
+
+/** Contacts the host for its key only. Null when there is nothing to ask about, or no bridge. */
+export function lookUpHostKey(id: string): Promise<NewHostKey | null> {
+  const hosts = getBelaytermApi()?.hosts;
+  return hosts === undefined || !bridgeHasFunction(hosts, "lookUpHostKey")
+    ? Promise.resolve(null)
+    : hosts.lookUpHostKey(id).catch(() => null);
+}
+
+/** Main asks the user in its own dialog; resolves true once the key is recorded. */
+export function trustHostKey(
+  id: string,
+  fingerprint: string,
+): Promise<boolean> {
+  const hosts = getBelaytermApi()?.hosts;
+  return hosts === undefined || !bridgeHasFunction(hosts, "trustHostKey")
+    ? Promise.resolve(false)
+    : hosts.trustHostKey(id, fingerprint).catch(() => false);
+}
+
+// RTM F-12b: edit or remove a host belayterm added. Null: no bridge, or main refused the call.
+export function getEditableHost(id: string): Promise<NewHost | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "getEditable")
+    ? Promise.resolve(null)
+    : hosts.getEditable(id).catch(() => null);
+}
+
+export function previewEditHost(
+  id: string,
+  host: NewHost,
+): Promise<NewHostPreview | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "previewEdit")
+    ? Promise.resolve(null)
+    : hosts.previewEdit(id, host).catch(() => null);
+}
+
+export function saveEditedHost(
+  id: string,
+  host: NewHost,
+): Promise<EditHostResult | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "saveEdit")
+    ? Promise.resolve(null)
+    : hosts.saveEdit(id, host).catch(() => null);
+}
+
+export function removeHost(id: string): Promise<EditHostResult | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "remove")
+    ? Promise.resolve(null)
+    : hosts.remove(id).catch(() => null);
+}

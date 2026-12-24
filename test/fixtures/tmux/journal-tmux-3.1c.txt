@@ -1,0 +1,82 @@
+# belayterm test fixture: captured by capture-journal.sh from debian:bullseye, do not edit by hand
+@@version
+tmux 3.1c
+@@control on
+%begin 1797951879 256 0
+%end 1797951879 256 0
+%session-changed $0 my s/x
+%begin 1797951879 260 1
+
+%end 1797951879 260 1
+%begin 1797951879 261 1
+%0|0
+%1|0
+%end 1797951879 261 1
+%begin 1797951879 262 1
+%end 1797951879 262 1
+%begin 1797951879 263 1
+%end 1797951879 263 1
+%begin 1797951879 264 1
+%end 1797951879 264 1
+%begin 1797951879 265 1
+%end 1797951879 265 1
+%begin 1797951879 266 1
+%end 1797951879 266 1
+%begin 1797951879 267 1
+on
+%end 1797951879 267 1
+%begin 1797951879 268 1
+%0|1
+%1|1
+%end 1797951879 268 1
+@@panes after
+%0|1
+%1|1
+%2|1
+@@user hook
+ran
+@@files
+700 .belayterm
+600 .belayterm/.gitignore
+700 .belayterm/journal
+600 .belayterm/journal/my_s_x-0.0-DATE.log
+600 .belayterm/journal/my_s_x-0.1-DATE.log
+600 .belayterm/journal/my_s_x-1.0-DATE.log
+@@gitignore
+*
+@@journalled lines
+answer-100
+answer-101
+answer-102
+@@control off
+%begin 1797951882 288 0
+%end 1797951882 288 0
+%session-changed $0 my s/x
+%begin 1797951882 292 1
+%end 1797951882 292 1
+%begin 1797951882 293 1
+%end 1797951882 293 1
+%begin 1797951882 294 1
+%end 1797951882 294 1
+%begin 1797951882 295 1
+%end 1797951882 295 1
+%begin 1797951882 296 1
+%end 1797951882 296 1
+%begin 1797951882 297 1
+%end 1797951882 297 1
+%begin 1797951882 298 1
+
+%end 1797951882 298 1
+%begin 1797951882 299 1
+%0|0
+%1|0
+%2|0
+%end 1797951882 299 1
+@@hooks after off
+@userhook ran
+after-new-window[0] set-option -t "$0" @userhook ran
+after-split-window
+@@cap
+bytes 512
+writing 0
+pane dead 0

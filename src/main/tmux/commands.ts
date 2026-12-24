@@ -1,0 +1,205 @@
+/**
+ * Every command belayterm runs on a remote host, and the only place one can be made.
+ *
+ * DESIGN §3 "Talking to tmux": discovery is plain commands over SSH. That makes this file the
+ * remote counterpart of the rule that no command comes from a config file: nothing the
+ * renderer sends, and nothing a server prints, is ever spliced into a command. Each command
+ * is a fixed template; the one variable part, a new session's name, must first pass
+ * `parseSessionName`, which admits letters, digits, `_` and `-` and nothing a shell or tmux
+ * would read as syntax.
+ *
+ * `RemoteCommand` is a branded string so the transport's `run` cannot be handed anything
+ * else: the only `as RemoteCommand` in the codebase is below, and a test holds it there.
+ */
+
+declare const remoteCommandBrand: unique symbol;
+/** A command built by this module. The transport runs these and nothing else. */
+export type RemoteCommand = string & { readonly [remoteCommandBrand]: true };
+
+declare const sessionNameBrand: unique symbol;
+/** A session name that passed `parseSessionName`. */
+export type SessionName = string & { readonly [sessionNameBrand]: true };
+
+/** Long enough for any name a person types; short enough to fit the sidebar. */
+export const MAX_SESSION_NAME_LENGTH = 64;
+
+/*
+ * Why so narrow: tmux 3.1 refuses `.` and `:` (they are target syntax), every version
+ * escapes or mangles control characters and some versions `$`, and a leading `-` would read
+ * as an option. A name is something a person types, so this costs nothing real.
+ */
+const SESSION_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
+export function parseSessionName(value: unknown): SessionName | null {
+  if (typeof value !== 'string' || value.length > MAX_SESSION_NAME_LENGTH || !SESSION_NAME.test(value)) {
+    return null;
+  }
+  return value as SessionName;
+}
+
+/*
+ * The fields read for each session. `|` and not a tab between them: every tmux version
+ * captured (3.1c to 3.5a, test/fixtures/tmux) prints a tab in -F output as `_`. The name
+ * goes LAST because it may itself contain `|`; the parser splits off the first five fields
+ * and keeps the rest whole.
+ */
+export const SESSION_FIELDS = [
+  '#{session_id}',
+  '#{session_windows}',
+  '#{session_attached}',
+  '#{session_created}',
+  '#{session_activity}',
+  '#{session_name}',
+] as const;
+export const SESSION_FORMAT = SESSION_FIELDS.join('|');
+
+/*
+ * Each session's folder, for grouping the sidebar by project (RTM F-27). A second listing
+ * rather than a seventh field, because a path, like a name, may contain `|`, and only one
+ * free-text field can go last. The `@path|` mark sets these lines apart: a session line
+ * always starts with `$`.
+ *
+ * `session_path` is where the session was started (`new-session -c`, or the shell's folder).
+ * tmux 3.1c always prints it empty, so there it falls back to the folder of the session's
+ * current pane (verified on 3.1c, 3.2a, 3.4 and 3.5a; test/fixtures/tmux).
+ */
+export const FOLDER_FORMAT = '@path|#{session_id}|#{?session_path,#{session_path},#{pane_current_path}}';
+
+/*
+ * Where tmux may be when it is not on PATH. An SSH command runs in a non-interactive shell,
+ * which on macOS has only /usr/bin:/bin:/usr/sbin:/sbin — and Homebrew installs tmux in
+ * /opt/homebrew/bin (Apple silicon) or /usr/local/bin (Intel). The search changes nothing in
+ * the environment, so a session started this way inherits the same PATH an ssh login has.
+ */
+const TMUX_LOCATIONS = ['tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux'];
+
+/** What `run` reports when no tmux was found: the shell's own "command not found". */
+export const TMUX_NOT_FOUND_EXIT = 127;
+
+/**
+ * Wraps a POSIX script for the remote login shell, whatever that shell is.
+ *
+ * The server runs the command through the user's own shell, which may be bash, zsh, fish or
+ * tcsh. Handing all of them `sh -c '<script>'` and nothing else means only `sh` parses the
+ * script. For that to hold the script may not contain a single quote, a backslash or a
+ * newline — fish and tcsh read those differently inside quotes — and this refuses one that
+ * does rather than trying to escape it.
+ */
+function forRemoteShell(script: string, parameters: readonly string[] = []): RemoteCommand {
+  if (/['\\\n!]/.test(script)) {
+    throw new Error('remote command template contains a character the remote shell may reinterpret');
+  }
+  /*
+   * Positional parameters ride OUTSIDE the script, single-quoted, and the script reads them
+   * as "$1". That is how a tmux session id (`$3`) reaches tmux intact: written into the script
+   * it would be `sh`'s third positional parameter. Single quotes keep `$` literal in bash,
+   * zsh, fish and tcsh alike; the shape check keeps everything else out — no quote, no `!`
+   * (tcsh history), no space.
+   */
+  for (const parameter of parameters) {
+    if (!/^[A-Za-z0-9$@%_-]{1,64}$/.test(parameter)) {
+      throw new Error('remote command parameter has a character the remote shell may reinterpret');
+    }
+  }
+  const tail = parameters.length === 0 ? '' : ` belayterm ${parameters.map((parameter) => `'${parameter}'`).join(' ')}`;
+  return `sh -c '${script}'${tail}` as RemoteCommand;
+}
+
+function tmux(args: string, parameters: readonly string[] = []): RemoteCommand {
+  const locations = TMUX_LOCATIONS.join(' ');
+  return forRemoteShell(
+    `for t in ${locations}; do if command -v "$t" >/dev/null 2>&1; then exec "$t" ${args}; fi; done; exit ${String(TMUX_NOT_FOUND_EXIT)}`,
+    parameters,
+  );
+}
+
+/*
+ * The fields read for each pane, for agent status (DESIGN §5, "AI agent awareness"). The
+ * command goes LAST because a program's name may contain `|`. `window_activity` is when the
+ * window last printed anything, by the server's clock.
+ */
+export const PANE_FIELDS = [
+  '#{session_id}',
+  '#{window_id}',
+  '#{pane_id}',
+  '#{pane_active}',
+  '#{pane_dead}',
+  '#{pane_dead_status}',
+  '#{window_activity}',
+  '#{pane_current_command}',
+] as const;
+export const PANE_FORMAT = PANE_FIELDS.join('|');
+
+/**
+ * How many of a window's last non-blank lines are read. Four, because an agent's input line
+ * is not its last: Claude Code draws a rule, the `❯` input line, a rule, then a status bar.
+ */
+export const LAST_LINES = 4;
+
+/**
+ * The agent-status script, exported so test/fixtures/tmux/capture-panes.sh can be checked
+ * against it. In order: the server's clock (`@@now`), so "how long quiet" never depends on
+ * two machines agreeing on the time; every pane; then, for the active pane of each window,
+ * its last LAST_LINES non-blank lines (`@@last`), each prefixed by sed with the pane's id —
+ * every line, so screen text cannot pass itself off as another pane's. That text is read in
+ * main for the "awaiting you" guess and goes no further: not to the renderer, not to a log
+ * (DESIGN §6).
+ */
+export const AGENT_STATUS_SCRIPT = [
+  `T=; for t in ${TMUX_LOCATIONS.join(' ')}; do if command -v "$t" >/dev/null 2>&1; then T=$t; break; fi; done`,
+  `if [ -z "$T" ]; then exit ${String(TMUX_NOT_FOUND_EXIT)}; fi`,
+  'echo "@@now $(date +%s)"',
+  `"$T" -u list-panes -a -F "${PANE_FORMAT}" || exit $?`,
+  'echo "@@last"',
+  `for p in $("$T" list-panes -a -F "#{pane_active}#{pane_id}" | sed -n "s/^1//p"); do "$T" -u capture-pane -p -J -t "$p" | sed "/^[[:space:]]*$/d" | tail -n ${String(LAST_LINES)} | sed "s/^/$p /"; done`,
+].join('; ');
+
+export function agentStatusCommand(): RemoteCommand {
+  return forRemoteShell(AGENT_STATUS_SCRIPT);
+}
+
+/** `-u`: print names as UTF-8. Without it a server whose ssh session has no UTF-8 locale prints `_` for every non-ASCII byte. */
+export function listSessionsCommand(): RemoteCommand {
+  return tmux(`-u list-sessions -F "${SESSION_FORMAT}" ";" list-sessions -F "${FOLDER_FORMAT}"`);
+}
+
+/**
+ * Attaches a CONTROL-MODE client (`-C`) to one session, by tmux's id (DESIGN §3, Attachment).
+ *
+ * `-C`, not iTerm2's `-CC`: `-CC` is for a client on a terminal and wraps the stream in a DCS
+ * sequence; over an exec channel with no pty there is no terminal, and `-C` speaks the plain
+ * line protocol (verified over pipes on tmux 3.1c–3.5a, test/fixtures/tmux/control-*.txt).
+ * No `-f ignore-size`: tmux 3.1 does not know `-f`, and sizing is offered as a choice later
+ * rather than forced (CLAUDE.md: offer ignore-size, never aggressive-resize).
+ */
+export function attachControlCommand(sessionId: string): RemoteCommand {
+  if (!/^\$\d{1,9}$/.test(sessionId)) {
+    throw new Error('refusing to attach to something that is not a tmux session id');
+  }
+  return tmux('-u -C attach-session -t "$1"', [sessionId]);
+}
+
+/**
+ * Renames a session, named by tmux's id (`$N`) so two sessions can never be confused by a
+ * name. The id is passed as `$1`, as attachControlCommand does; the name is held to
+ * parseSessionName, which admits nothing a shell or tmux could read as syntax.
+ */
+export function sessionRenameCommand(sessionId: string, name: SessionName): RemoteCommand {
+  if (!/^\$\d{1,9}$/.test(sessionId)) {
+    throw new Error('refusing to rename something that is not a tmux session id');
+  }
+  if (parseSessionName(name) === null) {
+    throw new Error('refusing to build rename-session for a name that did not pass parseSessionName');
+  }
+  return tmux(`rename-session -t "$1" ${name}`, [sessionId]);
+}
+
+/** Detached (`-d`): it is created on the server and nothing attaches to it until the user does. */
+export function newSessionCommand(name: SessionName): RemoteCommand {
+  // Re-checked here, not only trusted from the type: this is the line that would let a
+  // renderer write to a shell, and a cast somewhere else must not be enough to reach it.
+  if (parseSessionName(name) === null) {
+    throw new Error('refusing to build new-session for a name that did not pass parseSessionName');
+  }
+  return tmux(`new-session -d -s ${name}`);
+}

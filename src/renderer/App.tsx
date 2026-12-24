@@ -1,0 +1,1069 @@
+/**
+ * The shell from DESIGN §4.1: sidebar, tab strip, terminal area.
+ *
+ * The hosts in the sidebar are real: they come from the user's `~/.ssh/config` by way of the
+ * main process, and so does each one's connection state (DESIGN §8, phase 2). This file never
+ * decides that a host is connected — it shows what main reports.
+ *
+ * Sessions are real too (phase 3): listed when a host connects, and startable with
+ * "New session". Picking one ATTACHES it (phase 4): main runs a tmux control-mode client over
+ * the host's connection and reports the session's windows, which become the tabs, and each
+ * window's bytes, which go to that tab's terminal. Detaching and killing are not the same
+ * operation and do not share a code path: detach only ever stops listening (or hides a tab),
+ * and only the two kill paths send anything that ends work on a server — each only after the
+ * close dialog, where Detach is the default.
+ *
+ * This file also owns the renderer's end of `menu:closeRequest` (src/shared/ipc.ts,
+ * MAIN_EVENTS). Main asks before closing the window and BLOCKS until the answer comes back,
+ * so the one invariant that matters here is: every exit from the close dialog answers exactly
+ * once. An unanswered request is a window the user cannot close.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { JSX } from 'react';
+import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, UpdateState } from '../shared/ipc';
+import {
+  attachCalls,
+  connectHost,
+  disconnectHost,
+  getAppearance,
+  canAddHosts,
+  getUpdates,
+  lookUpHostKey,
+  openAttachment,
+  openUpdate,
+  checkUpdates,
+  resolveCloseRequest,
+  setSessionMenu,
+  setAppearance,
+  setUpdateCheck,
+  subscribeToAttachEvents,
+  trustHostKey,
+  getEditableHost,
+} from './api/bridge';
+import { useAppInfo } from './api/useAppInfo';
+import { useHosts, type HostListStatus } from './api/useHosts';
+import { useMenuCommands } from './api/useMenuCommands';
+import { AboutDialog } from './components/AboutDialog';
+import { AddHostDialog } from './components/AddHostDialog';
+import { GuideDialog } from './components/GuideDialog';
+import { SHORTCUTS_SECTION } from './guide/guide-content';
+import { nextSessionName } from './components/SessionNameEditor';
+import { CloseSessionDialog } from './components/CloseSessionDialog';
+import { HostKeyAlertDialog } from './components/HostKeyAlertDialog';
+import { SessionHeader } from './components/SessionHeader';
+import { HostChoiceDialog } from './components/HostChoiceDialog';
+import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
+import { Sidebar } from './components/Sidebar';
+import { TabStrip } from './components/TabStrip';
+import { TerminalPane } from './components/TerminalPane';
+import { UpdateNotice } from './components/UpdateNotice';
+import { isHostKeyAlarm } from './hostStatus';
+import { TerminalFeed } from './terminal/feed';
+import { documentTokenReader, terminalTheme } from './terminal/theme';
+import type { CloseChoice, CloseResolution, CloseTarget, Host, TmuxSession, TmuxWindow } from './types';
+import './App.css';
+
+/** The skip link's target, and the tab strip's `aria-controls`. */
+const TERMINAL_PANEL_ID = 'bt-terminal';
+
+/**
+ * Dialogs are addressed by id rather than by object reference: `hosts` is replaced on every
+ * edit, and a dialog holding a stale `TmuxWindow` would describe a window that no longer
+ * exists while asking whether to kill it.
+ */
+type DialogState =
+  | null
+  | { kind: 'about' }
+  | { kind: 'settings' }
+  | { kind: 'add-host' }
+  /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
+  | { kind: 'guide'; section?: string }
+  /** RTM F-12b: from Settings; back to Settings when done. */
+  | { kind: 'edit-host'; id: string; host: NewHost }
+  | {
+      kind: 'close';
+      hostId: string;
+      sessionId: string;
+      /** null closes the whole session. */
+      windowId: string | null;
+      initialChoice: CloseChoice;
+      /**
+       * True when a `menu:closeRequest` is waiting on this dialog's answer. Carried on the
+       * dialog rather than in a separate flag so the two cannot drift: if this dialog is on
+       * screen, this field says whether anything is owed.
+       */
+      answersCloseRequest: boolean;
+    };
+
+interface AttachmentState {
+  hostId: string;
+  sessionId: string;
+  /** As it was when picked: the host's list is gone while it is disconnected, the name is not. */
+  sessionName: string;
+  attachId: string | null;
+  /** The session journal as tmux last reported it; null until it has (phase 7c). */
+  journal: JournalState | null;
+  windows: AttachedWindow[];
+  ended: AttachProblem | null;
+}
+
+/** What to say where the host list would be, when there is no list. Null once there is one. */
+/** Every host is hidden by the user's choice: say where to change it, not "no hosts". */
+const ALL_HIDDEN_NOTE = 'Every host in ~/.ssh/config is hidden. Choose which to show in Settings → Connections.';
+
+function emptyNote(listStatus: HostListStatus): string | null {
+  switch (listStatus.status) {
+    case 'loading':
+      return 'Reading ~/.ssh/config…';
+    case 'unavailable':
+      return 'No hosts: this window is running outside Electron, so there is no main process to read ~/.ssh/config.';
+    case 'error':
+      return 'The host list could not be read.';
+    case 'ready':
+      if (listStatus.configProblem === 'unsafe-permissions') {
+        return '~/.ssh/config is writable by other users, so it was not used — ssh refuses it for the same reason. Fix it with: chmod go-w ~/.ssh/config';
+      }
+      if (listStatus.configProblem === 'unreadable') {
+        return '~/.ssh/config exists but could not be read.';
+      }
+      return 'No hosts yet. Add one here, or add a Host block to ~/.ssh/config and it appears too.';
+  }
+}
+
+/** Main is retrying the host by itself (phase 7f): between tries, or during one. */
+function isReconnecting(host: { state: string; reason: string | null }): boolean {
+  return (host.state === 'offline' && host.reason === 'reconnecting') || host.state === 'connecting';
+}
+
+/**
+ * Why the terminal area is empty, or what it is waiting for. Every ending says what became of
+ * the work on the server, because "is my build still running?" is the question.
+ */
+type AttachProblem = AttachEndReason | 'not-connected' | 'too-many' | 'unavailable';
+
+function endedMessage(problem: AttachProblem, sessionName: string, hostAlias: string, reopening: boolean): string {
+  switch (problem) {
+    case 'detached':
+      return `Detached from ${sessionName}. It is still running on ${hostAlias}; pick it in the sidebar to open it again.`;
+    case 'killed':
+      return `${sessionName} was ended on ${hostAlias}.`;
+    case 'session-ended':
+      return `${sessionName} has ended on ${hostAlias}: it was killed elsewhere, or its last window closed.`;
+    case 'session-not-found':
+      return `${sessionName} is no longer on ${hostAlias}. Refresh the host's sessions to see what is there now.`;
+    case 'tmux-not-installed':
+      return `tmux was not found on ${hostAlias}.`;
+    case 'connection-lost':
+      return reopening
+        ? `The connection to ${hostAlias} dropped. ${sessionName} is most likely still running there; belayterm is reconnecting and will open it here again.`
+        : `The connection to ${hostAlias} dropped. ${sessionName} is most likely still running there; reconnect and pick it again.`;
+    case 'not-connected':
+      return `${hostAlias} is not connected. Connect it (▶ in the sidebar), then pick the session again.`;
+    case 'too-many':
+      return 'Too many sessions are open in belayterm at once. Detach one first.';
+    case 'protocol-error':
+      return `tmux on ${hostAlias} said something belayterm could not follow, so it stopped listening. ${sessionName} is still running there.`;
+    case 'unavailable':
+      return 'Opening sessions needs the belayterm app; this window is running without it.';
+  }
+}
+
+const NOTHING_OPEN =
+  'No session open. Connect to a host (▶ in the sidebar) to see its tmux sessions, then pick one to open it here — or start one with + New session.';
+
+/**
+ * A session by host AND id. tmux ids (`$3`) are unique only within one tmux server: two
+ * config entries for the same machine (on the LAN and over a VPN) list the same ids, and
+ * looking by id alone found the session under the wrong one — the header then said "No
+ * session attached" over a session that was open.
+ */
+function findSession(
+  hosts: readonly Host[],
+  hostId: string | null | undefined,
+  sessionId: string | null | undefined,
+): { host: Host; session: TmuxSession } | null {
+  const host = hosts.find((candidate) => candidate.id === hostId);
+  const session = host?.sessions.find((candidate) => candidate.id === sessionId);
+  return host === undefined || session === undefined ? null : { host, session };
+}
+
+export function App(): JSX.Element {
+  /**
+   * The host whose changed or revoked key the user has not yet acknowledged. Separate from
+   * `dialog` on purpose: that slot may be holding a close request that main is blocked on,
+   * and an alert that replaced it would leave the window unable to close.
+   */
+  const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
+  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts } = useHosts((event) => {
+    if (isHostKeyAlarm(event.reason)) {
+      setHostKeyAlertId(event.id);
+    }
+    if (event.id !== attachmentRef.current?.hostId) {
+      return;
+    }
+    if (isReconnecting(event)) {
+      setReopen((current) => (current === 'after-drop' ? 'when-back' : current));
+    } else if (event.state !== 'connected') {
+      // Disconnected by the user, or main gave up or was refused: not reopened behind their back.
+      setReopen('off');
+    }
+  });
+  /** The hosts the user chose to show (RTM F-12); Settings still lists them all. */
+  const shownHosts = useMemo(() => hosts.filter((host) => host.shown), [hosts]);
+  /**
+   * Phase 7f: the open session was lost with its connection, and is to be opened again once
+   * the host is back. 'after-drop' until the host is seen to be away (its state can arrive
+   * after the session's end, and until then it still reads connected), then 'when-back'.
+   * Once per drop: a reopen that fails stays failed and says why.
+   */
+  const [reopen, setReopen] = useState<'off' | 'after-drop' | 'when-back'>('off');
+  /**
+   * The session open in this window, from the moment it was picked. `attachId` is null while
+   * main is still attaching; `ended` is set once it is over, and says why.
+   */
+  const [attachment, setAttachment] = useState<AttachmentState | null>(null);
+  /** The session last detached here, for Session → Attach. Cleared when it is opened again. */
+  const [lastDetached, setLastDetached] = useState<{ hostId: string; sessionId: string } | null>(null);
+  /** Goes up each time Session → Rename Session… is chosen; the header opens its editor. */
+  const [renameRequest, setRenameRequest] = useState(0);
+  /** The same, for the event handler, which must not see a stale render's value. */
+  const attachmentRef = useRef<AttachmentState | null>(null);
+  attachmentRef.current = attachment;
+  /** Bytes for each tab's terminal. Not state: see terminal/feed.ts. */
+  const feed = useMemo(() => new TerminalFeed(), []);
+  /** Events for an attachment whose id `open` has not handed back yet. */
+  const earlyEvents = useRef<AttachEvent[]>([]);
+  /** Counts picks, so a slow `open` for a session the user has since left is detached, not shown. */
+  const openRequest = useRef(0);
+  /**
+   * Windows detached in this client. The window is still alive on the server — this is
+   * exactly the distinction the close dialog is about, so the two paths must not share a
+   * code path: detaching adds an id here, killing asks tmux to end the window.
+   */
+  const [detachedWindowIds, setDetachedWindowIds] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * The tab just clicked, shown until tmux confirms the switch. tmux's current window is
+   * otherwise what the active tab is: it is shared by every client on the session.
+   */
+  const [preferredWindowId, setPreferredWindowId] = useState<string | null>(null);
+  /** Re-read when the appearance changes, so the terminal flips with the chrome. */
+  const [themeReads, setThemeReads] = useState(0);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  /** Set by "Don't ask again when detaching". Kill always asks, whatever this says. */
+  const [askBeforeDetach, setAskBeforeDetach] = useState(true);
+  /** View → Toggle Sidebar. Only ever changed by that command; nothing collapses on its own. */
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+
+  /**
+   * Guards the "answer exactly once" invariant. A ref, not state: the answer must go out on
+   * the same tick as the user's click, and it must be impossible for two renders to each
+   * think they still owe one.
+   */
+  const closeRequestOutstanding = useRef(false);
+  /** Focus has to land somewhere when the sidebar it was in disappears. */
+  const terminalRef = useRef<HTMLElement | null>(null);
+
+  const appInfo = useAppInfo();
+
+  /**
+   * What main has in force. Read when Settings opens and again whenever main says it changed
+   * (View → Appearance), so the page's switch and the menu cannot disagree.
+   */
+  const [appearance, setAppearanceState] = useState<AppearanceState>({ status: 'loading' });
+  const [appearanceReads, setAppearanceReads] = useState(0);
+  const settingsOpen = dialog?.kind === 'settings';
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    let current = true;
+    const pending = getAppearance();
+    if (pending === undefined) {
+      setAppearanceState({ status: 'unavailable' });
+      return;
+    }
+    pending.then(
+      (value) => {
+        if (current) {
+          setAppearanceState({ status: 'ready', appearance: value });
+        }
+      },
+      () => {
+        if (current) {
+          setAppearanceState({ status: 'unavailable' });
+        }
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [settingsOpen, appearanceReads]);
+
+  // The update notice: asked of main at start, and again whenever main says it changed.
+  const [updates, setUpdates] = useState<UpdateState | null>(null);
+  const [updateReads, setUpdateReads] = useState(0);
+  /** The version the user said "Later" to: hidden until a newer one, or the next start. */
+  const [updateDismissed, setUpdateDismissed] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    getUpdates()?.then(
+      (value) => {
+        if (current) {
+          setUpdates(value);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [updateReads]);
+
+  // "Check identity and trust…": main contacts the server for its key alone, then asks the
+  // user in its own dialog. Only when it could not ask is there anything to say here.
+  const [trustNotes, setTrustNotes] = useState<ReadonlyMap<string, string>>(new Map());
+  function trustHost(host: Host): void {
+    const note = (text: string | null): void =>
+      setTrustNotes((previous) => {
+        const next = new Map(previous);
+        if (text === null) {
+          next.delete(host.id);
+        } else {
+          next.set(host.id, text);
+        }
+        return next;
+      });
+    note('reading the server’s identity…');
+    void lookUpHostKey(host.id).then((key) => {
+      if (key === null) {
+        note('could not read its identity: is the server reachable? Try connecting again.');
+        return;
+      }
+      note(null);
+      void trustHostKey(host.id, key.fingerprint);
+    });
+  }
+
+  function chooseUpdateCheck(enabled: boolean): void {
+    void setUpdateCheck(enabled).then(() => setUpdateReads((count) => count + 1));
+  }
+
+  function chooseAppearance(choice: Appearance): void {
+    void setAppearance(choice).then(() => {
+      setAppearanceReads((count) => count + 1);
+      setThemeReads((count) => count + 1);
+    });
+  }
+
+  // The OS (or main's nativeTheme) flipping light/dark changes the tokens under the terminal.
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') {
+      return;
+    }
+    const query = matchMedia('(prefers-color-scheme: dark)');
+    const changed = (): void => setThemeReads((count) => count + 1);
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
+  }, []);
+  // themeReads is the trigger to read the tokens again; the reader takes no input.
+  const theme = useMemo(() => terminalTheme(documentTokenReader()), [themeReads]);
+
+  /** Applies one event to the open attachment. Events for any other attachment are dropped. */
+  function applyAttachEvent(event: AttachEvent): void {
+    const current = attachmentRef.current;
+    if (current === null || current.attachId !== event.attachId || current.ended !== null) {
+      return;
+    }
+    switch (event.kind) {
+      case 'output':
+        feed.write(event.windowId, event.data);
+        return;
+      case 'reset':
+        feed.reset(event.windowId, event.data);
+        return;
+      case 'windows': {
+        feed.retain(new Set(event.windows.map((window) => window.id)));
+        const next = { ...current, windows: event.windows };
+        attachmentRef.current = next;
+        setAttachment(next);
+        // tmux has spoken: its current window is the active tab again.
+        setPreferredWindowId(null);
+        return;
+      }
+      case 'journal': {
+        const next = { ...current, journal: event.journal };
+        attachmentRef.current = next;
+        setAttachment(next);
+        return;
+      }
+      case 'ended': {
+        feed.clear();
+        const next = { ...current, ended: event.reason };
+        attachmentRef.current = next;
+        setAttachment(next);
+        setReopen(event.reason === 'connection-lost' ? 'after-drop' : 'off');
+        refreshSessions(current.hostId);
+        return;
+      }
+    }
+  }
+
+  useEffect(() => {
+    return subscribeToAttachEvents((event) => {
+      const current = attachmentRef.current;
+      if (current !== null && current.attachId === null && current.ended === null) {
+        // `open` has not answered yet; the event may well be for the attachment it is making.
+        if (earlyEvents.current.length < 10_000) {
+          earlyEvents.current.push(event);
+        }
+        return;
+      }
+      applyAttachEvent(event);
+    });
+    // Subscribed once; the handler reads everything through refs.
+  }, []);
+
+  /**
+   * "+ New session": starts one with the first free `session-N` and opens it. A name taken in
+   * the moment between listing and creating (another terminal, another machine) just moves
+   * on to the next number.
+   */
+  async function quickSession(host: Host): Promise<void> {
+    const taken = host.sessions.map((session) => session.name);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const name = nextSessionName(taken);
+      const result = await createSession(host.id, name);
+      if (result.ok) {
+        const created = result.sessions.find((session) => session.name === name);
+        if (created !== undefined) {
+          openSession(host, {
+            id: created.id,
+            name: created.name,
+            attached: false,
+            attachedClients: created.attachedClients,
+            windowCount: created.windows,
+            agentStatus: null,
+            windowStatuses: [],
+            windows: [],
+            folder: created.folder,
+          });
+        }
+        return;
+      }
+      if (result.problem !== 'session-exists') {
+        return;
+      }
+      taken.push(name);
+    }
+  }
+
+  /** Renames on the server; the list, and so the header, follow tmux's answer. */
+  async function renameSessionOn(host: Host, session: TmuxSession, name: string): Promise<SessionListResult> {
+    const result = await renameSession(host.id, session.id, name);
+    const current = attachmentRef.current;
+    if (result.ok && current !== null && current.hostId === host.id && current.sessionId === session.id) {
+      // The messages shown after a detach or a drop use this name.
+      const renamed = { ...current, sessionName: name };
+      attachmentRef.current = renamed;
+      setAttachment(renamed);
+    }
+    return result;
+  }
+
+  /** Opens a session here, leaving whatever was open before running on its server. */
+  function openSession(host: Host, session: TmuxSession): void {
+    const current = attachmentRef.current;
+    if (current !== null && current.sessionId === session.id && current.hostId === host.id && current.ended === null) {
+      terminalRef.current?.focus();
+      return;
+    }
+    if (current?.attachId !== null && current?.attachId !== undefined && current.ended === null) {
+      attachCalls.detach(current.attachId);
+    }
+    feed.clear();
+    earlyEvents.current = [];
+    setDetachedWindowIds(new Set());
+    setPreferredWindowId(null);
+    const request = (openRequest.current += 1);
+    setReopen('off');
+    const opening: AttachmentState = {
+      hostId: host.id,
+      sessionId: session.id,
+      sessionName: session.name,
+      attachId: null,
+      windows: [],
+      journal: null,
+      ended: null,
+    };
+    attachmentRef.current = opening;
+    setAttachment(opening);
+
+    const pending = openAttachment(host.id, session.id);
+    if (pending === undefined) {
+      const failed = { ...opening, ended: 'unavailable' as const };
+      attachmentRef.current = failed;
+      setAttachment(failed);
+      return;
+    }
+    void pending.then((result) => {
+      if (openRequest.current !== request) {
+        // Another session was picked meanwhile. Leave this one running, just not here.
+        if (result.ok) {
+          attachCalls.detach(result.attachId);
+        }
+        return;
+      }
+      const next: AttachmentState = result.ok
+        ? { ...opening, attachId: result.attachId }
+        : { ...opening, ended: result.problem };
+      attachmentRef.current = next;
+      setAttachment(next);
+      const early = earlyEvents.current;
+      earlyEvents.current = [];
+      for (const event of early) {
+        applyAttachEvent(event);
+      }
+      refreshSessions(host.id);
+    });
+  }
+
+  const live = attachment !== null && attachment.ended === null ? attachment : null;
+  /** The session the header, the tabs and the close dialog act on: open and not ended. */
+  const attachedFound = live === null ? null : findSession(hosts, live.hostId, live.sessionId);
+  // From the last session listing: a window too new to have been listed has no hint yet.
+  const windowStatuses = attachedFound?.host.id === live?.hostId ? (attachedFound?.session.windowStatuses ?? []) : [];
+  const tabs: TmuxWindow[] = (live?.windows ?? []).map((window) => ({
+    id: window.id,
+    name: window.name,
+    agentStatus: windowStatuses.find((entry) => entry.windowId === window.id)?.status ?? null,
+  }));
+  const attached =
+    attachedFound === null || attachedFound.host.id !== live?.hostId
+      ? null
+      : { host: attachedFound.host, session: { ...attachedFound.session, attached: true, windows: tabs } };
+  const openWindows = tabs.filter((window) => !detachedWindowIds.has(window.id));
+  const tmuxActive = live?.windows.find((window) => window.active)?.id ?? null;
+  const activeWindow =
+    openWindows.find((window) => window.id === preferredWindowId) ??
+    openWindows.find((window) => window.id === tmuxActive) ??
+    openWindows[0] ??
+    null;
+  const terminalWindows = (live?.windows ?? []).filter((window) => !detachedWindowIds.has(window.id));
+
+  /** Hides a tab here. The window keeps running on the server; nothing is sent to tmux. */
+  function detachWindow(windowId: string): void {
+    setDetachedWindowIds((previous) => new Set(previous).add(windowId));
+  }
+
+  /** Ends the window on the server. Reached only from the close dialog's Kill. */
+  function killWindow(windowId: string): void {
+    if (live?.attachId !== null && live?.attachId !== undefined) {
+      attachCalls.killWindow(live.attachId, windowId);
+    }
+  }
+
+  /** Stops listening. Everything keeps running on the server. */
+  function detachSession(): void {
+    const current = attachmentRef.current;
+    if (current?.attachId !== null && current?.attachId !== undefined && current.ended === null) {
+      setLastDetached({ hostId: current.hostId, sessionId: current.sessionId });
+      attachCalls.detach(current.attachId);
+    }
+  }
+
+  /** Session → Attach: the session last detached, if its host is connected and it still exists. */
+  const reopenTarget =
+    live !== null || lastDetached === null ? null : findSession(hosts, lastDetached.hostId, lastDetached.sessionId);
+  const canReopen = reopenTarget !== null && reopenTarget.host.state === 'connected';
+
+  /** Session → Kill Window…: the same confirming dialog a tab's close offers, opened on kill. */
+  function requestKillWindow(): void {
+    if (attached === null || activeWindow === null) {
+      return;
+    }
+    setDialog({
+      kind: 'close',
+      hostId: attached.host.id,
+      sessionId: attached.session.id,
+      windowId: activeWindow.id,
+      initialChoice: 'kill',
+      answersCloseRequest: false,
+    });
+  }
+
+  // The Session menu is built in main; tell it what applies whenever that changes.
+  const menuOpen = live !== null && attached !== null;
+  const menuHasWindow = menuOpen && activeWindow !== null;
+  useEffect(() => {
+    setSessionMenu({ open: menuOpen, hasWindow: menuHasWindow, canReopen });
+  }, [menuOpen, menuHasWindow, canReopen]);
+
+  /** Ends the session on the server. Reached only from the close dialog's Kill. */
+  function killSession(): void {
+    const current = attachmentRef.current;
+    if (current?.attachId !== null && current?.attachId !== undefined && current.ended === null) {
+      attachCalls.killSession(current.attachId);
+    }
+  }
+
+  function selectWindow(windowId: string): void {
+    setPreferredWindowId(windowId);
+    if (live?.attachId !== null && live?.attachId !== undefined) {
+      attachCalls.selectWindow(live.attachId, windowId);
+    }
+  }
+
+  /**
+   * The one place that answers main. Idempotent by design: the first call for a given request
+   * delivers, every later call is a no-op, so an extra code path that tries to be helpful
+   * cannot double-answer.
+   */
+  function answerCloseRequest(resolution: CloseResolution): void {
+    if (!closeRequestOutstanding.current) {
+      return;
+    }
+    closeRequestOutstanding.current = false;
+    resolveCloseRequest(resolution);
+  }
+
+  /**
+   * The reflex path for one tab: the tab's ✕ and Delete on a focused tab. Defaults to detach.
+   * Only the "don't ask again" checkbox can skip the dialog, and only for detach.
+   *
+   * Note this is NOT ⌘W any more. That accelerator belongs to the File menu in the main
+   * process, which now asks via `menu:closeRequest` instead of closing the window itself.
+   */
+  function requestCloseWindow(windowId: string): void {
+    if (attached === null) {
+      return;
+    }
+    if (!askBeforeDetach) {
+      detachWindow(windowId);
+      return;
+    }
+    setDialog({
+      kind: 'close',
+      hostId: attached.host.id,
+      sessionId: attached.session.id,
+      windowId,
+      initialChoice: 'detach',
+      answersCloseRequest: false,
+    });
+  }
+
+  /**
+   * File → Close / ⌘W, arriving from main. The window is about to go, so the question is
+   * scoped to the whole attached session rather than one tab: closing the window ends this
+   * client's attachment to all of it.
+   */
+  function handleCloseRequest(): void {
+    if (closeRequestOutstanding.current) {
+      // Main asks once and waits. A second request before the first is answered would mean
+      // we owe two answers and can only give one, so the outstanding dialog keeps the floor.
+      return;
+    }
+    closeRequestOutstanding.current = true;
+
+    if (attached === null) {
+      // Nothing attached, so nothing can be lost. 'detach' is "go ahead, I left nothing
+      // running" — 'cancel' here would make the window unclosable whenever no session is up.
+      answerCloseRequest('detach');
+      return;
+    }
+    if (!askBeforeDetach) {
+      // The user asked not to be prompted for the safe path, and the safe path is all this
+      // does: everything carries on running on the server.
+      detachSession();
+      answerCloseRequest('detach');
+      return;
+    }
+    setDialog({
+      kind: 'close',
+      hostId: attached.host.id,
+      sessionId: attached.session.id,
+      windowId: null,
+      initialChoice: 'detach',
+      answersCloseRequest: true,
+    });
+  }
+
+  useMenuCommands((command) => {
+    switch (command) {
+      case 'menu:showAbout':
+        setDialog({ kind: 'about' });
+        break;
+      case 'menu:showSettings':
+        // Never over a close dialog: that one may be holding an answer main is waiting for.
+        setDialog((current) => (current?.kind === 'close' ? current : { kind: 'settings' }));
+        break;
+      // RTM F-57, and File → New Host…. Never over a close dialog, for the same reason.
+      case 'menu:showGuide':
+        setDialog((current) => (current?.kind === 'close' ? current : { kind: 'guide' }));
+        break;
+      case 'menu:showShortcuts':
+        setDialog((current) => (current?.kind === 'close' ? current : { kind: 'guide', section: SHORTCUTS_SECTION }));
+        break;
+      case 'menu:addHost':
+        setDialog((current) => (current?.kind === 'close' ? current : { kind: 'add-host' }));
+        break;
+      case 'menu:appearanceChanged':
+        setAppearanceReads((count) => count + 1);
+        break;
+      case 'menu:updatesChanged':
+        setUpdateDismissed(null);
+        setUpdateReads((count) => count + 1);
+        break;
+      case 'menu:closeRequest':
+        handleCloseRequest();
+        break;
+      case 'menu:toggleSidebar':
+        setSidebarVisible((visible) => {
+          if (visible) {
+            // Focus would otherwise be stranded on an element that is about to be display:none,
+            // which drops the user out of the tab order entirely.
+            terminalRef.current?.focus();
+          }
+          return !visible;
+        });
+        break;
+      case 'menu:find':
+        /*
+         * Deliberate no-op. Find searches scrollback, and there is no scrollback until
+         * xterm.js and control-mode attach land in phase 4 (DESIGN §8; "search across
+         * scrollback" is listed under the second release). Main already ships this item
+         * `enabled: false`, so this branch should never run — it exists so that enabling the
+         * item before the feature exists is a no-op rather than a crash.
+         */
+        break;
+      // The Session menu (0.1.8+). Main enables each item only when it applies, and each
+      // branch checks again: a menu state one step behind must do nothing, not the wrong thing.
+      case 'menu:attach':
+        if (reopenTarget !== null && canReopen) {
+          setLastDetached(null);
+          openSession(reopenTarget.host, reopenTarget.session);
+        }
+        break;
+      case 'menu:detach':
+        detachSession();
+        break;
+      case 'menu:newWindow':
+        if (live?.attachId !== null && live?.attachId !== undefined) {
+          attachCalls.newWindow(live.attachId);
+        }
+        break;
+      case 'menu:renameSession':
+        if (attached !== null) {
+          setRenameRequest((count) => count + 1);
+        }
+        break;
+      case 'menu:killWindow':
+        requestKillWindow();
+        break;
+      default:
+        /*
+         * Detach All (never enabled: one session is open at a time), and any command a newer
+         * main process might send to an older renderer bundle — a version skew must not throw
+         * inside a bridge callback, because the throw would surface in main's event dispatch.
+         */
+        break;
+    }
+  });
+
+  function closeTarget(): CloseTarget | null {
+    if (dialog === null || dialog.kind !== 'close') {
+      return null;
+    }
+    const found = findSession(hosts, dialog.hostId, dialog.sessionId);
+    if (found === null || found.host.id !== dialog.hostId) {
+      return null;
+    }
+    if (attached === null || attached.session.id !== found.session.id) {
+      return null;
+    }
+    if (dialog.windowId === null) {
+      return { kind: 'session', host: attached.host, session: attached.session };
+    }
+    const tmuxWindow = attached.session.windows.find((candidate) => candidate.id === dialog.windowId);
+    return tmuxWindow === undefined
+      ? null
+      : { kind: 'window', host: attached.host, session: attached.session, window: tmuxWindow };
+  }
+
+  function confirmClose(choice: CloseChoice, suppressDetachPrompt: boolean): void {
+    if (dialog === null || dialog.kind !== 'close') {
+      return;
+    }
+    if (suppressDetachPrompt) {
+      setAskBeforeDetach(false);
+    }
+    const { windowId, answersCloseRequest } = dialog;
+    if (windowId === null) {
+      if (choice === 'kill') {
+        killSession();
+      } else {
+        detachSession();
+      }
+    } else if (choice === 'kill') {
+      killWindow(windowId);
+    } else {
+      detachWindow(windowId);
+    }
+    setDialog(null);
+    if (answersCloseRequest) {
+      // The choice IS the answer: detach and kill both let the window close, and main is
+      // told which one happened.
+      answerCloseRequest(choice);
+    }
+  }
+
+  function cancelDialog(): void {
+    const answers = dialog?.kind === 'close' && dialog.answersCloseRequest;
+    setDialog(null);
+    if (answers) {
+      // Escape, the backdrop and Cancel all arrive here, and all three mean "keep the window".
+      answerCloseRequest('cancel');
+    }
+  }
+
+  // Phase 7f: the host is back and has listed its sessions; open the lost one again, if it is
+  // still there. If it is not, the "dropped" message stays and the list shows what is.
+  useEffect(() => {
+    if (reopen === 'off' || attachment === null || attachment.ended !== 'connection-lost') {
+      return;
+    }
+    const host = hosts.find((candidate) => candidate.id === attachment.hostId);
+    if (host === undefined) {
+      return;
+    }
+    if (reopen === 'after-drop') {
+      if (isReconnecting(host)) {
+        setReopen('when-back');
+      }
+      return;
+    }
+    if (host.state !== 'connected' || host.sessionsStatus !== 'ready') {
+      return;
+    }
+    setReopen('off');
+    const session = host.sessions.find((candidate) => candidate.id === attachment.sessionId);
+    if (session !== undefined) {
+      openSession(host, session);
+    }
+  }, [hosts, attachment, reopen]);
+
+  /** What the terminal area says instead of a terminal, or undefined when it shows one. */
+  function terminalMessage(): string | undefined {
+    if (attachment === null) {
+      return NOTHING_OPEN;
+    }
+    const host = hosts.find((candidate) => candidate.id === attachment.hostId);
+    const sessionName = attachment.sessionName;
+    const hostAlias = host?.alias ?? 'the host';
+    if (attachment.ended !== null) {
+      return endedMessage(attachment.ended, sessionName, hostAlias, reopen !== 'off' && host !== undefined && isReconnecting(host));
+    }
+    if (attachment.attachId === null || attachment.windows.length === 0) {
+      return `Opening ${sessionName} on ${hostAlias}…`;
+    }
+    if (activeWindow === null) {
+      return `Every window of ${sessionName} is closed here, and still running on ${hostAlias}. Pick the session in the sidebar to show them again.`;
+    }
+    return undefined;
+  }
+
+  const target = closeTarget();
+  const alertHost = hosts.find((host) => host.id === hostKeyAlertId && isHostKeyAlarm(host.reason));
+
+  /** First start: there are hosts, and the user has not said which to show. Asked once. */
+  const askHostChoice = listStatus.status === 'ready' && listStatus.choice === 'unset' && hosts.length > 0 && dialog === null;
+
+  return (
+    <div className="bt-app" data-sidebar={sidebarVisible ? 'visible' : 'hidden'}>
+      <a className="bt-skip-link" href={`#${TERMINAL_PANEL_ID}`}>
+        Skip to terminal
+      </a>
+
+      <Sidebar
+        hosts={shownHosts}
+        selected={attachment === null ? null : { hostId: attachment.hostId, sessionId: attachment.sessionId }}
+        onSelectSession={(session, host) => {
+          // The host the row is under — never "the first host listing that id": tmux ids
+          // repeat across two config entries for the same machine.
+          openSession(host, session);
+        }}
+        onConnectHost={(host) => connectHost(host.id)}
+        onDisconnectHost={(host) => disconnectHost(host.id)}
+        onRefreshSessions={(host) => refreshSessions(host.id)}
+        onCreateSession={(host, name) => createSession(host.id, name)}
+        onQuickSession={(host) => void quickSession(host)}
+        onRenameSession={renameSessionOn}
+        emptyNote={hosts.length > 0 && shownHosts.length === 0 ? ALL_HIDDEN_NOTE : emptyNote(listStatus)}
+        onShowAbout={() => setDialog({ kind: 'about' })}
+        onShowGuide={() => setDialog({ kind: 'guide' })}
+        onShowSettings={() => setDialog({ kind: 'settings' })}
+        onAddHost={() => setDialog({ kind: 'add-host' })}
+        canAdd={canAddHosts()}
+        onTrustHost={trustHost}
+        trustNotes={trustNotes}
+      />
+
+      <main className="bt-main">
+        <SessionHeader
+          host={attached?.host ?? null}
+          session={attached?.session ?? null}
+          journal={attachment?.ended === null ? attachment.journal : null}
+          onSetJournal={(on) => {
+            if (attachment?.attachId != null && attachment.ended === null) {
+              attachCalls.setJournal(attachment.attachId, on);
+            }
+          }}
+          onDetachSession={detachSession}
+          renameRequest={renameRequest}
+          onRenameSession={
+            attached === null ? undefined : (name) => renameSessionOn(attached.host, attached.session, name)
+          }
+          onKillSession={() => {
+            if (attached !== null) {
+              setDialog({
+                kind: 'close',
+                hostId: attached.host.id,
+                sessionId: attached.session.id,
+                windowId: null,
+                // The button said "Kill…", so the dialog opens on kill — but it still opens,
+                // and it still names every window it is about to end.
+                initialChoice: 'kill',
+                answersCloseRequest: false,
+              });
+            }
+          }}
+        />
+
+        {openWindows.length > 0 ? (
+          <TabStrip
+            windows={openWindows}
+            activeWindowId={activeWindow?.id ?? null}
+            panelId={TERMINAL_PANEL_ID}
+            onSelect={selectWindow}
+            onRequestClose={requestCloseWindow}
+            onNewWindow={() => {
+              if (live?.attachId !== null && live?.attachId !== undefined) {
+                attachCalls.newWindow(live.attachId);
+              }
+            }}
+            onRename={(windowId, name) => {
+              if (live?.attachId !== null && live?.attachId !== undefined) {
+                attachCalls.renameWindow(live.attachId, windowId, name);
+              }
+            }}
+          />
+        ) : null}
+
+        <TerminalPane
+          id={TERMINAL_PANEL_ID}
+          focusRef={terminalRef}
+          labelledBy={activeWindow === null ? undefined : `bt-tab-${activeWindow.id}`}
+          emptyMessage={terminalMessage()}
+          windows={terminalWindows}
+          activeWindowId={activeWindow?.id ?? null}
+          feed={feed}
+          theme={theme}
+          onInput={(windowId, data) => {
+            if (live?.attachId !== null && live?.attachId !== undefined) {
+              attachCalls.input(live.attachId, windowId, data);
+            }
+          }}
+          onFit={(columns, rows) => {
+            if (live?.attachId !== null && live?.attachId !== undefined) {
+              attachCalls.resize(live.attachId, columns, rows);
+            }
+          }}
+        />
+      </main>
+
+      {updates?.available != null && updates.available !== updateDismissed ? (
+        <UpdateNotice
+          version={updates.available}
+          onDownload={() => openUpdate('download')}
+          onNotes={() => openUpdate('notes')}
+          onLater={() => setUpdateDismissed(updates.available)}
+        />
+      ) : null}
+
+      {dialog?.kind === 'about' ? (
+        <AboutDialog
+          state={appInfo}
+          onClose={() => setDialog(null)}
+          updates={updates}
+          onCheckUpdates={checkUpdates}
+          onOpenUpdate={openUpdate}
+        />
+      ) : null}
+
+      {dialog?.kind === 'add-host' ? (
+        <AddHostDialog
+          onAdded={() => {
+            setDialog(null);
+            reload();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+
+      {dialog?.kind === 'guide' ? (
+        <GuideDialog
+          {...(dialog.section === undefined ? {} : { initialSection: dialog.section })}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+
+      {dialog?.kind === 'edit-host' ? (
+        <AddHostDialog
+          edit={{ id: dialog.id, host: dialog.host }}
+          onAdded={() => {
+            setDialog({ kind: 'settings' });
+            reload();
+          }}
+          onClose={() => setDialog({ kind: 'settings' })}
+        />
+      ) : null}
+
+      {askHostChoice ? <HostChoiceDialog hosts={hosts} onChoose={(choice) => void chooseHosts(choice)} /> : null}
+
+      {dialog?.kind === 'settings' ? (
+        <SettingsDialog
+          hosts={hosts}
+          onChooseHosts={(choice) => void chooseHosts(choice)}
+          onConnectHost={(host) => connectHost(host.id)}
+          onDisconnectHost={(host) => disconnectHost(host.id)}
+          onEditHost={(host) => {
+            void getEditableHost(host.id).then((fields) => {
+              if (fields !== null) {
+                setDialog({ kind: 'edit-host', id: host.id, host: fields });
+              }
+            });
+          }}
+          appearance={appearance}
+          onSetAppearance={chooseAppearance}
+          updates={updates}
+          onSetUpdateCheck={chooseUpdateCheck}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+
+      {alertHost !== undefined ? (
+        <HostKeyAlertDialog host={alertHost} onAcknowledge={() => setHostKeyAlertId(null)} />
+      ) : null}
+
+      {target !== null && dialog?.kind === 'close' ? (
+        <CloseSessionDialog
+          target={target}
+          initialChoice={dialog.initialChoice}
+          windowWillClose={dialog.answersCloseRequest}
+          onCancel={cancelDialog}
+          onConfirm={confirmClose}
+        />
+      ) : null}
+    </div>
+  );
+}

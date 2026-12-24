@@ -1,0 +1,33 @@
+.bt-contextmenu {
+  position: fixed;
+  z-index: 50;
+  min-width: 10rem;
+  padding: 0.25rem;
+  background: var(--bt-bg-raised);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius-lg);
+  box-shadow: var(--bt-shadow-dialog);
+}
+
+.bt-contextmenu__item {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.6rem;
+  background: transparent;
+  border: 0;
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font-size: 13px;
+  text-align: left;
+}
+
+.bt-contextmenu__item:hover:not(:disabled),
+.bt-contextmenu__item:focus-visible {
+  background: var(--bt-accent);
+  color: var(--bt-text-on-accent);
+  outline: none;
+}
+
+.bt-contextmenu__item:disabled {
+  color: var(--bt-text-faint);
+}

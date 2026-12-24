@@ -1,0 +1,41 @@
+.bt-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/*
+ * Colour lives on the glyph only. The label stays in the ordinary muted text colour so a
+ * sidebar of eight sessions reads as a list, not as a dashboard of warning lights.
+ */
+.bt-status__glyph {
+  font-size: 1em;
+  line-height: 1;
+  color: var(--bt-status-idle);
+}
+
+.bt-status__label {
+  color: var(--bt-text-muted);
+}
+
+.bt-status[data-status='running'] .bt-status__glyph {
+  color: var(--bt-status-running);
+}
+
+.bt-status[data-status='awaiting-you'] .bt-status__glyph {
+  color: var(--bt-status-awaiting);
+}
+
+.bt-status[data-status='finished'] .bt-status__glyph {
+  color: var(--bt-status-finished);
+}
+
+.bt-status[data-status='failed'] .bt-status__glyph {
+  color: var(--bt-status-failed);
+}
+
+.bt-status[data-status='idle-shell'] .bt-status__glyph {
+  color: var(--bt-status-idle);
+}

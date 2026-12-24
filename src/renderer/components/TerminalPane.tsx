@@ -1,0 +1,289 @@
+/**
+ * The terminal area: one xterm.js terminal per open tab, of which the active one is shown.
+ *
+ * Every tab keeps its terminal while it is open, hidden when it is not the active one, so its
+ * scrollback survives switching tabs. Bytes reach a terminal through `TerminalFeed`, never
+ * through React state (feed.ts says why). Each terminal is drawn at exactly the size tmux
+ * has for the pane it shows; the space the window offers is measured separately and sent to
+ * tmux as this client's size, and tmux answers with the size it settled on.
+ *
+ * What a terminal can do is what xterm.js does with the bytes it is given. No addon that
+ * opens links, touches the clipboard by itself or runs anything is loaded: only `fit`, which
+ * measures.
+ */
+
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal, type ITheme } from '@xterm/xterm';
+import { useEffect, useRef, useState } from 'react';
+import type { JSX, RefObject } from 'react';
+import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
+import { clipboardKey, isAppShortcut, runningOnMac } from '../terminal/clipboard-keys';
+import type { TerminalFeed } from '../terminal/feed';
+import './TerminalPane.css';
+
+export interface TerminalWindow {
+  id: string;
+  name: string;
+  columns: number;
+  rows: number;
+  panes: number;
+}
+
+interface TerminalPaneProps {
+  id: string;
+  /**
+   * Somewhere for focus to go when the sidebar holding it is hidden (View → Toggle Sidebar).
+   * Required rather than optional: a pane nothing can focus is how keyboard users get
+   * stranded, and `exactOptionalPropertyTypes` makes an absent ref an explicit decision.
+   */
+  focusRef: RefObject<HTMLElement | null>;
+  /** The tab this panel belongs to, for `aria-labelledby`. */
+  labelledBy: string | undefined;
+  /** Shown instead of a terminal when nothing is attached, or the attachment ended. */
+  emptyMessage: string | undefined;
+  windows: readonly TerminalWindow[];
+  activeWindowId: string | null;
+  feed: TerminalFeed;
+  theme: ITheme;
+  onInput: (windowId: string, data: string) => void;
+  /** The size, in cells, that fits the space the active terminal has. */
+  onFit: (columns: number, rows: number) => void;
+}
+
+/** Read once from the token, so the terminal and the rest of the UI name the same faces. */
+function monoFontFamily(): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--bt-font-mono').trim();
+  return value === '' ? 'monospace' : value;
+}
+
+const FONT_SIZE = 13;
+
+/**
+ * Waits for the bundled mono face, so the terminal measures its cells against the real font
+ * rather than a fallback (a wrong measurement means every row is the wrong width). Gives up
+ * after a moment: an unstyled terminal beats none.
+ */
+function fontReady(): Promise<void> {
+  const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
+  if (fonts === undefined) {
+    return Promise.resolve();
+  }
+  return Promise.race([
+    fonts.load(`${String(FONT_SIZE)}px "JetBrains Mono Variable"`).then(
+      () => undefined,
+      () => undefined,
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+  ]);
+}
+
+interface XtermViewProps {
+  window: TerminalWindow;
+  active: boolean;
+  feed: TerminalFeed;
+  theme: ITheme;
+  onInput: (windowId: string, data: string) => void;
+  onFit: (columns: number, rows: number) => void;
+}
+
+function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit }: XtermViewProps): JSX.Element {
+  const host = useRef<HTMLDivElement | null>(null);
+  const terminal = useRef<Terminal | null>(null);
+  const fit = useRef<FitAddon | null>(null);
+  const [ready, setReady] = useState(false);
+  // Latest callbacks, without re-creating the terminal when the parent re-renders.
+  const handlers = useRef({ onInput, onFit });
+  handlers.current = { onInput, onFit };
+  const initial = useRef({ columns: tmuxWindow.columns, rows: tmuxWindow.rows, theme });
+
+  const windowId = tmuxWindow.id;
+  useEffect(() => {
+    let disposed = false;
+    let cleanup = (): void => undefined;
+    void fontReady().then(() => {
+      const element = host.current;
+      if (disposed || element === null) {
+        return;
+      }
+      const created = new Terminal({
+        cols: initial.current.columns,
+        rows: initial.current.rows,
+        theme: initial.current.theme,
+        fontFamily: monoFontFamily(),
+        fontSize: FONT_SIZE,
+        minimumContrastRatio: MINIMUM_CONTRAST_RATIO,
+        scrollback: 5000,
+        cursorBlink: false,
+        // Bytes from the pane go to the screen as they are; tmux already did the line
+        // discipline.
+        convertEol: false,
+        allowProposedApi: false,
+      });
+      const fitter = new FitAddon();
+      created.loadAddon(fitter);
+      created.open(element);
+      // Ctrl+Shift+C / Ctrl+Shift+V on Windows and Linux (clipboard-keys.ts says why). Neither
+      // ever reaches the program. Copy goes through the same copy event Edit → Copy uses; paste
+      // is left to the browser, whose paste event xterm already turns into input.
+      const onMac = runningOnMac(navigator.userAgent);
+      created.attachCustomKeyEventHandler((event) => {
+        const which = clipboardKey(event, onMac);
+        if (which === null) return !isAppShortcut(event, onMac);
+        if (which === 'copy' && event.type === 'keydown' && created.hasSelection()) {
+          document.execCommand('copy');
+        }
+        return false;
+      });
+      const input = created.onData((data) => {
+        handlers.current.onInput(windowId, data);
+      });
+      const disconnect = feed.connect(windowId, {
+        write: (data) => {
+          created.write(data);
+        },
+        reset: (data) => {
+          created.reset();
+          created.write(data);
+        },
+      });
+      terminal.current = created;
+      fit.current = fitter;
+      setReady(true);
+      cleanup = () => {
+        disconnect();
+        input.dispose();
+        created.dispose();
+        terminal.current = null;
+        fit.current = null;
+      };
+    });
+    return () => {
+      disposed = true;
+      cleanup();
+    };
+  }, [windowId, feed]);
+
+  // Drawn at the size tmux has for the pane: what the server thinks the screen is.
+  useEffect(() => {
+    const current = terminal.current;
+    if (ready && current !== null && (current.cols !== tmuxWindow.columns || current.rows !== tmuxWindow.rows)) {
+      current.resize(tmuxWindow.columns, tmuxWindow.rows);
+    }
+  }, [ready, tmuxWindow.columns, tmuxWindow.rows]);
+
+  useEffect(() => {
+    if (ready && terminal.current !== null) {
+      terminal.current.options.theme = theme;
+    }
+  }, [ready, theme]);
+
+  // Only the shown terminal measures the space, and it takes the keyboard when it is shown.
+  useEffect(() => {
+    const element = host.current;
+    if (!ready || !active || element === null) {
+      return;
+    }
+    // Not from someone typing elsewhere: a session name clicked for renaming while this
+    // terminal was still loading lost its field the moment the terminal became ready
+    // (e2e, 2026-12-23). Another terminal's own input is fair to take over: that is a tab switch.
+    const focused = document.activeElement;
+    const typingElsewhere =
+      (focused instanceof HTMLInputElement ||
+        focused instanceof HTMLSelectElement ||
+        (focused instanceof HTMLTextAreaElement && !focused.classList.contains('xterm-helper-textarea'))) &&
+      !element.contains(focused);
+    if (!typingElsewhere) {
+      terminal.current?.focus();
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const measure = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const proposed = fit.current?.proposeDimensions();
+        if (proposed !== undefined && Number.isFinite(proposed.cols) && Number.isFinite(proposed.rows)) {
+          handlers.current.onFit(proposed.cols, proposed.rows);
+        }
+      }, 60);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return () => clearTimeout(timer);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [ready, active]);
+
+  return (
+    <div
+      ref={host}
+      className="bt-xterm"
+      data-window={windowId}
+      data-ready={ready ? 'true' : 'false'}
+      hidden={!active}
+    />
+  );
+}
+
+export function TerminalPane({
+  id,
+  focusRef,
+  labelledBy,
+  emptyMessage,
+  windows,
+  activeWindowId,
+  feed,
+  theme,
+  onInput,
+  onFit,
+}: TerminalPaneProps): JSX.Element {
+  if (emptyMessage !== undefined || windows.length === 0) {
+    return (
+      <section
+        id={id}
+        ref={focusRef}
+        tabIndex={0}
+        className="bt-terminal bt-terminal--empty bt-focus-inset"
+        aria-label="Terminal"
+      >
+        <p className="bt-terminal__empty-text">{emptyMessage ?? 'Opening…'}</p>
+      </section>
+    );
+  }
+
+  const active = windows.find((candidate) => candidate.id === activeWindowId);
+  return (
+    <section
+      id={id}
+      ref={focusRef}
+      role="tabpanel"
+      {...(labelledBy === undefined ? { 'aria-label': 'Terminal' } : { 'aria-labelledby': labelledBy })}
+      /* The skip link lands here; the terminal inside takes focus when its tab is shown. */
+      tabIndex={-1}
+      className="bt-terminal bt-terminal--live"
+    >
+      {active !== undefined && active.panes > 1 ? (
+        <p className="bt-terminal__note">
+          This window is split into {active.panes} panes. belayterm shows the active one; switch panes with your
+          tmux prefix and an arrow key.
+        </p>
+      ) : null}
+      <div className="bt-terminal__screens">
+        {windows.map((tmuxWindow) => (
+          <XtermView
+            key={tmuxWindow.id}
+            window={tmuxWindow}
+            active={tmuxWindow.id === activeWindowId}
+            feed={feed}
+            theme={theme}
+            onInput={onInput}
+            onFit={onFit}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}

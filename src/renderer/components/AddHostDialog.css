@@ -1,0 +1,121 @@
+.bt-addhost {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  font-size: 13px;
+}
+
+.bt-addhost__note {
+  margin: 0;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bt-addhost__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem 0.9rem;
+}
+
+.bt-addhost__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.bt-addhost__label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bt-addhost__optional {
+  font-weight: 400;
+  color: var(--bt-text-muted);
+}
+
+.bt-addhost__input,
+.bt-addhost__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.3rem 0.45rem;
+  font-family: var(--bt-font-mono);
+  font-size: 12px;
+  color: var(--bt-text);
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 4px;
+}
+
+.bt-addhost__input:focus-visible,
+.bt-addhost__textarea:focus-visible {
+  outline: 2px solid var(--bt-accent);
+  outline-offset: 0;
+}
+
+.bt-addhost__input[aria-invalid='true'] {
+  border-color: var(--bt-status-failed);
+}
+
+.bt-addhost__error {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--bt-status-failed);
+}
+
+.bt-addhost__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.bt-addhost__text {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  font-family: var(--bt-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-left: 3px solid var(--bt-accent);
+  border-radius: 4px;
+}
+
+.bt-addhost__ai summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.bt-addhost__steps {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.bt-addhost__steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+}
+
+/* The kinds of server sit at their own width, like the Settings switches. */
+.bt-addhost > .bt-settings__segmented {
+  align-self: flex-start;
+}
+
+/* A file path is case-sensitive: never upper-cased with the heading around it. */
+.bt-addhost__path {
+  font-family: var(--bt-font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Remove sits apart from Cancel and Save, on the far left, so it is never hit by mistake. */
+.bt-addhost__remove {
+  margin-right: auto;
+}

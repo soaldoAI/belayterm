@@ -1,0 +1,5 @@
+user alice
+hostname keys-default
+port 2600
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

@@ -1,0 +1,59 @@
+.bt-about__tagline {
+  margin: 0 0 0.75rem;
+}
+
+.bt-about__grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 1rem;
+  margin: 0 0 0.75rem;
+  font-size: 12px;
+}
+
+.bt-about__grid dt {
+  color: var(--bt-text-muted);
+}
+
+.bt-about__grid dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-about__grid code,
+.bt-about__note code {
+  font-family: var(--bt-font-mono);
+  font-size: 11px;
+}
+
+.bt-about__note {
+  margin: 0;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bt-about__update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bt-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.bt-about__update p {
+  margin: 0;
+}
+
+.bt-about__update--newer {
+  border-color: var(--bt-accent);
+}
+
+.bt-about__update-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}

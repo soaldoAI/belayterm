@@ -1,0 +1,20 @@
+node_modules/
+dist/
+out/
+build/*
+!build/entitlements.mac.plist
+# ...but electron-builder reads app icons from build/ (directories.buildResources),
+# so those must be committed or release builds ship Electron's default icon.
+!build/icon.*
+!build/entitlements*.plist
+release/
+*.log
+.DS_Store
+.env
+.env.*
+# never commit anything resembling a key or a real host inventory
+*.pem
+*.key
+id_*
+ssh_config.local
+test/e2e/out/

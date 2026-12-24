@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      No Content-Security-Policy meta tag here on purpose.
+
+      The authoritative policy is served as a response header by `src/main/security.ts`, which
+      covers subresources and `frame-ancestors` as a meta tag cannot. A second copy is injected
+      into the *built* HTML by the `belayterm:csp-meta` plugin in vite.config.ts, from the same
+      source string. Writing one here by hand would also apply during `vite dev`, where it
+      would block Vite's inline Fast Refresh preamble and break hot reload.
+
+      There are no script or style tags from anywhere but this app. CLAUDE.md security rule 4:
+      no remote code, no CDN.
+    -->
+    <title>belayterm</title>
+  </head>
+  <body>
+    <!-- The renderer workstream mounts React here; `src/renderer/**` is theirs, not main's. -->
+    <div id="root"></div>
+    <script type="module" src="/src/renderer/main.tsx"></script>
+  </body>
+</html>

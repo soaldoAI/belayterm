@@ -1,0 +1,15 @@
+#!/bin/sh
+# SSH_ASKPASS for belayterm on macOS (src/main/ssh/key-loader.ts). ssh-add runs this when a key
+# the user's ~/.ssh/config names needs its passphrase, with the prompt as $1, and reads the
+# answer from stdout. The passphrase goes from this native dialog straight to ssh-add: belayterm
+# never sees it, and nothing here writes it anywhere.
+#
+# The prompt is handed to AppleScript as an argument, never pasted into the script text, so a
+# key path or comment cannot become AppleScript. "Cancel" exits non-zero; ssh-add then gives up.
+exec /usr/bin/osascript \
+  -e 'on run argv' \
+  -e 'activate' \
+  -e 'set answer to display dialog (item 1 of argv) default answer "" with hidden answer with title "belayterm — unlock SSH key" with icon caution' \
+  -e 'return text returned of answer' \
+  -e 'end run' \
+  "${1:-Passphrase for your SSH key:}"

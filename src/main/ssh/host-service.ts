@@ -1,0 +1,662 @@
+/**
+ * What the IPC handlers talk to: the host list from `~/.ssh/config`, and connections to the
+ * hosts on it.
+ *
+ * The rule this file exists to enforce is that A CONNECTION CAN ONLY GO WHERE THE CONFIG
+ * SAYS. `connect` takes the id of a host that `list` returned and nothing else; the address,
+ * port, user and jump chain are looked up here, from the config as it was when the list was
+ * shown. The renderer never supplies any of them, so a compromised renderer can ask for a
+ * connection to a host the user already configured — and to nowhere else.
+ */
+import { readFile, stat } from 'node:fs/promises';
+import { userInfo, homedir } from 'node:os';
+import nodePath from 'node:path';
+import type {
+  AddHostResult,
+  EditHostResult,
+  HostList,
+  HostStateEvent,
+  HostStatus,
+  NewHost,
+  NewHostErrors,
+  NewHostKey,
+  NewHostPreview,
+  ParsedHostResult,
+  SessionListResult,
+  SessionProblem,
+} from '../../shared/ipc.js';
+import {
+  appendKnownHost,
+  checkNewHost,
+  editableHosts,
+  hostBlock,
+  hostBlockText,
+  hostKeyFingerprint,
+  needsInclude,
+  parsePastedHost,
+  rewriteHost,
+  sshPaths,
+  writeNewHost,
+} from '../host-files.js';
+import { readPaneReport, withAgentStatus, type PaneReport } from '../tmux/agent-status.js';
+import { choiceKind, isShown, withAddedHost, type HostChoice } from '../host-choice.js';
+import {
+  agentStatusCommand,
+  attachControlCommand,
+  listSessionsCommand,
+  newSessionCommand,
+  sessionRenameCommand,
+  type SessionName,
+} from '../tmux/commands.js';
+import { readCreateResult, readListResult } from '../tmux/sessions.js';
+import {
+  diskConfigFiles,
+  loadUserConfig,
+  type ConfigEnvironment,
+  type ConfigFiles,
+  type ConfigTree,
+} from './config-load.js';
+import { keyFileNames, listHosts, resolveHost, type AgentChoice } from './config-resolve.js';
+import { ConnectionManager, type Connector } from './connection-manager.js';
+import { checkHostKey, parseKnownHosts, type KnownHostEntry } from './known-hosts.js';
+import { proxyCommandEnvironment, startProxyCommand } from './proxy-command.js';
+import { derivePublicKey, type KeyLoader } from './key-loader.js';
+import { readPublicKeyFor } from './public-keys.js';
+import { planRoute } from './route.js';
+import {
+  ConnectFailure,
+  openRoute,
+  RemoteCommandFailure,
+  type OpenConnection,
+  type RemoteChannel,
+  type RemoteChannelHandlers,
+  type TransportDependencies,
+  type UnknownHostKey,
+} from './transport.js';
+
+export interface HostService {
+  list(): Promise<HostList>;
+  /** Saves which hosts to show (RTM F-12), keeping only aliases in the config now; resolves with the fresh list. */
+  setShown(choice: HostChoice): Promise<HostList>;
+  /** True when `id` is a host the last `list()` returned. The handlers' input validation. */
+  knows(id: string): boolean;
+  connect(id: string): void;
+  disconnect(id: string): void;
+  /**
+   * The tmux sessions on a CONNECTED host. Never connects: a host the user has not asked to
+   * connect to is never contacted for this.
+   */
+  listSessions(id: string): Promise<SessionListResult>;
+  /** Starts a detached session, then lists again so the caller sees it. */
+  createSession(id: string, name: SessionName): Promise<SessionListResult>;
+  /** Renames the session with tmux id `sessionId`; resolves with the fresh list. */
+  setSessionName(id: string, sessionId: string, name: SessionName): Promise<SessionListResult>;
+  /**
+   * Starts a tmux control-mode client for one session over the host's EXISTING connection
+   * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
+   * `attachControlCommand`'s fixed template.
+   */
+  openControl(
+    id: string,
+    sessionId: string,
+    handlers: RemoteChannelHandlers,
+  ): Promise<{ ok: true; channel: RemoteChannel } | { ok: false; problem: 'not-connected' | 'connection-lost' }>;
+  /** Add host: what would be written, field errors, and whether the Include line is needed. Writes nothing. */
+  previewNew(host: NewHost): Promise<NewHostPreview>;
+  /** Add host: checks again against a fresh read of the config, then writes (host-files.ts). */
+  addNew(host: NewHost): Promise<AddHostResult>;
+  parsePasted(text: string): ParsedHostResult;
+  /** RTM F-12b: the fields of a host belayterm added and can still edit, or null. */
+  getEditable(id: string): Promise<NewHost | null>;
+  /** Edit: the block that would replace the host's current one, or field errors. Writes nothing. */
+  previewEdit(id: string, host: NewHost): Promise<NewHostPreview>;
+  /** Edit: checks again against fresh files, asks, backs up belayterm.conf, rewrites one block. */
+  saveEdit(id: string, host: NewHost): Promise<EditHostResult>;
+  /** Removes a host belayterm added, the same way. */
+  remove(id: string): Promise<EditHostResult>;
+  /**
+   * Only when the user asks: contacts the host (its ProxyCommand included) for the key
+   * exchange alone and answers the unknown key's fingerprint, or null when there is none to
+   * ask about (already trusted, changed, revoked, or the host could not be reached).
+   */
+  lookUpHostKey(id: string): Promise<NewHostKey | null>;
+  /**
+   * Records that key in ~/.ssh/known_hosts and connects, only if `fingerprint` is the one the
+   * user was shown and the key is still unknown (not changed) against a fresh read.
+   */
+  trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+  /** The computer woke from sleep: dropped connections being retried are tried now. */
+  wake(): void;
+  /** Closes every connection. Called on quit. */
+  shutdown(): void;
+}
+
+/**
+ * What the user is asked before belayterm writes to their SSH files. Main answers it with a
+ * NATIVE dialog it owns (index.ts), so a page that has gone wrong cannot click it for them.
+ */
+export type WriteConfirmation =
+  | { kind: 'add-host'; alias: string; text: string; addsInclude: boolean }
+  | { kind: 'edit-host'; alias: string; before: string; text: string }
+  | { kind: 'remove-host'; alias: string; before: string }
+  | { kind: 'trust-key'; alias: string; server: string; keyType: string; fingerprint: string };
+
+export interface HostServiceOptions {
+  /** Asks the user. Without one, nothing is ever written. */
+  confirmWrite?: (request: WriteConfirmation) => Promise<boolean>;
+  files?: ConfigFiles;
+  environment?: ConfigEnvironment;
+  /** Receives every state change. Main points this at the renderer. */
+  notify?: (event: HostStateEvent) => void;
+  transport?: Partial<TransportDependencies>;
+  /** Replaces the SSH transport altogether. For tests of everything around it. */
+  connector?: Connector;
+  /** Loads keys the config names into the agent when it lacks them (macOS; key-loader.ts). */
+  keyLoader?: KeyLoader;
+  /**
+   * The number of windows, across every connected host, that look as if they are waiting for
+   * the user (DESIGN §5, phase 7b). Called when it changes. Main shows it as the app icon's
+   * badge: something to notice, never something that interrupts.
+   */
+  onAwaiting?: (count: number) => void;
+  /**
+   * Which hosts the user chose to show (RTM F-12), kept in belayterm's own preferences.
+   * Without one, the choice lives in memory and starts unanswered.
+   */
+  hostChoice?: HostChoiceStore;
+}
+
+/** Where the host choice is kept. Main backs it with preferences.json. */
+export interface HostChoiceStore {
+  get(): HostChoice | null;
+  set(choice: HostChoice): void;
+}
+
+function memoryHostChoice(): HostChoiceStore {
+  let current: HostChoice | null = null;
+  return {
+    get: () => current,
+    set: (choice) => {
+      current = choice;
+    },
+  };
+}
+
+/** How many of a listing's windows look as if they are waiting for the user. */
+function awaitingIn(result: SessionListResult): number {
+  if (!result.ok) {
+    return 0;
+  }
+  return result.sessions.reduce(
+    (total, session) => total + session.windowStatuses.filter((window) => window.status === 'awaiting-you').length,
+    0,
+  );
+}
+
+/** The longest id worth looking up. Anything longer is not something `list()` produced. */
+const MAX_HOST_ID_LENGTH = 255;
+
+/** Narrows an untrusted IPC argument to something that could be a host id. No lookup yet. */
+export function parseHostId(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_HOST_ID_LENGTH) {
+    return null;
+  }
+  return value;
+}
+
+function localUserName(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    // os.userInfo() throws when the uid has no passwd entry, as in some containers.
+    return process.env['USER'] ?? process.env['USERNAME'] ?? '';
+  }
+}
+
+export function processEnvironment(): ConfigEnvironment {
+  return {
+    homeDir: homedir(),
+    localUser: localUserName(),
+    env: process.env,
+    path: nodePath,
+  };
+}
+
+/**
+ * Where the agent is. `$SSH_AUTH_SOCK` everywhere; on Windows, where that variable is rarely
+ * set, the named pipe the built-in OpenSSH agent service listens on.
+ */
+export function agentSocketFor(
+  choice: AgentChoice,
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+): string | null {
+  if (choice.kind === 'none') {
+    return null;
+  }
+  if (choice.kind === 'socket') {
+    return choice.path;
+  }
+  const fromEnvironment = env['SSH_AUTH_SOCK'];
+  if (fromEnvironment !== undefined && fromEnvironment !== '') {
+    return fromEnvironment;
+  }
+  return platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : null;
+}
+
+/** The user's file, then the system's — the same places `ssh` looks by default. */
+export function knownHostsPaths(environment: ConfigEnvironment, platform: NodeJS.Platform): string[] {
+  const { path, homeDir, env } = environment;
+  const system =
+    platform === 'win32'
+      ? path.join(env['PROGRAMDATA'] ?? 'C:\\ProgramData', 'ssh')
+      : path.join(path.sep, 'etc', 'ssh');
+  return [
+    path.join(homeDir, '.ssh', 'known_hosts'),
+    path.join(homeDir, '.ssh', 'known_hosts2'),
+    path.join(system, 'ssh_known_hosts'),
+    path.join(system, 'ssh_known_hosts2'),
+  ];
+}
+
+/**
+ * Far beyond any real known_hosts (about 100 bytes a line). A larger file is skipped, which —
+ * like a missing one — can only make a host LESS trusted; read whole, it would stall the
+ * process that holds every connection. (Security review, 2026-12-22.)
+ */
+export const MAX_KNOWN_HOSTS_BYTES = 8 * 1024 * 1024;
+
+/** Exported for its test: the size cap is only observable here. */
+export async function readKnownHosts(paths: readonly string[]): Promise<KnownHostEntry[]> {
+  const entries: KnownHostEntry[] = [];
+  for (const file of paths) {
+    try {
+      if ((await stat(file)).size > MAX_KNOWN_HOSTS_BYTES) {
+        continue;
+      }
+      entries.push(...parseKnownHosts(await readFile(file, 'utf8')));
+    } catch {
+      // A file that is not there contributes nothing, which can only make a host LESS trusted.
+    }
+  }
+  return entries;
+}
+
+/** A transport failure, as a problem the renderer has words for. Anything else is a bug: reported, not forwarded. */
+function problemOf(error: unknown): SessionProblem {
+  if (error instanceof RemoteCommandFailure) {
+    return error.problem === 'output-too-large' ? 'unreadable-output' : error.problem;
+  }
+  return 'tmux-failed';
+}
+
+async function listOn(connection: OpenConnection): Promise<SessionListResult> {
+  let listed: SessionListResult;
+  try {
+    listed = readListResult(await connection.run(listSessionsCommand()));
+  } catch (error) {
+    return { ok: false, problem: problemOf(error) };
+  }
+  if (!listed.ok || listed.sessions.length === 0) {
+    return listed;
+  }
+  // Statuses are hints on top of the list: if they cannot be read, the list still stands,
+  // with no hints rather than old or invented ones (DESIGN §5).
+  let report: PaneReport | null = null;
+  try {
+    report = readPaneReport(await connection.run(agentStatusCommand()));
+  } catch {
+    report = null;
+  }
+  return { ok: true, sessions: withAgentStatus(listed.sessions, report) };
+}
+
+export function createHostService(options: HostServiceOptions = {}): HostService {
+  const hostChoice = options.hostChoice ?? memoryHostChoice();
+  const files = options.files ?? diskConfigFiles;
+  const environment = options.environment ?? processEnvironment();
+  const notify = options.notify ?? ((): void => undefined);
+
+  const transport: TransportDependencies = {
+    loadKnownHosts: () => readKnownHosts(knownHostsPaths(environment, process.platform)),
+    agentSocket: (choice) => agentSocketFor(choice, environment.env, process.platform),
+    readPublicKey: readPublicKeyFor,
+    proxyEnvironment: () => proxyCommandEnvironment(),
+    startProxy: startProxyCommand,
+    localUser: environment.localUser,
+    homeDir: environment.homeDir,
+    readyTimeoutMs: 15_000,
+    ...(options.keyLoader === undefined ? {} : { loadKeys: options.keyLoader }),
+    // The loader's own (the same ssh-keygen step) when there is one. Windows' OpenSSH lives
+    // elsewhere and is untested; there a .pem keeps the agent's order.
+    ...(options.keyLoader !== undefined
+      ? { publicKeyOf: options.keyLoader.publicKeyOf.bind(options.keyLoader) }
+      : process.platform === 'win32'
+        ? {}
+        : { publicKeyOf: (file: string, signal: AbortSignal) => derivePublicKey(file, signal, environment.homeDir) }),
+    ...options.transport,
+  };
+
+  /** The config as of the last `list()`: what the user is looking at. */
+  let tree: ConfigTree = { entries: [] };
+  let known = new Set<string>();
+
+  const dial: Connector =
+    options.connector ??
+    ((id, signal) => {
+      const plan = planRoute(id, (name) => resolveHost(tree, name, environment));
+      if (!plan.ok) {
+        return Promise.reject(new ConnectFailure('failed', plan.reason, plan.failedHop));
+      }
+      return openRoute(plan.hops, transport, signal);
+    });
+
+  const connector: Connector = (id, signal) => {
+    unknownKeys.delete(id);
+    return dial(id, signal);
+  };
+  /** Per host, the unknown key the user last looked up. In memory only; gone on quit. */
+  const unknownKeys = new Map<string, UnknownHostKey>();
+  const paths = sshPaths(environment.homeDir);
+  const confirmWrite = options.confirmWrite ?? ((): Promise<boolean> => Promise.resolve(false));
+
+  /** A host in use: renaming or removing it would leave a connection to a name that is gone. */
+  const inUse = (id: string): boolean => {
+    const { state } = manager.status(id);
+    return state === 'connected' || state === 'connecting';
+  };
+  /** Checks an edit of `id` against a fresh read: the others' names are taken, its own is not. */
+  const checkEdit = async (id: string, host: NewHost): Promise<NewHostErrors> => {
+    const taken = new Set([...(await freshAliases()).aliases].filter((alias) => alias.toLowerCase() !== id.toLowerCase()));
+    return checkNewHost(host, taken);
+  };
+  /** The host choice, with a renamed or removed host's alias carried over or dropped. */
+  const carryOverInChoice = (from: string, to: string | null): void => {
+    const choice = hostChoice.get();
+    if (choice !== null && 'aliases' in choice && choice.aliases.includes(from)) {
+      const aliases = choice.aliases.filter((alias) => alias !== from);
+      hostChoice.set({ aliases: to === null ? aliases : [...aliases, to] });
+    }
+  };
+
+  /** Every alias in the config as it is on disk now, not as of the last list(). */
+  const freshAliases = async (): Promise<{ aliases: Set<string>; problem: string | null }> => {
+    const loaded = await loadUserConfig(files, environment);
+    return { aliases: new Set(listHosts(loaded.tree, environment).map((host) => host.alias)), problem: loaded.problem };
+  };
+
+  /** Per host, from its latest listing. A host that is not connected claims nothing. */
+  const awaiting = new Map<string, number>();
+  let awaitingTotal = 0;
+  const setAwaiting = (id: string, count: number): void => {
+    if (count === 0) {
+      awaiting.delete(id);
+    } else {
+      awaiting.set(id, count);
+    }
+    const total = [...awaiting.values()].reduce((sum, each) => sum + each, 0);
+    if (total !== awaitingTotal) {
+      awaitingTotal = total;
+      options.onAwaiting?.(total);
+    }
+  };
+  const listed = async (id: string, pending: Promise<SessionListResult>): Promise<SessionListResult> => {
+    const result = await pending;
+    // A listing that failed is no evidence either way: the host's count goes, not stays.
+    setAwaiting(id, manager.connection(id) === null ? 0 : awaitingIn(result));
+    return result;
+  };
+
+  const manager = new ConnectionManager(connector, (id: string, status: HostStatus) => {
+    if (status.state !== 'connected') {
+      setAwaiting(id, 0);
+    }
+    notify({ id, ...status });
+  });
+
+  return {
+    async list() {
+      const loaded = await loadUserConfig(files, environment);
+      tree = loaded.tree;
+      const hosts = listHosts(tree, environment);
+      known = new Set(hosts.map((host) => host.alias));
+
+      // A host edited out of the config must not keep a connection nobody can see or close.
+      for (const id of manager.ids()) {
+        if (!known.has(id)) {
+          manager.forget(id);
+          setAwaiting(id, 0);
+        }
+      }
+
+      const choice = hostChoice.get();
+      const editable = await editableHosts(paths).catch(() => new Map<string, NewHost>());
+      return {
+        configProblem: loaded.problem,
+        choice: choiceKind(choice),
+        hosts: hosts.map((host) => ({
+          // The alias is the id: it is what the user knows the host by, it is unique within
+          // a config, and it survives a reload. It is still only ever LOOKED UP, never dialled.
+          id: host.alias,
+          alias: host.alias,
+          address: host.hostName,
+          skippedMatch: host.skippedMatch,
+          user: host.user,
+          port: host.port,
+          jumpHosts: (host.proxyJump ?? []).map((hop) => hop.host),
+          usesProxyCommand: host.proxyCommand !== null,
+          keyFiles: keyFileNames(host),
+          shown: isShown(choice, host.alias),
+          editable: editable.has(host.alias),
+          ...manager.status(host.alias),
+        })),
+      };
+    },
+    async setShown(choice) {
+      // Only aliases that are in the config now are kept: a name that is not a host has no
+      // business in the list, and must not quietly show a host added later under it.
+      const current = (await freshAliases()).aliases;
+      hostChoice.set('all' in choice ? choice : { aliases: choice.aliases.filter((alias) => current.has(alias)) });
+      return this.list();
+    },
+    knows: (id) => known.has(id),
+    connect(id) {
+      if (known.has(id)) {
+        manager.connect(id);
+      }
+    },
+    disconnect(id) {
+      if (known.has(id)) {
+        manager.disconnect(id);
+      }
+    },
+    async listSessions(id) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      return connection === null ? { ok: false, problem: 'not-connected' } : listed(id, listOn(connection));
+    },
+    async createSession(id, name) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        const created = readCreateResult(await connection.run(newSessionCommand(name)));
+        if (!created.ok) {
+          return created;
+        }
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
+      return listed(id, listOn(connection));
+    },
+    async setSessionName(id, sessionId, name) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        // Same outcomes as new-session: tmux says "duplicate session: NAME" for a taken name.
+        const renamed = readCreateResult(await connection.run(sessionRenameCommand(sessionId, name)));
+        if (!renamed.ok) {
+          return renamed;
+        }
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
+      return listed(id, listOn(connection));
+    },
+    async openControl(id, sessionId, handlers) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, channel: await connection.openChannel(attachControlCommand(sessionId), handlers) };
+      } catch {
+        return { ok: false, problem: 'connection-lost' };
+      }
+    },
+    async previewNew(host) {
+      const errors = checkNewHost(host, (await freshAliases()).aliases);
+      if (Object.keys(errors).length > 0) {
+        return { ok: false, errors };
+      }
+      return { ok: true, text: hostBlock(host), addsInclude: await needsInclude(paths).catch(() => true) };
+    },
+    async addNew(host) {
+      const fresh = await freshAliases();
+      if (fresh.problem === 'unsafe-permissions') {
+        // ssh would refuse this config; adding to it would only hide that.
+        return { ok: false, problem: 'config-unsafe' };
+      }
+      const errors = checkNewHost(host, fresh.aliases);
+      if (Object.keys(errors).length > 0) {
+        return { ok: false, errors };
+      }
+      const addsInclude = await needsInclude(paths).catch(() => true);
+      if (!(await confirmWrite({ kind: 'add-host', alias: host.alias, text: hostBlock(host), addsInclude }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      try {
+        const written = await writeNewHost(paths, host);
+        hostChoice.set(withAddedHost(hostChoice.get(), host.alias));
+        return { ok: true, ...written };
+      } catch {
+        return { ok: false, problem: 'write-failed' };
+      }
+    },
+    parsePasted: (text) => parsePastedHost(text),
+    async getEditable(id) {
+      return known.has(id) ? ((await editableHosts(paths).catch(() => null))?.get(id) ?? null) : null;
+    },
+    async previewEdit(id, host) {
+      const errors = await checkEdit(id, host);
+      if (Object.keys(errors).length > 0) {
+        return { ok: false, errors };
+      }
+      return { ok: true, text: hostBlock(host), addsInclude: false };
+    },
+    async saveEdit(id, host) {
+      const before = known.has(id) ? await hostBlockText(paths, id).catch(() => null) : null;
+      if (before === null || !(await editableHosts(paths).catch(() => new Map())).has(id)) {
+        return { ok: false, problem: 'not-editable' };
+      }
+      const errors = await checkEdit(id, host);
+      if (Object.keys(errors).length > 0) {
+        return { ok: false, errors };
+      }
+      if (host.alias !== id && inUse(id)) {
+        return { ok: false, problem: 'connected' };
+      }
+      if (!(await confirmWrite({ kind: 'edit-host', alias: id, before, text: hostBlock(host) }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      try {
+        await rewriteHost(paths, id, host);
+      } catch {
+        return { ok: false, problem: 'write-failed' };
+      }
+      if (host.alias !== id) {
+        carryOverInChoice(id, host.alias);
+      }
+      return { ok: true };
+    },
+    async remove(id) {
+      const before = known.has(id) ? await hostBlockText(paths, id).catch(() => null) : null;
+      if (before === null || !(await editableHosts(paths).catch(() => new Map())).has(id)) {
+        return { ok: false, problem: 'not-editable' };
+      }
+      if (inUse(id)) {
+        return { ok: false, problem: 'connected' };
+      }
+      if (!(await confirmWrite({ kind: 'remove-host', alias: id, before }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      try {
+        await rewriteHost(paths, id, null);
+      } catch {
+        return { ok: false, problem: 'write-failed' };
+      }
+      carryOverInChoice(id, null);
+      return { ok: true };
+    },
+    async lookUpHostKey(id) {
+      if (!known.has(id) || options.connector !== undefined) {
+        return null;
+      }
+      const plan = planRoute(id, (name) => resolveHost(tree, name, environment));
+      if (!plan.ok) {
+        return null;
+      }
+      const controller = new AbortController();
+      try {
+        // Succeeds only if the key turned out to be on record after all; then nothing to ask.
+        (await openRoute(plan.hops, transport, controller.signal, true)).close();
+        return null;
+      } catch (error) {
+        if (!(error instanceof ConnectFailure) || error.unknownHostKey === null) {
+          return null;
+        }
+        unknownKeys.set(id, error.unknownHostKey);
+        return { fingerprint: hostKeyFingerprint(error.unknownHostKey.key), keyType: error.unknownHostKey.keyType };
+      }
+    },
+    async trustHostKey(id, fingerprint) {
+      const key = known.has(id) ? unknownKeys.get(id) : undefined;
+      if (key === undefined || hostKeyFingerprint(key.key) !== fingerprint) {
+        return false;
+      }
+      // Against the files as they are now: a key that turned "changed" meanwhile is never written.
+      const verdict = checkHostKey(await transport.loadKnownHosts(), key.hostName, key.port, {
+        keyType: key.keyType,
+        key: key.key,
+      });
+      if (verdict !== 'unknown') {
+        unknownKeys.delete(id);
+        return verdict === 'trusted';
+      }
+      const server = key.port === 22 ? key.hostName : `${key.hostName} port ${String(key.port)}`;
+      if (!(await confirmWrite({ kind: 'trust-key', alias: id, server, keyType: key.keyType, fingerprint }))) {
+        return false;
+      }
+      // The user may have taken a while: the key must still be the one being asked about.
+      if (unknownKeys.get(id) !== key) {
+        return false;
+      }
+      try {
+        await appendKnownHost(paths, key.hostName, key.port, key.keyType, key.key);
+      } catch {
+        return false;
+      }
+      unknownKeys.delete(id);
+      manager.connect(id);
+      return true;
+    },
+    wake() {
+      manager.wake();
+    },
+    shutdown() {
+      manager.disconnectAll();
+    },
+  };
+}

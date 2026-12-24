@@ -1,0 +1,83 @@
+/**
+ * Light, dark or follow the OS — View → Appearance.
+ *
+ * Done entirely in main through `nativeTheme.themeSource`: Chromium then reports the chosen
+ * scheme to the page as `prefers-color-scheme`, which the renderer's tokens already follow,
+ * and the window chrome changes with it. The Settings page reads and sets it over
+ * `settings:getAppearance` / `settings:setAppearance`; main stays the one place it lives.
+ *
+ * The choice is remembered in `<userData>/preferences.json`, beside the update-check switch
+ * and the host choice, and nothing else. Each value is read back through its own check, so a hand-edited or
+ * corrupt file falls back to the default instead of reaching `nativeTheme` unchecked.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { APPEARANCES, type Appearance, type HostChoice } from '../shared/ipc.js';
+import { parseHostChoice } from './host-choice.js';
+
+export { APPEARANCES, type Appearance };
+
+/** Dark by default: a terminal app is looked at all day, and that is what was asked for. */
+export const DEFAULT_APPEARANCE: Appearance = 'dark';
+
+export function parseAppearance(value: unknown): Appearance | null {
+  return typeof value === 'string' && (APPEARANCES as readonly string[]).includes(value)
+    ? (value as Appearance)
+    : null;
+}
+
+const PREFERENCES_FILE = 'preferences.json';
+
+/** The whole preferences object, or {} when there is none or it is unreadable. */
+function readPreferences(userDataDir: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(userDataDir, PREFERENCES_FILE), 'utf8'));
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // First launch, or an unreadable file: neither is worth more than the defaults.
+  }
+  return {};
+}
+
+/** Changes one preference and keeps the others. */
+function writePreference(userDataDir: string, key: string, value: unknown): void {
+  try {
+    const next = { ...readPreferences(userDataDir), [key]: value };
+    writeFileSync(join(userDataDir, PREFERENCES_FILE), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // Not remembering a preference is not worth interrupting anyone for.
+  }
+}
+
+export function loadAppearance(userDataDir: string): Appearance {
+  return parseAppearance(readPreferences(userDataDir)['appearance']) ?? DEFAULT_APPEARANCE;
+}
+
+export function saveAppearance(userDataDir: string, appearance: Appearance): void {
+  writePreference(userDataDir, 'appearance', appearance);
+}
+
+/** The daily update check (update-check.ts): on unless the user switched it off. */
+export function loadUpdateCheck(userDataDir: string): boolean {
+  return readPreferences(userDataDir)['updateCheck'] !== false;
+}
+
+export function saveUpdateCheck(userDataDir: string, enabled: boolean): void {
+  writePreference(userDataDir, 'updateCheck', enabled);
+}
+
+/**
+ * Which hosts to show (RTM F-12): a list of aliases, or "all". Aliases are names the user's own
+ * `~/.ssh/config` already holds, kept here so that hiding a host never edits that file. Read
+ * back through the same check the IPC channel uses; anything else counts as unanswered.
+ */
+export function loadHostChoice(userDataDir: string): HostChoice | null {
+  return parseHostChoice(readPreferences(userDataDir)['hosts']);
+}
+
+export function saveHostChoice(userDataDir: string, choice: HostChoice): void {
+  writePreference(userDataDir, 'hosts', choice);
+}

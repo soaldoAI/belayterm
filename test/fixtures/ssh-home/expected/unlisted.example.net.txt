@@ -1,0 +1,5 @@
+user alice
+hostname unlisted.example.net
+port 2600
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

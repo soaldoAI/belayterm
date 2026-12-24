@@ -1,0 +1,469 @@
+<p align="center"><img src="docs/images/icon.png" width="128" height="128" alt="belayterm icon: a climbing carabiner around a terminal prompt"></p>
+
+<h1 align="center">belayterm</h1>
+
+<p align="center"><strong><em>Every session, safely on belay.</em></strong></p>
+
+**Your tmux sessions on every SSH host, in one window — built for long-running AI coding agents.**
+
+**Security first, by design.** belayterm holds the keys to your servers, so it is built to
+deserve them: it never sees your passwords or private keys, sends nothing about you anywhere,
+and refuses to connect to a server whose identity has changed.
+
+belayterm is a free, open-source desktop app for macOS, Windows and Linux. It reads the hosts
+you already have in `~/.ssh/config`, shows the tmux sessions running on each of them side by
+side, and opens any of them in a real terminal with a tab for every tmux window. It also tells
+you which of your agents (Claude Code, Codex, Aider, …) are working and which have stopped to
+wait for you.
+
+tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
+and *reaching* that work.
+
+![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal with two tabs](docs/images/main-window.png)
+
+<p align="center">
+  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-arm64.dmg"><b>⬇ macOS — Apple silicon</b></a> ·
+  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-x64.dmg"><b>⬇ macOS — Intel</b></a> ·
+  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-windows-setup.exe"><b>⬇ Windows</b></a> ·
+  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-amd64.deb"><b>⬇ Linux (.deb)</b></a> ·
+  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-x86_64.AppImage"><b>⬇ Linux (AppImage)</b></a>
+  <br>
+  <sub>Free and open source · <a href="#install">Install guide</a> · <a href="https://github.com/soaldoAI/belayterm/releases">All releases</a></sub>
+</p>
+
+### 🔒 Why you can trust it with your servers
+
+| | belayterm |
+|---|---|
+| **Your keys and passwords** | Never stored, never logged, and belayterm never asks you for them. Logins go through your own SSH agent and `~/.ssh/config`, exactly as `ssh` does. |
+| **A server that changed its identity** | A loud, blocking stop — never a silent "accept". New servers are trusted only after you see and approve their fingerprint. |
+| **Telemetry, accounts, cloud** | None. No sign-up, no tracking, no sync. The one request it makes is to GitHub, to see whether there is a newer version — and you can switch that off. |
+| **Code that runs** | Only what ships in the app. No scripts from the internet, a strict Content Security Policy, and the window that draws your terminal has no access to your files or system. |
+| **What it does on your servers** | Lists and opens tmux sessions. Closing a tab *detaches* by default, so your work keeps running; anything destructive asks first. |
+| **Can you check all this?** | Yes. It is MIT-licensed open source, and every one of these rules is enforced by automated tests on every build. See [Security](#security). |
+
+> **Status: early (0.1).** Remote sessions, agent status, journals, reconnect, and adding
+> hosts from inside the app work today. Local terminals, snapshots and search are next — see
+> [What's coming](#whats-coming).
+
+---
+
+## Contents
+
+- [Why belayterm](#why-belayterm)
+- [Features](#features)
+- [Install](#install)
+- [Before you connect: what your hosts need](#before-you-connect-what-your-hosts-need)
+- [Adding a host](#adding-a-host)
+- [Getting started](#getting-started)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security)
+- [Build from source](#build-from-source)
+- [What's coming](#whats-coming)
+- [Contributing](#contributing)
+- [Support the project](#support-the-project)
+- [Licence](#licence)
+
+---
+
+## Why belayterm
+
+If you run coding agents on remote machines, you probably live like this: several servers,
+several tmux sessions on each, an agent in some of the windows — and no way to know which
+agent is busy and which has been sitting at a question for twenty minutes, short of attaching
+to each one and looking.
+
+In December 2026 we looked for a desktop app that solves this and found none that is
+maintained. The dedicated tmux GUIs were days old or archived. iTerm2's excellent tmux
+integration is macOS-only and talks to one server at a time. belayterm aims to be the
+maintained, cross-platform, auditable one.
+
+## Features
+
+### Hosts and connections
+- **Zero setup.** Every host in your `~/.ssh/config` appears in the sidebar, in the same order,
+  with its jump hosts, proxy commands and port settings honoured.
+- **Add a host in a few clicks** — a plain server, a jump host, AWS Session Manager or Google
+  Cloud IAP — or paste in what an AI assistant wrote for you. It is written as ordinary SSH
+  config, so `ssh` and your other tools see it too. [More](#adding-a-host).
+- **Your SSH agent does the authentication.** belayterm never stores keys or passwords.
+  On macOS, if a host's key is not in the agent yet, belayterm asks the system's own `ssh-add`
+  to load it — from your Keychain, or with the macOS passphrase dialog — exactly as Terminal
+  would.
+- **Show all your hosts, or only the ones you pick.** On first start belayterm asks; change it
+  any time in Settings. Hiding a host changes nothing in `~/.ssh`.
+
+  <img src="docs/images/host-choice.png" width="520" alt="First start: show all hosts, or choose">
+
+- **Test any host, or all of them, from Settings.** Each test logs in and out again and says
+  *Works*, or why not, in plain words.
+- **Edit and remove hosts you added**, from Settings. Each change shows the entry before and
+  after, and a backup is saved first. Your own `~/.ssh/config` is never rewritten.
+
+  ![Settings → Connections: Show, Test and the reason a host fails, in words](docs/images/settings-connections.png)
+
+- **Clear connection states** — connected, connecting, not connected, failed, offline — each
+  with a symbol *and* a word, and a plain-language reason when something goes wrong.
+- **Reconnects by itself.** A dropped connection is retried (after 2, 5, 10, 30 seconds, then
+  every minute, for up to 15 minutes), straight away when your computer wakes from sleep, and
+  the session you had open is opened again once the host is back. It never retries past a
+  refused login or a host-key problem.
+
+### tmux sessions
+- **Every session on every connected host, in one sidebar.** Offline hosts stay listed rather
+  than disappearing.
+- **Grouped by project folder.** Sessions started in different folders are listed under each
+  folder (`~/projects/api`, `~/projects/web`), so twenty agent sessions stay findable.
+- **Start a new session** on any host from the sidebar or the host's right-click menu.
+- **Open a session in a real terminal**, using tmux's own control mode: each tmux window is a
+  tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
+  when you change things from another terminal.
+- **Detach and Kill are never confused.** Closing, quitting, reloading or a crash always
+  *detaches* — your session keeps running on the server. Killing a session is a separate,
+  confirmed action.
+- **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
+  Dark, Light or Same as system, in Settings.
+
+### For AI coding agents
+- **Agent status for every window**, shown in the sidebar:
+
+  | | |
+  |---|---|
+  | ● running | printed something in the last 30 seconds |
+  | ◆ awaiting you | quiet for a minute with a question or input prompt on screen |
+  | ✓ finished | the program exited successfully |
+  | ✕ failed | the program exited with an error |
+  | ○ idle shell | just a shell prompt |
+
+  It is a hint, not a certainty, and the app says so: it never interrupts you and never answers
+  an agent for you.
+- **"Waiting for you" badge.** The number of windows awaiting you, across all connected hosts,
+  is shown on the app icon (the Dock on macOS). No pop-ups, no sounds.
+- **Session journal.** One switch records everything each pane prints to a file **on the
+  server**, inside the project folder (`.belayterm/journal/`, ignored by git, private to your
+  user, capped at 128 MiB a file). tmux keeps writing after you detach or close your laptop,
+  so you can read later what an agent did overnight. Off by default.
+
+### Safety first
+- **Host keys are always checked** against your `known_hosts`. A new server is trusted only
+  after you have seen its fingerprint and clicked **Trust**. A changed key is a loud,
+  blocking error with no "connect anyway" button:
+
+  ![The changed-host-key warning](docs/images/host-key-changed.png)
+
+- See [Security](#security) for the full list.
+
+### Help built in
+- **Help → belayterm Guide** explains every feature in plain words: Detach vs Kill, the
+  journal, agent status, what to do when a host won't connect. It is searchable and works
+  offline. **Help → Keyboard Shortcuts** lists every shortcut as your keyboard writes it.
+
+  ![The belayterm Guide, searched for "journal"](docs/images/guide.png)
+
+## Install
+
+Click the download for your computer. These links always fetch the latest version;
+older versions are on the **[Releases page](https://github.com/soaldoAI/belayterm/releases)**.
+
+| Your computer | Download |
+|---|---|
+| Mac with Apple silicon (M1, M2, M3, M4 …) | **[belayterm-mac-arm64.dmg](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-arm64.dmg)** |
+| Mac with an Intel processor | **[belayterm-mac-x64.dmg](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-x64.dmg)** |
+| Windows 10 or 11 | **[belayterm-windows-setup.exe](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-windows-setup.exe)** |
+| Linux — Debian, Ubuntu and derivatives | **[belayterm-linux-amd64.deb](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-amd64.deb)** |
+| Linux — any distribution | **[belayterm-linux-x86_64.AppImage](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-x86_64.AppImage)** |
+
+Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" means Apple
+silicon; "Processor: Intel" means Intel.
+
+### macOS
+
+1. Open the `.dmg` you downloaded.
+2. Drag **belayterm** into the **Applications** folder.
+3. The first time only, macOS will say *"Apple could not verify 'belayterm' is free of
+   malware…"*. That is because the app is not yet notarised by Apple
+   (see [why](#why-the-installers-show-a-warning)). Click **Done**, then open
+   **System Settings → Privacy & Security**, scroll to the bottom, click **Open Anyway** next to
+   *"belayterm" was blocked*, and confirm. After that it opens normally.
+
+   Or, in Terminal, once: `xattr -dr com.apple.quarantine /Applications/belayterm.app`
+
+### Windows
+
+1. Run `belayterm-windows-setup.exe`. It installs for your user only — no administrator
+   rights needed — and adds belayterm to the Start menu.
+2. If **Windows protected your PC** (SmartScreen) appears, click **More info → Run anyway**.
+3. Make sure the **OpenSSH Authentication Agent** is running and holds your key — see
+   [what your hosts need](#before-you-connect-what-your-hosts-need).
+
+To uninstall: **Settings → Apps → belayterm → Uninstall**.
+
+### Linux
+
+**Debian / Ubuntu**
+
+```sh
+sudo apt install ./belayterm-linux-amd64.deb
+```
+
+Then start **belayterm** from your applications menu, or run `belayterm`.
+
+**AppImage (any distribution)**
+
+```sh
+chmod +x belayterm-linux-x86_64.AppImage
+./belayterm-linux-x86_64.AppImage
+```
+
+### Why the installers show a warning
+
+The installers are not yet signed with a paid Apple or Microsoft certificate, and the Mac app
+is not notarised by Apple, so your system cannot tell you who made them and asks you to
+confirm. What *is* done:
+
+- The macOS app carries an ad-hoc seal, so macOS can tell whether it has been altered.
+- Every installer on the Releases page was built by GitHub Actions from the public source,
+  then **installed, started and checked** on a real macOS, Windows and Linux machine before it
+  was uploaded.
+- Signing keys are never stored in GitHub. If you prefer, [build it yourself](#build-from-source).
+
+## Before you connect: what your hosts need
+
+belayterm uses what you already use for `ssh`. If `ssh yourhost` works in a terminal and
+`tmux` is installed on the host, belayterm will work too. In detail:
+
+1. **The host is in your SSH config.** belayterm lists every `Host` in `~/.ssh/config`
+   (and the files it `Include`s). Add one with the **+** button in belayterm (see
+   [Adding a host](#adding-a-host) below), or write it yourself:
+
+   ```
+   Host devbox
+       HostName devbox.example.com
+       User alice
+   ```
+
+2. **You trust the server's identity.** The first time, belayterm says it *has not seen this
+   server before*. Click **Check identity and trust…**: belayterm shows the server's
+   fingerprint, the same one `ssh` would show, and adds it to `~/.ssh/known_hosts` only when
+   you click **Trust and connect**. (Or run `ssh devbox` once in a terminal and answer
+   **yes**.) A server whose identity has **changed** is always refused, and never offered
+   for trust.
+
+3. **Your key is in an SSH agent.**
+   - **macOS:** the agent runs by default. belayterm loads a key your config names with
+     `IdentityFile` when it is needed. You can also add it yourself: `ssh-add ~/.ssh/id_ed25519`.
+   - **Linux:** most desktops start an agent. Check with `ssh-add -l`; add your key with
+     `ssh-add`.
+   - **Windows:** in an administrator PowerShell, once:
+     ```powershell
+     Get-Service ssh-agent | Set-Service -StartupType Automatic
+     Start-Service ssh-agent
+     ```
+     then, as yourself: `ssh-add $HOME\.ssh\id_ed25519`.
+
+4. **tmux is installed on the host.** Tested against tmux 3.1c, 3.2a, 3.4 and 3.5a.
+   (`sudo apt install tmux`, `brew install tmux`, `sudo dnf install tmux`, …)
+
+## Adding a host
+
+Click **+** at the top of the host list, **File → New Host…**, or **Add your first host**. Pick the kind of server,
+fill in a few boxes, and belayterm shows the exact lines it will write before it writes them.
+
+| Kind | Use it for | You fill in |
+|---|---|---|
+| **Server** | Anything with an address: a VPS, a home server, an Azure or Google Cloud VM with a public IP, a [Tailscale](https://tailscale.com) machine | Name, address, user, and optionally key file and port |
+| **Via jump host** | A server you reach through another one (a bastion) | The same, plus the jump host |
+| **AWS** | An EC2 instance through Session Manager, with no SSH port open | Instance id, region, AWS profile (optional), user |
+| **Google Cloud** | A Compute Engine VM through IAP, with no public address | Instance name, project, zone, user |
+
+What it writes is ordinary OpenSSH config, so the host also works in `ssh`, VS Code, Cursor
+and every other SSH tool:
+
+- New hosts go in **`~/.ssh/belayterm.conf`**, belayterm's own file. Your own
+  `~/.ssh/config` is never edited, except that the first time belayterm adds one line at the
+  top of it, `Include belayterm.conf`, after saving a backup copy beside it.
+- belayterm asks you once more, in its own window, before writing anything.
+- Keys are only *named* (for example `~/.ssh/id_ed25519`). belayterm never stores a key,
+  passphrase or password.
+
+**Not sure what to fill in? Ask an AI.** In the Add host window, open *Ask an AI*, copy the
+request into Claude, ChatGPT or any assistant, and describe your server in your own words.
+Paste its answer back, and belayterm fills in the boxes for you to check. It only accepts
+what the templates above can express, so a pasted answer can't add anything a typed one
+couldn't.
+
+**Examples**, if you prefer to write `~/.ssh/config` yourself:
+
+```
+# A server with an address
+Host web1
+    HostName 10.0.0.42
+    User alice
+    IdentityFile ~/.ssh/id_ed25519
+
+# Through a jump host
+Host db1
+    HostName 10.0.0.50
+    User alice
+    ProxyJump bastion
+
+# AWS EC2 through Session Manager (works the same on macOS, Windows and Linux)
+Host my-ec2
+    HostName i-0123456789abcdef0
+    User ubuntu
+    ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --region ap-southeast-2 --profile my-profile
+
+# Google Cloud through IAP
+Host my-gce
+    HostName my-instance
+    User alice
+    ProxyCommand gcloud compute start-iap-tunnel %h %p --listen-on-stdin --project=my-project-123 --zone=australia-southeast1-a
+```
+
+AWS hosts need the AWS CLI and Amazon's
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+on your computer; Google Cloud hosts need the `gcloud` CLI. On Windows, don't wrap a
+ProxyCommand in `sh -c "…"`: Windows has no `sh`.
+
+Passwords are not supported — keys through an agent only.
+
+## Getting started
+
+1. **Open belayterm.** Your hosts from `~/.ssh/config` are listed on the left, all
+   "not connected". Nothing is contacted until you ask. No hosts yet? Click
+   **Add your first host**.
+2. **Connect:** click a host, or press its **▶** button. The dot turns green and the host's
+   tmux sessions appear under it, each with its agent status.
+3. **Open a session:** click it. It opens on the right, one tab per tmux window. Type as in any
+   terminal. Scroll back with the mouse wheel. To copy, select with the mouse and press ⌘C on a
+   Mac, or **Ctrl+Shift+C** on Windows and Linux; paste with ⌘V or **Ctrl+Shift+V**. Plain
+   Ctrl+C still stops the running program, as in any terminal.
+4. **Start a session:** **+ New session** under a connected host starts one straight away
+   (`session-1`, `session-2`, …) and opens it. To name it, click its name in the header, or
+   right-click it in the list → **Rename…**. To give the name first: right-click the host →
+   **New session with a name…**. Names may use letters, digits, `_` and `-`.
+   Tabs (tmux windows) rename the same way: double-click or right-click the tab.
+5. **Record it (optional):** turn on **Journal** in the session's header to keep a log of
+   everything printed, on the server.
+6. **Leave it:** **Detach** closes it here and leaves it running on the server. **Kill…** ends
+   it on the server, after asking you. Closing the window or quitting the app always detaches.
+7. **Settings** (bottom of the sidebar, or ⌘, / Ctrl+,): appearance, update checks, and every
+   connection: which to show, **Test**, and **Edit** for hosts you added.
+8. **Stuck?** **Help → belayterm Guide** (or **Guide** at the bottom of the sidebar) explains
+   every feature.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| **Has not seen this server before** | Click **Check identity and trust…** under the host, compare the fingerprint if you can, and click **Trust and connect**. |
+| **HOST KEY HAS CHANGED** | Do not work around it. Check with whoever runs the server. If the change is genuine (for example the server was reinstalled), run `ssh-keygen -R <host>`, connect once with `ssh` to accept the new key, then try again. |
+| **No key in the agent / login refused** | `ssh-add -l` should list your key. If not, `ssh-add <path to key>`. On Windows, make sure the ssh-agent service is running (see above). |
+| **tmux not installed** | Install tmux on the host. |
+| **ProxyCommand: AWS credentials, profile or Session Manager plugin** | belayterm reads why the ProxyCommand stopped and says so. Install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), and check `aws sts get-caller-identity --profile <profile>` works in a terminal. |
+| **ProxyCommand: program not found** | The command your ProxyCommand runs (often `aws`) is not installed, or not on your PATH. |
+| **Offline** | The host could not be reached (name, network, VPN, firewall). belayterm keeps retrying for 15 minutes after a dropped connection. |
+| **A host I expected is missing** | Only `Host` entries with a plain name are listed (not wildcards like `Host *`). |
+| **macOS: "Apple could not verify 'belayterm' is free of malware"** | Click Done, then System Settings → Privacy & Security → **Open Anyway**. Or run `xattr -dr com.apple.quarantine /Applications/belayterm.app` once. |
+
+## Security
+
+**belayterm can reach every host you give it.** It is built with that as the primary risk:
+
+- **No stored secrets.** It uses your SSH agent. It never writes a key, passphrase or password
+  to disk or to a log. Passwords are not supported at all.
+- **Host keys are verified** against your `known_hosts`. Changed, revoked and unknown keys
+  all block the connection. An unknown key is added only after you check its fingerprint in a
+  system dialog and click **Trust and connect**; a changed one is never offered.
+- **Writes to `~/.ssh` are few and shown first.** Adding a host appends to
+  `~/.ssh/belayterm.conf` (and, once, adds an `Include` line to `~/.ssh/config` after a
+  backup); trusting a server appends one line to `~/.ssh/known_hosts`. Each is shown to you in
+  a system dialog the window itself cannot click. Nothing is ever deleted or rewritten.
+- **A sandboxed window.** The interface has no Node.js and no file access
+  (`sandbox`, `contextIsolation`, no `nodeIntegration`). Everything privileged happens in the
+  main process, behind a small, enumerated set of channels (`src/shared/ipc.ts`), and every
+  channel validates its input.
+- **Only fixed commands on your hosts:** belayterm runs a small set of fixed `tmux` command
+  templates and nothing else. The only things you type that reach them are a session name
+  (letters, digits, `_`, `-`) and tmux's own ids.
+- **Config commands handled conservatively.** A host's `ProxyCommand` runs only when you
+  connect to that host, as `ssh` would. `Match exec` is never run, and a host it might affect
+  is refused rather than guessed at.
+- **Hardened app.** Served from its own `app://` origin with a strict Content Security Policy;
+  no remote code; Electron's run-as-Node, `NODE_OPTIONS` and debugger switches fused off; the
+  app loads only its own integrity-checked archive.
+- **No telemetry. No accounts. No cloud.** Logs never contain hostnames, usernames or IPs.
+- **One update check, and you can turn it off.** Every four hours belayterm asks GitHub for the
+  number of the latest release, sending nothing about you or your hosts. If there is a newer
+  one, a notice offers **Download**; nothing installs by itself. About shows whether you are up to date. Switch it off in
+  **Settings → Updates**, or check by hand with **Help → Check for Updates…**.
+
+Found a security problem? Please report it privately through GitHub's
+**[Report a vulnerability](https://github.com/soaldoAI/belayterm/security/advisories/new)**
+rather than in a public issue.
+
+The full threat model is in [`docs/DESIGN.md`](docs/DESIGN.md) §6.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) 22 and git.
+
+```sh
+git clone https://github.com/soaldoAI/belayterm.git
+cd belayterm
+npm install
+npm run build
+npm start
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development mode with live rebuilds |
+| `npm test` | Unit tests (about 1,300) |
+| `npm run test:integration` | Against a real OpenSSH server and real tmux, in Docker |
+| `npm run test:e2e` | The UI test: the built app in a real window, driven like a user would |
+| `npm run lint`, `npm run typecheck` | Static checks |
+| `npm run package` | Build installers for your own platform into `release/` |
+| `npm run check-host -- <host>` | Diagnose one host from your config (connection, key, tmux) |
+
+Built with Electron, TypeScript, React, [ssh2](https://github.com/mscdex/ssh2) and
+[xterm.js](https://xtermjs.org). Every dependency has to justify itself; see `package.json`.
+
+## What's coming
+
+| Next | |
+|---|---|
+| Keep tmux from resizing your other terminals | Attach with tmux's `ignore-size`, so a small belayterm window doesn't shrink the session in iTerm2 or elsewhere |
+| More colour schemes | A picker in Settings |
+| Local terminals | A shell on your own computer, next to the remote ones |
+| Snapshots | Save a session's layout and scrollback, to recreate it after a server reboot (the layout and the record, not the running programs) |
+| Search | Across scrollback and journals |
+| Session templates | A project folder and window layout, started in one click |
+| Per-host colours | Tell production from staging at a glance |
+| Start and stop cloud servers | Start a stopped AWS server from the sidebar, and stop it when you are done, using the AWS CLI you already have. Opt-in per host; belayterm never stores cloud credentials |
+| Agent context | A local, opt-in way for your AI agents (Claude Code and others) to see what is running and waiting across your hosts, read-only |
+| Optional AI help | Off by default, with your own provider or a local model: an inbox of agents waiting for you, "while you were away" summaries, and a connection doctor. Never sends keys or secrets, and shows what it sends |
+
+The full roadmap is in [`docs/DESIGN.md`](docs/DESIGN.md) §8.
+
+## Contributing
+
+Issues and pull requests are welcome. Before writing code, please read
+[`docs/DESIGN.md`](docs/DESIGN.md) — it holds the feature set, the wireframes and the security
+model — and [`CLAUDE.md`](CLAUDE.md), the project's working agreement. In short:
+
+- TypeScript strict; the window gets no Node; every IPC handler validates its input.
+- Anything that parses (ssh config, tmux output) is tested against **real** captured output.
+- Integration tests run against a real tmux and sshd, never a mock.
+- Every bug fix comes with a test named after the symptom.
+- No real hostnames, IPs or usernames in code or tests — use `example.com`, `10.0.0.x`, `alice`.
+
+## Support the project
+
+belayterm is free and always will be — no paid tiers, no accounts. If it saves you time, a
+donation helps keep it maintained. A donation link is coming soon; until then, a star on
+GitHub and a bug report are the best support.
+
+## Licence
+
+[MIT](LICENSE)

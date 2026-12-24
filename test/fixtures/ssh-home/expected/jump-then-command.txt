@@ -1,0 +1,6 @@
+user alice
+hostname jtc.example.com
+port 22
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
+proxyjump bastion

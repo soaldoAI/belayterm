@@ -1,0 +1,10 @@
+# Every file is stored with LF and checked out with LF, on every platform.
+#
+# Found by CI's first Windows run: Git for Windows checks text out with CRLF by default, and
+# every parser test then read a `\r` that real tmux and real ssh never print ("expected
+# 'web.example.com' to be 'web.example.com\r'"; capture sections not found at all).
+* text=auto eol=lf
+
+# Captured from real tmux and ssh (CLAUDE.md: real fixtures). These are bytes as the program
+# wrote them; no checkout may change a single one.
+test/fixtures/** -text

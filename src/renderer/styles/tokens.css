@@ -1,0 +1,193 @@
+/*
+ * Design tokens.
+ *
+ * Why custom properties rather than per-component literals: the same six surfaces and four
+ * text weights recur everywhere, and a terminal app lives in both themes all day. One place
+ * to change, one place to audit contrast.
+ *
+ * Dark values appear twice on purpose — once behind `prefers-color-scheme` for the OS
+ * preference, once behind `[data-theme]` so a future in-app override (DESIGN §4.4
+ * Preferences) can win without touching any component.
+ */
+
+:root {
+  /* Surfaces, lightest to deepest. */
+  --bt-bg: #ffffff;
+  --bt-bg-sunken: #f1f3f5;
+  --bt-bg-raised: #ffffff;
+  --bt-bg-hover: #e6e9ed;
+  --bt-bg-selected: #dbe4f7;
+  --bt-terminal-bg: #fbfbfc;
+
+  /* Text, strongest to faintest. All four are checked against --bt-bg and --bt-bg-sunken. */
+  --bt-text: #1a1d21;
+  --bt-text-muted: #596270;
+  --bt-text-faint: #5c6673;
+  --bt-text-on-accent: #ffffff;
+
+  --bt-border: #d4d9e0;
+  --bt-border-strong: #7d8694;
+
+  --bt-accent: #2d5bd1;
+  --bt-accent-hover: #24499f;
+  --bt-focus: #1a4fd0;
+  --bt-danger: #a3342f;
+  --bt-danger-hover: #8a2924;
+
+  /*
+   * Agent-status hues. Deliberately desaturated: these are heuristics about someone else's
+   * process, not alarms (DESIGN "Honesty constraint"). Each is paired with a distinct glyph
+   * so colour is never the only channel.
+   */
+  --bt-status-running: #1f6f5c;
+  --bt-status-awaiting: #8a5a00;
+  --bt-status-finished: #2f6b31;
+  --bt-status-failed: #a3342f;
+  --bt-status-idle: #596270;
+  --bt-status-connected: #1a7f37;
+
+  /*
+   * The terminal's sixteen colours (phase 4; docs/UI-PHASE4-BRIEF.md). Read by
+   * src/renderer/terminal/theme.ts into xterm's theme; background and foreground are NOT
+   * here — the terminal uses --bt-terminal-bg and --bt-text, so it never clashes with the
+   * chrome around it. Light: Tokyo Night "Day"; dark: Tokyo Night "Night" — both from
+   * folke/tokyonight.nvim (Apache-2.0), values copied as literals, no dependency. Contrast is
+   * enforced at draw time (xterm `minimumContrastRatio`, 4.5:1) rather than by bending the
+   * scheme's colours here.
+   */
+  --bt-term-ansi-0: #e9e9ed;
+  --bt-term-ansi-1: #f52a65;
+  --bt-term-ansi-2: #587539;
+  --bt-term-ansi-3: #8c6c3e;
+  --bt-term-ansi-4: #2e7de9;
+  --bt-term-ansi-5: #9854f1;
+  --bt-term-ansi-6: #007197;
+  --bt-term-ansi-7: #6172b0;
+  --bt-term-ansi-8: #a1a6c5;
+  --bt-term-ansi-9: #ff4774;
+  --bt-term-ansi-10: #5c8524;
+  --bt-term-ansi-11: #a27629;
+  --bt-term-ansi-12: #358aff;
+  --bt-term-ansi-13: #a463ff;
+  --bt-term-ansi-14: #007ea8;
+  --bt-term-ansi-15: #3760bf;
+  --bt-term-cursor: #3760bf;
+  --bt-term-selection: #b7c1e3;
+
+  --bt-sidebar-width: 17rem;
+  --bt-radius: 4px;
+  --bt-radius-lg: 8px;
+
+  /*
+   * Bundled with the app (src/renderer/main.tsx imports them; licences in public/licenses),
+   * never fetched: CLAUDE.md rule 4, and the CSP's font-src 'self'. The system stacks behind
+   * them are what shows for the instant before the bundled face is ready.
+   */
+  --bt-font-ui: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --bt-font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  --bt-shadow-dialog: 0 1rem 3rem rgb(0 0 0 / 0.28);
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bt-bg: #15181c;
+    --bt-bg-sunken: #101316;
+    --bt-bg-raised: #1c2126;
+    --bt-bg-hover: #22272d;
+    --bt-bg-selected: #253450;
+    --bt-terminal-bg: #0d1013;
+
+    --bt-text: #e7eaee;
+    --bt-text-muted: #9aa5b1;
+    --bt-text-faint: #8893a0;
+    --bt-text-on-accent: #0d1013;
+
+    --bt-border: #2b3138;
+    --bt-border-strong: #697585;
+
+    --bt-accent: #8ab0ff;
+    --bt-accent-hover: #a6c3ff;
+    --bt-focus: #8ab0ff;
+    --bt-danger: #e59a93;
+    --bt-danger-hover: #f0b4ae;
+
+    --bt-status-running: #5fc2a5;
+    --bt-status-awaiting: #d8a84a;
+    --bt-status-finished: #74c47a;
+    --bt-status-failed: #e59a93;
+    --bt-status-idle: #9aa5b1;
+    --bt-status-connected: #4ade80;
+
+    --bt-term-ansi-0: #15161e;
+    --bt-term-ansi-1: #f7768e;
+    --bt-term-ansi-2: #9ece6a;
+    --bt-term-ansi-3: #e0af68;
+    --bt-term-ansi-4: #7aa2f7;
+    --bt-term-ansi-5: #bb9af7;
+    --bt-term-ansi-6: #7dcfff;
+    --bt-term-ansi-7: #a9b1d6;
+    --bt-term-ansi-8: #414868;
+    --bt-term-ansi-9: #ff899d;
+    --bt-term-ansi-10: #9fe044;
+    --bt-term-ansi-11: #faba4a;
+    --bt-term-ansi-12: #8db0ff;
+    --bt-term-ansi-13: #c7a9ff;
+    --bt-term-ansi-14: #a4daff;
+    --bt-term-ansi-15: #c0caf5;
+    --bt-term-cursor: #c0caf5;
+    --bt-term-selection: #283457;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bt-bg: #15181c;
+  --bt-bg-sunken: #101316;
+  --bt-bg-raised: #1c2126;
+  --bt-bg-hover: #22272d;
+  --bt-bg-selected: #253450;
+  --bt-terminal-bg: #0d1013;
+
+  --bt-text: #e7eaee;
+  --bt-text-muted: #9aa5b1;
+  --bt-text-faint: #8893a0;
+  --bt-text-on-accent: #0d1013;
+
+  --bt-border: #2b3138;
+  --bt-border-strong: #697585;
+
+  --bt-accent: #8ab0ff;
+  --bt-accent-hover: #a6c3ff;
+  --bt-focus: #8ab0ff;
+  --bt-danger: #e59a93;
+  --bt-danger-hover: #f0b4ae;
+
+  --bt-status-running: #5fc2a5;
+  --bt-status-awaiting: #d8a84a;
+  --bt-status-finished: #74c47a;
+  --bt-status-failed: #e59a93;
+  --bt-status-idle: #9aa5b1;
+  --bt-status-connected: #4ade80;
+
+  --bt-term-ansi-0: #15161e;
+  --bt-term-ansi-1: #f7768e;
+  --bt-term-ansi-2: #9ece6a;
+  --bt-term-ansi-3: #e0af68;
+  --bt-term-ansi-4: #7aa2f7;
+  --bt-term-ansi-5: #bb9af7;
+  --bt-term-ansi-6: #7dcfff;
+  --bt-term-ansi-7: #a9b1d6;
+  --bt-term-ansi-8: #414868;
+  --bt-term-ansi-9: #ff899d;
+  --bt-term-ansi-10: #9fe044;
+  --bt-term-ansi-11: #faba4a;
+  --bt-term-ansi-12: #8db0ff;
+  --bt-term-ansi-13: #c7a9ff;
+  --bt-term-ansi-14: #a4daff;
+  --bt-term-ansi-15: #c0caf5;
+  --bt-term-cursor: #c0caf5;
+  --bt-term-selection: #283457;
+}

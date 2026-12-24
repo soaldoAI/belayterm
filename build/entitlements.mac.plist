@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The hardened runtime's exceptions, kept to the one Electron cannot run without: V8 needs to
+  JIT. electron-builder's default file also grants unsigned executable memory and disables
+  library validation; neither is needed, and the second would let any dylib load into a
+  process that holds the user's SSH connections. (Security review, 2026-12-22.)
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+  </dict>
+</plist>

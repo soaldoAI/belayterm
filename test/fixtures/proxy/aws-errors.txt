@@ -1,0 +1,35 @@
+# stderr and exit status of real ProxyCommand failures: AWS CLI v2 (aws ssm start-session)
+# and POSIX shells. Captured by capture-aws-errors.sh, with the instance id replaced.
+# Format: '=== <case> exit=<status> expect=<reason>', then the command's stderr verbatim
+# (plugin-tls-on-stdout: what the Session Manager plugin printed on stdout, before any SSH banner).
+=== no-aws-sh exit=127 expect=proxy-command-not-found
+sh: 1: aws: not found
+=== no-aws-bash exit=127 expect=proxy-command-not-found
+/bin/bash: line 1: exec: aws: not found
+=== no-plugin exit=255 expect=proxy-aws-plugin-missing
+
+aws: [ERROR]: SessionManagerPlugin is not found. Please refer to SessionManager Documentation here: http://docs.aws.amazon.com/console/systems-manager/session-manager-plugin-not-found
+=== no-profile exit=255 expect=proxy-aws-profile-missing
+
+aws: [ERROR]: The config profile (belayterm-does-not-exist) could not be found
+=== no-credentials exit=253 expect=proxy-aws-no-credentials
+
+aws: [ERROR]: An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running "aws login".
+=== bad-keys exit=254 expect=proxy-aws-denied
+
+aws: [ERROR]: An error occurred (403) when calling the StartSession operation: Server authentication failed: <UnauthorizedRequest><message>Forbidden.</message></UnauthorizedRequest>
+=== bad-target exit=254 expect=proxy-aws-target-offline
+
+aws: [ERROR]: An error occurred (TargetNotConnected) when calling the StartSession operation: i-0123456789abcdef0 is not connected.
+=== bad-tls exit=255 expect=proxy-tls-failed
+
+aws: [ERROR]: SSL validation failed for https://ssm.ap-southeast-2.amazonaws.com/ [X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4489)
+=== no-aws-zsh exit=127 expect=proxy-command-not-found
+zsh:1: command not found: aws
+=== no-aws-busybox exit=127 expect=proxy-command-not-found
+sh: line 0: aws: not found
+=== ok-then-closed exit=0 expect=proxy-command-failed
+=== plugin-tls-on-stdout exit=0 expect=proxy-tls-failed
+
+Starting session with SessionId: belayterm-test-0123456789abcdef0
+Unable to establish session connection: tls: failed to verify certificate: x509: certificate signed by unknown authority

@@ -1,0 +1,5 @@
+user execuser
+hostname exec.example.com
+port 2600
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

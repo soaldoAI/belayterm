@@ -1,0 +1,1214 @@
+/**
+ * The sidebar's end of phase 2: real hosts, their five connection states, and what the
+ * renderer is and is not able to ask main for.
+ *
+ * Runs in jsdom with a stand-in for `window.belayterm` — the same surface the preload
+ * exposes, recorded. The renderer is sandboxed and that surface is its only door, so
+ * everything it can do to a connection is visible as a call on this object.
+ *
+ * Written with `createElement` rather than JSX because vitest.config.ts only collects
+ * `*.test.ts`.
+ */
+import { createElement, act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentStatus, BelaytermApi, HostList, HostStateEvent, HostSummary, SessionListResult } from '@shared/ipc';
+
+import { App } from '../../src/renderer/App';
+import { SESSION_REFRESH_MS } from '../../src/renderer/api/useHosts';
+import { Sidebar } from '../../src/renderer/components/Sidebar';
+import type { Host } from '../../src/renderer/types';
+import { applyChoice } from '../helpers/host-choice-fake';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  delete (window as { belayterm?: BelaytermApi }).belayterm;
+});
+
+const summary = (alias: string, extra: Partial<HostSummary> = {}): HostSummary => ({
+  id: alias,
+  alias,
+  address: `${alias}.example.com`,
+  skippedMatch: false,
+  user: 'alice',
+  port: 22,
+  jumpHosts: [],
+  usesProxyCommand: false,
+  keyFiles: [],
+  shown: true,
+  editable: false,
+  state: 'idle',
+  reason: null,
+  failedHop: null,
+  ...extra,
+});
+
+const row = (alias: string): HTMLElement => {
+  const found = [...container.querySelectorAll<HTMLElement>('.bt-tree__host')].find(
+    (element) => element.querySelector('.bt-tree__name')?.textContent === alias,
+  );
+  if (found === undefined) throw new Error(`no row for ${alias}`);
+  return found;
+};
+
+/**
+ * Focus, then key — as two separate turns, because that is what a keyboard does. The tree
+ * tracks the focused row in state, so the key handler only knows which row it is on after the
+ * render that follows the focus event.
+ */
+function press(element: HTMLElement, key: string): void {
+  act(() => {
+    element.focus();
+  });
+  act(() => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  });
+}
+
+describe('a host row', () => {
+  const hosts: Host[] = [
+    { ...summary('idle-host'), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('connecting-host', { state: 'connecting' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('connected-host', { state: 'connected' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('failed-host', { state: 'failed', reason: 'auth-rejected' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('offline-host', { state: 'offline', reason: 'refused' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('alarm-host', { state: 'failed', reason: 'host-key-changed' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('hop-host', { state: 'failed', reason: 'host-key-unknown', failedHop: 'bastion' }), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('exec-host', { skippedMatch: true }), sessions: [], sessionsStatus: 'not-asked' },
+  ];
+  let connected: string[];
+  let disconnected: string[];
+
+  beforeEach(() => {
+    connected = [];
+    disconnected = [];
+    act(() => {
+      root.render(
+        createElement(Sidebar, {
+          hosts,
+          selected: null,
+          onSelectSession: () => undefined,
+          onConnectHost: (host: Host) => connected.push(host.id),
+          onDisconnectHost: (host: Host) => disconnected.push(host.id),
+          onRefreshSessions: () => undefined,
+          onCreateSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          emptyNote: null,
+          onShowAbout: () => undefined,
+          onShowSettings: () => undefined,
+          onQuickSession: () => undefined,
+          onRenameSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          onAddHost: () => undefined,
+          canAdd: true,
+          onTrustHost: () => undefined,
+          trustNotes: new Map(),
+        }),
+      );
+    });
+  });
+
+  it('shows each of the five states with its own glyph and its own words', () => {
+    const seen = ['idle-host', 'connecting-host', 'connected-host', 'failed-host', 'offline-host'].map(
+      (alias) => ({
+        state: row(alias).dataset['state'],
+        glyph: row(alias).querySelector('.bt-tree__state')?.textContent,
+        words: row(alias).querySelector('.bt-sr-only')?.textContent,
+      }),
+    );
+    expect(seen.map((entry) => entry.state)).toEqual(['idle', 'connecting', 'connected', 'failed', 'offline']);
+    // Colour is not the only signal: five states, five shapes, five labels.
+    expect(new Set(seen.map((entry) => entry.glyph)).size).toBe(5);
+    expect(seen.map((entry) => entry.words)).toEqual([
+      'not connected, ',
+      'connecting, ',
+      'connected, ',
+      'failed, ',
+      'offline, ',
+    ]);
+  });
+
+  it('does not call a host that was never tried "offline"', () => {
+    expect(row('idle-host').textContent).not.toMatch(/offline/i);
+  });
+
+  it('says why, on screen, when a host is failed or offline', () => {
+    expect(row('failed-host').querySelector('.bt-tree__reason')?.textContent).toContain(
+      'accepted none of the keys in your SSH agent',
+    );
+    expect(row('offline-host').querySelector('.bt-tree__reason')?.textContent).toContain(
+      'nothing is accepting SSH connections',
+    );
+    expect(row('connected-host').querySelector('.bt-tree__reason')).toBeNull();
+  });
+
+  it('names the jump host when that is where it failed', () => {
+    expect(row('hop-host').querySelector('.bt-tree__reason')?.textContent).toContain('jump host bastion');
+  });
+
+  it('marks a changed host key apart from every ordinary failure', () => {
+    expect(row('alarm-host').dataset['alarm']).toBe('true');
+    expect(row('alarm-host').textContent).toContain('HOST KEY HAS CHANGED');
+    expect(row('failed-host').dataset['alarm']).toBe('false');
+  });
+
+  it('never claims a session count it has not asked for', () => {
+    // Phase 2 showed "—" here. A connected host is now being asked, so it shows "…" until
+    // tmux answers — still not a number, because no number has been given.
+    expect(row('connected-host').querySelector('.bt-tree__count')?.textContent).toBe('…');
+    expect(row('connected-host').textContent).not.toMatch(/\d+ sessions?/);
+    for (const alias of ['idle-host', 'failed-host', 'offline-host']) {
+      expect(row(alias).querySelector('.bt-tree__count')?.textContent, alias).toBe('—');
+    }
+  });
+
+  it('says so when a Match exec block was skipped for the host', () => {
+    expect(row('exec-host').title).toContain('never runs commands from a config file');
+    expect(row('idle-host').title).not.toContain('Match exec');
+  });
+
+  it.each(['idle-host', 'failed-host', 'offline-host'])('connects %s on Return', (alias) => {
+    press(row(alias), 'Enter');
+    expect(connected).toEqual([alias]);
+  });
+
+  it.each(['connecting-host', 'connected-host'])('does nothing to %s on Return', (alias) => {
+    // Not a toggle: a key repeat on a connected host must not drop the connection.
+    press(row(alias), 'Enter');
+    expect(connected).toEqual([]);
+    expect(disconnected).toEqual([]);
+  });
+
+  it.each(['connecting-host', 'connected-host'])('disconnects %s on Delete', (alias) => {
+    press(row(alias), 'Delete');
+    expect(disconnected).toEqual([alias]);
+  });
+
+  it('ignores Delete on a host with no connection', () => {
+    press(row('idle-host'), 'Delete');
+    press(row('failed-host'), 'Backspace');
+    expect(disconnected).toEqual([]);
+  });
+
+  it('offers the disconnect button only where there is something to disconnect', () => {
+    const withButton = hosts
+      .filter((host) => row(host.alias).querySelector('.bt-tree__disconnect') !== null)
+      .map((host) => host.alias);
+    expect(withButton).toEqual(['connecting-host', 'connected-host']);
+  });
+
+  it('keeps the tree a single tab stop', () => {
+    const tabbable = [...container.querySelectorAll('.bt-tree [tabindex="0"]')];
+    expect(tabbable).toHaveLength(1);
+    expect(container.querySelector<HTMLElement>('.bt-tree__disconnect')?.tabIndex).toBe(-1);
+    expect(container.querySelector<HTMLElement>('.bt-tree__connect')?.tabIndex).toBe(-1);
+  });
+
+  describe('while main reconnects it by itself (phase 7f)', () => {
+    const away: Host = {
+      ...summary('away-host', { state: 'offline', reason: 'reconnecting' }),
+      sessions: [],
+      sessionsStatus: 'not-asked',
+    };
+
+    beforeEach(() => {
+      act(() => {
+        root.render(
+          createElement(Sidebar, {
+            hosts: [away],
+            selected: null,
+            onSelectSession: () => undefined,
+            onConnectHost: (host: Host) => connected.push(host.id),
+            onDisconnectHost: (host: Host) => disconnected.push(host.id),
+            onRefreshSessions: () => undefined,
+            onCreateSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+            emptyNote: null,
+            onShowAbout: () => undefined,
+            onShowSettings: () => undefined,
+            onQuickSession: () => undefined,
+            onRenameSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+            onAddHost: () => undefined,
+            canAdd: true,
+            onTrustHost: () => undefined,
+            trustNotes: new Map(),
+          }),
+        );
+      });
+    });
+
+    it('says it is trying again by itself', () => {
+      expect(row('away-host').querySelector('.bt-tree__reason')?.textContent).toContain('trying again by itself');
+    });
+
+    it('offers Disconnect, to stop the trying, and Delete does the same', () => {
+      expect(row('away-host').querySelector('.bt-tree__disconnect')).not.toBeNull();
+      press(row('away-host'), 'Delete');
+      expect(disconnected).toEqual(['away-host']);
+    });
+
+    it('still connects on Return: try now rather than wait', () => {
+      press(row('away-host'), 'Enter');
+      expect(connected).toEqual(['away-host']);
+    });
+  });
+
+  it('offers a connect button exactly where Return would connect', () => {
+    const withButton = hosts
+      .filter((host) => row(host.alias).querySelector('.bt-tree__connect') !== null)
+      .map((host) => host.alias);
+    expect(withButton).toEqual(['idle-host', 'failed-host', 'offline-host', 'alarm-host', 'hop-host', 'exec-host']);
+  });
+
+  it('connects that host, once, from its connect button', () => {
+    act(() => row('failed-host').querySelector<HTMLButtonElement>('.bt-tree__connect')?.click());
+    expect(connected).toEqual(['failed-host']);
+  });
+
+  it('says "connecting…" in words while an attempt is in flight', () => {
+    expect(row('connecting-host').textContent).toContain('connecting…');
+    expect(row('idle-host').textContent).not.toContain('connecting…');
+  });
+
+  it('connects a host when its row is clicked', () => {
+    act(() => row('idle-host').click());
+    expect(connected).toEqual(['idle-host']);
+  });
+});
+
+describe('the right-click menu', () => {
+  const hosts: Host[] = [
+    { ...summary('idle-host'), sessions: [], sessionsStatus: 'not-asked' },
+    { ...summary('connected-host', { state: 'connected' }), sessions: [], sessionsStatus: 'not-asked' },
+  ];
+  let connected: string[];
+  let disconnected: string[];
+
+  beforeEach(() => {
+    connected = [];
+    disconnected = [];
+    act(() => {
+      root.render(
+        createElement(Sidebar, {
+          hosts,
+          selected: null,
+          onSelectSession: () => undefined,
+          onConnectHost: (host: Host) => connected.push(host.id),
+          onDisconnectHost: (host: Host) => disconnected.push(host.id),
+          onRefreshSessions: () => undefined,
+          onCreateSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          emptyNote: null,
+          onShowAbout: () => undefined,
+          onShowSettings: () => undefined,
+          onQuickSession: () => undefined,
+          onRenameSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          onAddHost: () => undefined,
+          canAdd: true,
+          onTrustHost: () => undefined,
+          trustNotes: new Map(),
+        }),
+      );
+    });
+  });
+
+  const openMenu = (alias: string): HTMLElement => {
+    act(() => {
+      row(alias).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    });
+    const menu = container.querySelector<HTMLElement>('[role="menu"]');
+    if (menu === null) throw new Error('no menu');
+    return menu;
+  };
+  const item = (menu: HTMLElement, label: string): HTMLButtonElement => {
+    const found = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === label);
+    if (found === undefined) throw new Error(`no ${label}`);
+    return found;
+  };
+
+  it('offers Connect on a host that is not connected, and Disconnect greyed', () => {
+    const menu = openMenu('idle-host');
+    expect(menu.getAttribute('aria-label')).toBe('Actions for idle-host');
+    expect(item(menu, 'Connect').disabled).toBe(false);
+    expect(item(menu, 'Disconnect').disabled).toBe(true);
+    act(() => item(menu, 'Connect').click());
+    expect(connected).toEqual(['idle-host']);
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('offers Disconnect on a connected host, and Connect greyed', () => {
+    const menu = openMenu('connected-host');
+    expect(item(menu, 'Connect').disabled).toBe(true);
+    act(() => item(menu, 'Disconnect').click());
+    expect(disconnected).toEqual(['connected-host']);
+  });
+
+  it('closes on Escape without doing anything', () => {
+    openMenu('idle-host');
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(connected).toEqual([]);
+  });
+
+  it('opens from the keyboard too, with Shift+F10', () => {
+    act(() => {
+      row('idle-host').focus();
+    });
+    act(() => {
+      row('idle-host').dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+    });
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
+  });
+});
+
+describe('the + button', () => {
+  // It used to explain that Add host was coming (2026-12-21). Now it is here: + opens it, and
+  // an empty list offers it too, so a first-time user is never left at a blank sidebar.
+  function render(hosts: Host[], emptyNote: string | null): string[] {
+    const opened: string[] = [];
+    act(() => {
+      root.render(
+        createElement(Sidebar, {
+          hosts,
+          selected: null,
+          onSelectSession: () => undefined,
+          onConnectHost: () => undefined,
+          onDisconnectHost: () => undefined,
+          onRefreshSessions: () => undefined,
+          onCreateSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          emptyNote,
+          onShowAbout: () => undefined,
+          onShowSettings: () => undefined,
+          onQuickSession: () => undefined,
+          onRenameSession: () => Promise.resolve<SessionListResult>({ ok: true, sessions: [] }),
+          onAddHost: () => opened.push('add-host'),
+          canAdd: true,
+          onTrustHost: () => undefined,
+          trustNotes: new Map(),
+        }),
+      );
+    });
+    return opened;
+  }
+
+  it('opens Add host', () => {
+    const opened = render([], null);
+    act(() => container.querySelector<HTMLButtonElement>('.bt-add-host')?.click());
+    expect(opened).toEqual(['add-host']);
+  });
+
+  it('is offered in words when there are no hosts at all', () => {
+    const opened = render([], 'No hosts yet.');
+    const first = container.querySelector<HTMLButtonElement>('.bt-add-first-host');
+    expect(first?.textContent).toBe('Add your first host');
+    act(() => first?.click());
+    expect(opened).toEqual(['add-host']);
+  });
+});
+
+/** Everything the renderer asked main for, in order. */
+interface Bridge {
+  calls: { method: string; args: unknown[] }[];
+  push(event: HostStateEvent): void;
+  listeners: number;
+}
+
+/** What the fake host answers to sessions:list and sessions:create. Reset per test. */
+let sessionAnswer: SessionListResult = { ok: true, sessions: [] };
+let createAnswer: SessionListResult = { ok: true, sessions: [] };
+beforeEach(() => {
+  sessionAnswer = { ok: true, sessions: [] };
+  createAnswer = { ok: true, sessions: [] };
+});
+
+function installBridge(list: HostList): Bridge {
+  const handlers = new Set<(event: HostStateEvent) => void>();
+  const bridge: Bridge = {
+    calls: [],
+    push(event) {
+      act(() => handlers.forEach((handler) => handler(event)));
+    },
+    get listeners() {
+      return handlers.size;
+    },
+  };
+  const record =
+    (method: string) =>
+    (...args: unknown[]): Promise<void> => {
+      bridge.calls.push({ method, args });
+      return Promise.resolve();
+    };
+  const api: BelaytermApi = {
+    getInfo: () => new Promise(() => undefined),
+    window: {
+      minimize: () => undefined,
+      maximize: () => undefined,
+      close: () => undefined,
+      resolveClose: () => undefined,
+      setSessionMenu: () => undefined,
+    },
+    onMenuCommand: () => () => undefined,
+    settings: {
+      getAppearance: () => Promise.resolve('dark'),
+      setAppearance: record('settings.setAppearance'),
+      getUpdates: () => Promise.resolve({ enabled: true, available: null }),
+      setUpdateCheck: () => Promise.resolve(),
+      openUpdate: () => Promise.resolve(),
+      checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
+    },
+    attach: {
+      open: (...args: unknown[]) => {
+        bridge.calls.push({ method: 'attach.open', args });
+        // Never answers: what happens next is test/renderer/attach.test.ts's subject.
+        return new Promise(() => undefined);
+      },
+      detach: record('attach.detach'),
+      input: record('attach.input'),
+      resize: record('attach.resize'),
+      selectWindow: record('attach.selectWindow'),
+      newWindow: record('attach.newWindow'),
+      killWindow: record('attach.killWindow'),
+      killSession: record('attach.killSession'),
+      renameWindow: record('attach.renameWindow'),
+      setJournal: record('attach.setJournal'),
+      onEvent: () => () => undefined,
+    },
+    sessions: {
+      list: (...args: unknown[]) => {
+        bridge.calls.push({ method: 'sessions.list', args });
+        return Promise.resolve(structuredClone(sessionAnswer));
+      },
+      create: (...args: unknown[]) => {
+        bridge.calls.push({ method: 'sessions.create', args });
+        return Promise.resolve(structuredClone(createAnswer));
+      },
+      // Rename answers as create does: the fresh list, or why not.
+      rename: (...args: unknown[]) => {
+        bridge.calls.push({ method: 'sessions.rename', args });
+        return Promise.resolve(structuredClone(createAnswer));
+      },
+    },
+    hosts: {
+      list: (...args: unknown[]) => {
+        bridge.calls.push({ method: 'list', args });
+        return Promise.resolve(structuredClone(list));
+      },
+      setShown: (choice) => {
+        bridge.calls.push({ method: 'setShown', args: [choice] });
+        list = applyChoice(list, choice);
+        return Promise.resolve(structuredClone(list));
+      },
+      connect: record('connect'),
+      disconnect: record('disconnect'),
+      onState: (handler) => {
+        handlers.add(handler);
+        return () => handlers.delete(handler);
+      },
+      previewNew: () => Promise.resolve({ ok: false, errors: {} }),
+      addNew: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
+      parsePasted: () => Promise.resolve({ ok: false, problem: 'not in this test' }),
+      getEditable: () => Promise.resolve(null),
+      previewEdit: () => Promise.resolve({ ok: false, errors: {} }),
+      saveEdit: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
+      remove: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
+      lookUpHostKey: () => Promise.resolve(null),
+      trustHostKey: () => Promise.resolve(false),
+    },
+  };
+  (window as { belayterm?: BelaytermApi }).belayterm = api;
+  return bridge;
+}
+
+async function renderApp(): Promise<void> {
+  await act(async () => {
+    root.render(createElement(App));
+    await Promise.resolve();
+  });
+}
+
+// RTM F-12 (owner, 2026-12-23): on first start, show all hosts or choose; changeable later.
+describe('choosing which hosts to show', () => {
+  const unanswered: HostList = { configProblem: null, choice: 'unset', hosts: [summary('web'), summary('db')] };
+  const sidebarHosts = (): string[] =>
+    [...container.querySelectorAll('.bt-tree__host > .bt-tree__row .bt-tree__name')].map((node) => node.textContent ?? '');
+  const dialogButton = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>('.bt-dialog button')].find((button) => button.textContent === label);
+
+  it('asks once, on first start, and Show all keeps every host', async () => {
+    const bridge = installBridge(unanswered);
+    await renderApp();
+    expect(document.querySelector('.bt-dialog')?.textContent).toContain('found 2 hosts');
+    expect(document.querySelector('.bt-dialog')?.textContent).toContain('Nothing in ~/.ssh changes');
+    await act(async () => {
+      dialogButton('Show all 2')?.click();
+      await Promise.resolve();
+    });
+    expect(bridge.calls.filter((call) => call.method === 'setShown')).toEqual([{ method: 'setShown', args: [{ all: true }] }]);
+    expect(document.querySelector('.bt-dialog')).toBeNull();
+    expect(sidebarHosts()).toEqual(['web', 'db']);
+  });
+
+  it('Choose… lets the user untick hosts, and the sidebar shows only the rest', async () => {
+    const bridge = installBridge(unanswered);
+    await renderApp();
+    act(() => dialogButton('Choose…')?.click());
+    const db = [...document.querySelectorAll<HTMLLabelElement>('.bt-hostchoice__item')].find((label) => label.textContent?.includes('db'));
+    act(() => db?.querySelector('input')?.click());
+    await act(async () => {
+      dialogButton('Show 1 host')?.click();
+      await Promise.resolve();
+    });
+    expect(bridge.calls.filter((call) => call.method === 'setShown')).toEqual([{ method: 'setShown', args: [{ aliases: ['web'] }] }]);
+    expect(sidebarHosts()).toEqual(['web']);
+  });
+
+  it('does not ask once answered, or when there are no hosts to ask about', async () => {
+    installBridge({ ...unanswered, choice: 'chosen', hosts: [summary('web'), summary('db', { shown: false })] });
+    await renderApp();
+    expect(document.querySelector('.bt-dialog')).toBeNull();
+    expect(sidebarHosts()).toEqual(['web']);
+    act(() => root.unmount());
+    root = createRoot(container);
+    installBridge({ ...unanswered, hosts: [] });
+    await renderApp();
+    expect(document.querySelector('.bt-dialog')).toBeNull();
+  });
+
+  it('says where to change it when every host is hidden, rather than "no hosts"', async () => {
+    installBridge({ configProblem: null, choice: 'chosen', hosts: [summary('web', { shown: false })] });
+    await renderApp();
+    expect(container.textContent).toContain('Every host in ~/.ssh/config is hidden');
+  });
+});
+
+describe('the app, against the bridge', () => {
+  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('db')] };
+
+  it('lists the hosts main returns, in the order main returns them', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    expect([...container.querySelectorAll('.bt-tree__host .bt-tree__name')].map((node) => node.textContent)).toEqual([
+      'web',
+      'db',
+    ]);
+    expect(bridge.calls).toEqual([{ method: 'list', args: [] }]);
+  });
+
+  it('shows no invented hosts: with nothing from main there is nothing in the list', async () => {
+    installBridge({ configProblem: null, choice: 'all', hosts: [] });
+    await renderApp();
+    expect(container.querySelectorAll('.bt-tree__host')).toHaveLength(0);
+    expect(container.querySelector('.bt-tree__empty')?.textContent).toContain('~/.ssh/config');
+  });
+
+  it('explains a config that was refused for its permissions', async () => {
+    installBridge({ configProblem: 'unsafe-permissions', choice: 'all', hosts: [] });
+    await renderApp();
+    expect(container.querySelector('.bt-tree__empty')?.textContent).toContain('writable by other users');
+  });
+
+  it('says there is no main process when there is no bridge, rather than rendering blank', async () => {
+    await renderApp();
+    expect(container.querySelector('.bt-tree__empty')?.textContent).toContain('outside Electron');
+  });
+
+  it('asks main to connect with the host id and nothing else', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    press(row('web'), 'Enter');
+    // One argument. No address, no port, no user: the renderer has no way to say where.
+    expect(bridge.calls.at(-1)).toEqual({ method: 'connect', args: ['web'] });
+  });
+
+  it('does not show "connecting" until main says so', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    press(row('web'), 'Enter');
+    expect(row('web').dataset['state']).toBe('idle');
+    bridge.push({ id: 'web', state: 'connecting', reason: null, failedHop: null });
+    expect(row('web').dataset['state']).toBe('connecting');
+    bridge.push({ id: 'web', state: 'connected', reason: null, failedHop: null });
+    expect(row('web').dataset['state']).toBe('connected');
+    expect(row('db').dataset['state']).toBe('idle');
+  });
+
+  it('asks main to disconnect with the host id and nothing else', async () => {
+    const bridge = installBridge({ configProblem: null, choice: 'all', hosts: [summary('web', { state: 'connected' })] });
+    await renderApp();
+    press(row('web'), 'Delete');
+    expect(bridge.calls.at(-1)).toEqual({ method: 'disconnect', args: ['web'] });
+  });
+
+  it('unsubscribes from state changes when it unmounts', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    expect(bridge.listeners).toBe(1);
+    act(() => root.unmount());
+    expect(bridge.listeners).toBe(0);
+    root = createRoot(container);
+  });
+});
+
+describe('a changed host key', () => {
+  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('inner')] };
+
+  it('raises a blocking alert that names the host', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    bridge.push({ id: 'web', state: 'failed', reason: 'host-key-changed', failedHop: null });
+    const dialog = container.querySelector('dialog');
+    expect(dialog?.querySelector('[role="alert"]')).not.toBeNull();
+    expect(dialog?.textContent).toContain('Host key has changed: web');
+    expect(dialog?.textContent).toContain('refused to connect');
+  });
+
+  it('offers no way to connect anyway', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    bridge.push({ id: 'web', state: 'failed', reason: 'host-key-changed', failedHop: null });
+    const buttons = [...(container.querySelector('dialog')?.querySelectorAll('button') ?? [])];
+    // One button, and it only dismisses the message.
+    expect(buttons.map((button) => button.textContent)).toEqual(['OK — not connected']);
+    const before = bridge.calls.length;
+    act(() => buttons[0]?.click());
+    expect(bridge.calls).toHaveLength(before);
+    expect(container.querySelector('dialog')).toBeNull();
+    // Acknowledging the alert changes nothing about the host: still failed, still flagged.
+    expect(row('web').dataset['state']).toBe('failed');
+    expect(row('web').dataset['alarm']).toBe('true');
+  });
+
+  it('names the jump host when the changed key is the jump host\'s', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    bridge.push({ id: 'inner', state: 'failed', reason: 'host-key-changed', failedHop: 'bastion' });
+    expect(container.querySelector('dialog')?.textContent).toContain('Host key has changed: bastion');
+  });
+
+  it('raises the same alert for a revoked key', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    bridge.push({ id: 'web', state: 'failed', reason: 'host-key-revoked', failedHop: null });
+    expect(container.querySelector('dialog')?.textContent).toContain('Revoked host key: web');
+  });
+
+  it('does not raise it for an ordinary failure', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    bridge.push({ id: 'web', state: 'failed', reason: 'auth-rejected', failedHop: null });
+    bridge.push({ id: 'web', state: 'failed', reason: 'host-key-unknown', failedHop: null });
+    expect(container.querySelector('dialog')).toBeNull();
+  });
+});
+
+describe('tmux sessions (phase 3)', () => {
+  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('db')] };
+  const session = (
+    id: string,
+    name: string,
+    extra: Partial<{ windows: number; attachedClients: number; agentStatus: AgentStatus; folder: string }> = {},
+  ) => ({
+    id,
+    name,
+    windows: extra.windows ?? 1,
+    attachedClients: extra.attachedClients ?? 0,
+    createdAt: 1_797_925_634,
+    lastActivityAt: 1_797_925_634,
+    agentStatus: extra.agentStatus ?? null,
+    windowStatuses: [],
+    folder: extra.folder ?? null,
+  });
+
+  async function connect(bridge: Bridge, id = 'web'): Promise<void> {
+    await act(async () => {
+      bridge.push({ id, state: 'connected', reason: null, failedHop: null });
+      await Promise.resolve();
+    });
+  }
+
+  const sessionNames = (alias: string): string[] =>
+    [...row(alias).querySelectorAll('.bt-tree__session .bt-tree__name')].map((node) => node.textContent ?? '');
+
+  it('asks for the sessions of a host the moment it connects, by its id and nothing else', async () => {
+    sessionAnswer = { ok: true, sessions: [session('$0', 'plain', { windows: 3 }), session('$1', 'build')] };
+    const bridge = installBridge(list);
+    await renderApp();
+    expect(bridge.calls.filter((call) => call.method === 'sessions.list')).toEqual([]);
+    await connect(bridge);
+    expect(bridge.calls.filter((call) => call.method === 'sessions.list')).toEqual([
+      { method: 'sessions.list', args: ['web'] },
+    ]);
+    expect(sessionNames('web')).toEqual(['plain', 'build']);
+    expect(row('web').querySelector(':scope > .bt-tree__row .bt-tree__count')?.textContent).toBe('2');
+    expect(row('web').querySelector('.bt-tree__session .bt-tree__count')?.textContent).toBe('3');
+  });
+
+  it('never asks a host that is not connected', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    bridge.push({ id: 'web', state: 'connecting', reason: null, failedHop: null });
+    bridge.push({ id: 'web', state: 'failed', reason: 'auth-rejected', failedHop: null });
+    expect(bridge.calls.filter((call) => call.method === 'sessions.list')).toEqual([]);
+  });
+
+  it('drops the list when the host stops being connected, rather than showing it as current', async () => {
+    sessionAnswer = { ok: true, sessions: [session('$0', 'plain')] };
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    expect(sessionNames('web')).toEqual(['plain']);
+    bridge.push({ id: 'web', state: 'offline', reason: 'connection-lost', failedHop: null });
+    expect(sessionNames('web')).toEqual([]);
+    expect(row('web').querySelector('.bt-tree__count')?.textContent).toBe('—');
+  });
+
+  it('says "0" and "no tmux sessions yet" only when tmux said there are none', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    expect(row('web').querySelector('.bt-tree__count')?.textContent).toBe('0');
+    expect(row('web').textContent).toContain('no tmux sessions yet');
+  });
+
+  it('marks a session someone is attached to, in words', async () => {
+    sessionAnswer = { ok: true, sessions: [session('$0', 'plain', { attachedClients: 1 }), session('$1', 'quiet')] };
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    const [plain, quiet] = [...row('web').querySelectorAll('.bt-tree__session')];
+    expect(plain?.textContent).toContain('attached');
+    expect(quiet?.textContent).not.toContain('attached');
+  });
+
+  // Regression: focusing a session also counted as focusing its host (the focus event bubbles
+  // out of the nested row), so arrow keys moved from the host instead of the session.
+  it('moves on from the focused session with the arrow keys, not from its host', async () => {
+    sessionAnswer = { ok: true, sessions: [session('$0', 'one'), session('$1', 'two'), session('$2', 'three')] };
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    const rows = [...row('web').querySelectorAll<HTMLElement>('.bt-tree__session')];
+    press(rows[1]!, 'ArrowDown');
+    expect(document.activeElement).toBe(rows[2]);
+  });
+
+  // RTM F-27: host, then project folder, then sessions.
+  describe('grouped by folder', () => {
+    const folderRows = (): HTMLElement[] => [...row('web').querySelectorAll<HTMLElement>('.bt-tree__folder')];
+
+    it('stays flat while every session is in one folder', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'a', { folder: '~/app' }), session('$1', 'b', { folder: '~/app' })] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      expect(folderRows()).toEqual([]);
+      expect(sessionNames('web')).toEqual(['a', 'b']);
+    });
+
+    it('groups by the folder\'s last part, sorted, with unknown folders last', async () => {
+      sessionAnswer = {
+        ok: true,
+        sessions: [
+          session('$0', 'api-1', { folder: '~/code/zeta' }),
+          session('$1', 'loose'),
+          session('$2', 'web-1', { folder: '~/code/alpha' }),
+          session('$3', 'api-2', { folder: '~/code/zeta' }),
+        ],
+      };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      const labels = folderRows().map((node) => node.querySelector(':scope > .bt-tree__row .bt-tree__name')?.textContent);
+      expect(labels).toEqual(['alpha', 'zeta', 'Other']);
+      expect(folderRows()[1]?.getAttribute('title')).toBe('~/code/zeta');
+      expect(folderRows()[1]?.getAttribute('aria-level')).toBe('2');
+      const inZeta = [...(folderRows()[1]?.querySelectorAll('.bt-tree__session') ?? [])];
+      expect(inZeta.map((node) => node.querySelector('.bt-tree__name')?.textContent)).toEqual(['api-1', 'api-2']);
+      expect(inZeta[0]?.getAttribute('aria-level')).toBe('3');
+      // The host still counts every session.
+      expect(row('web').querySelector(':scope > .bt-tree__row .bt-tree__count')?.textContent).toBe('4');
+    });
+
+    it('folds a folder with a click or Left, and Left on a session goes back to its folder', async () => {
+      sessionAnswer = {
+        ok: true,
+        sessions: [session('$0', 'one', { folder: '/srv/a' }), session('$1', 'two', { folder: '/srv/b' })],
+      };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      const first = folderRows()[0]!;
+      expect(first.getAttribute('aria-expanded')).toBe('true');
+      act(() => first.click());
+      expect(folderRows()[0]?.getAttribute('aria-expanded')).toBe('false');
+      expect(sessionNames('web')).toEqual(['two']);
+      act(() => folderRows()[0]!.click());
+      const sessionRow = folderRows()[0]!.querySelector<HTMLElement>('.bt-tree__session')!;
+      act(() => sessionRow.focus());
+      press(sessionRow, 'ArrowLeft');
+      expect(document.activeElement).toBe(folderRows()[0]);
+      press(folderRows()[0]!, 'ArrowLeft');
+      expect(folderRows()[0]?.getAttribute('aria-expanded')).toBe('false');
+      press(folderRows()[0]!, 'ArrowRight');
+      expect(folderRows()[0]?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('opens a session from inside a folder, as from a flat list', async () => {
+      sessionAnswer = {
+        ok: true,
+        sessions: [session('$0', 'one', { folder: '/srv/a' }), session('$1', 'two', { folder: '/srv/b' })],
+      };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      act(() => folderRows()[1]!.querySelector<HTMLElement>('.bt-tree__session')!.click());
+      expect(bridge.calls.some((call) => call.method === 'attach.open' && call.args[1] === '$1')).toBe(true);
+    });
+  });
+
+  it("shows a session's agent hint in words, and none where main could tell none (DESIGN §5)", async () => {
+    sessionAnswer = {
+      ok: true,
+      sessions: [session('$0', 'agent', { agentStatus: 'awaiting-you' }), session('$1', 'unknown')],
+    };
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    const [agent, unknown] = [...row('web').querySelectorAll('.bt-tree__session')];
+    expect(agent?.querySelector('.bt-status')?.getAttribute('data-status')).toBe('awaiting-you');
+    expect(agent?.textContent).toContain('awaiting you');
+    expect(unknown?.querySelector('.bt-status')).toBeNull();
+  });
+
+  describe('kept current', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+
+    const asked = (bridge: Bridge): unknown[][] =>
+      bridge.calls.filter((call) => call.method === 'sessions.list').map((call) => call.args);
+
+    it('asks connected hosts again every SESSION_REFRESH_MS — and only connected ones', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'plain')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      expect(asked(bridge)).toEqual([['web']]);
+      await act(async () => {
+        vi.advanceTimersByTime(SESSION_REFRESH_MS);
+        await Promise.resolve();
+      });
+      expect(asked(bridge)).toEqual([['web'], ['web']]);
+    });
+
+    it('a background refresh does not blank the list while it waits', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'plain')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      act(() => {
+        vi.advanceTimersByTime(SESSION_REFRESH_MS);
+      });
+      // Asked, not yet answered: the list on screen is still the last good one.
+      expect(sessionNames('web')).toEqual(['plain']);
+    });
+
+    it('asks nothing while the window is hidden', async () => {
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      await act(async () => {
+        vi.advanceTimersByTime(SESSION_REFRESH_MS * 3);
+        await Promise.resolve();
+      });
+      expect(asked(bridge)).toEqual([['web']]);
+    });
+  });
+
+  it.each([
+    ['tmux-not-installed', 'tmux is not installed'],
+    ['unreadable-output', 'shell startup file'],
+    ['timed-out', 'did not answer in time'],
+  ] as const)('explains %s on screen', async (problem, words) => {
+    sessionAnswer = { ok: false, problem };
+    const bridge = installBridge(list);
+    await renderApp();
+    await connect(bridge);
+    expect(row('web').querySelector('.bt-tree__reason')?.textContent).toContain(words);
+    expect(row('web').querySelector('.bt-tree__count')?.textContent).toBe('!');
+  });
+
+  describe('New session', () => {
+    async function openForm(): Promise<Bridge> {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'plain')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      // Since 0.1.7 "+ New session" starts one at once; naming it first is in the host's menu.
+      press(row('web'), 'ContextMenu');
+      act(() =>
+        [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+          .find((item) => item.textContent === 'New session with a name…')
+          ?.click(),
+      );
+      return bridge;
+    }
+
+    function type(value: string): void {
+      const input = container.querySelector<HTMLInputElement>('.bt-newsession__input');
+      if (input === null) throw new Error('no New session field');
+      act(() => {
+        // React tracks the value through the native setter; assigning .value directly is invisible to it.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    async function submit(): Promise<void> {
+      await act(async () => {
+        container.querySelector<HTMLFormElement>('.bt-newsession')?.requestSubmit();
+        await Promise.resolve();
+      });
+    }
+
+    it('is offered only under a connected host', async () => {
+      const bridge = installBridge(list);
+      await renderApp();
+      expect(container.querySelector('.bt-tree__newsession')).toBeNull();
+      await connect(bridge);
+      expect(row('web').querySelector('.bt-tree__newsession')?.textContent).toContain('New session');
+      expect(row('db').querySelector('.bt-tree__newsession')).toBeNull();
+    });
+
+    it('starts the session with the host id and the name, and shows the new list', async () => {
+      const bridge = await openForm();
+      createAnswer = { ok: true, sessions: [session('$0', 'plain'), session('$1', 'dev')] };
+      type('dev');
+      await submit();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([
+        { method: 'sessions.create', args: ['web', 'dev'] },
+      ]);
+      expect(sessionNames('web')).toEqual(['plain', 'dev']);
+      expect(container.querySelector('.bt-newsession')).toBeNull();
+    });
+
+    it.each(['two words', 'a;b', 'x.y', '-t', 'café', ''])('explains why %j is refused and sends nothing', async (name) => {
+      const bridge = await openForm();
+      type(name);
+      await submit();
+      expect(container.querySelector('.bt-newsession__error')?.textContent).toContain('letters, digits');
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([]);
+    });
+
+    it('catches a name already on the host before asking', async () => {
+      const bridge = await openForm();
+      type('plain');
+      await submit();
+      expect(container.querySelector('.bt-newsession__error')?.textContent).toContain('already exists');
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([]);
+    });
+
+    it('says what went wrong when the host refuses, and keeps the form open', async () => {
+      await openForm();
+      createAnswer = { ok: false, problem: 'tmux-not-installed' };
+      type('dev');
+      await submit();
+      expect(container.querySelector('.bt-newsession__error')?.textContent).toContain('tmux is not installed');
+      expect(container.querySelector('.bt-newsession')).not.toBeNull();
+    });
+
+    it('closes on Escape without sending anything', async () => {
+      const bridge = await openForm();
+      type('dev');
+      const input = container.querySelector<HTMLInputElement>('.bt-newsession__input');
+      act(() => {
+        input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(container.querySelector('.bt-newsession')).toBeNull();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([]);
+    });
+
+    it('is in the host menu too, with Refresh sessions, for the keyboard', async () => {
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      press(row('web'), 'ContextMenu');
+      const items = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+      expect(items.map((item) => [item.textContent, item.disabled])).toEqual([
+        ['Connect', true],
+        ['New session', false],
+        ['New session with a name…', false],
+        ['Refresh sessions', false],
+        ['Disconnect', false],
+      ]);
+      await act(async () => {
+        items[3]?.click();
+        await Promise.resolve();
+      });
+      expect(bridge.calls.filter((call) => call.method === 'sessions.list')).toHaveLength(2);
+    });
+  });
+
+  describe('+ New session: started at once, named later (0.1.7)', () => {
+    async function clickPlus(bridge: Bridge): Promise<void> {
+      await act(async () => {
+        row('web').querySelector<HTMLButtonElement>('.bt-tree__newsession')?.click();
+        for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      });
+      void bridge;
+    }
+
+    it('creates the first free session-N and opens it, by the id tmux gave it', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'session-1')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      createAnswer = { ok: true, sessions: [session('$0', 'session-1'), session('$7', 'session-2')] };
+      await clickPlus(bridge);
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([
+        { method: 'sessions.create', args: ['web', 'session-2'] },
+      ]);
+      expect(bridge.calls.filter((call) => call.method === 'attach.open')).toEqual([
+        { method: 'attach.open', args: ['web', '$7'] },
+      ]);
+    });
+
+    it('opens nothing when the host refuses, and never sends anything but a plain name', async () => {
+      sessionAnswer = { ok: true, sessions: [] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      createAnswer = { ok: false, problem: 'tmux-failed' };
+      await clickPlus(bridge);
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([
+        { method: 'sessions.create', args: ['web', 'session-1'] },
+      ]);
+      expect(bridge.calls.filter((call) => call.method === 'attach.open')).toEqual([]);
+    });
+  });
+
+  describe('renaming a session (0.1.7)', () => {
+    async function listed(): Promise<Bridge> {
+      sessionAnswer = { ok: true, sessions: [session('$3', 'session-1'), session('$4', 'build')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      return bridge;
+    }
+
+    function typeRename(value: string): void {
+      const input = container.querySelector<HTMLInputElement>('.bt-session-rename__input');
+      if (input === null) throw new Error('no rename field');
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    async function enter(): Promise<void> {
+      await act(async () => {
+        container
+          .querySelector<HTMLInputElement>('.bt-session-rename__input')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      });
+    }
+
+    function openRenameFromMenu(): void {
+      const target = row('web').querySelector<HTMLElement>('.bt-tree__session');
+      act(() => {
+        target?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+      });
+      const items = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+      expect(items.map((item) => item.textContent)).toEqual(['Open', 'Rename…']);
+      act(() => items[1]?.click());
+    }
+
+    it('right-click → Rename… sends the host, tmux\'s id and the new name, and nothing else', async () => {
+      const bridge = await listed();
+      openRenameFromMenu();
+      createAnswer = { ok: true, sessions: [session('$3', 'api'), session('$4', 'build')] };
+      typeRename('api');
+      await enter();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.rename')).toEqual([
+        { method: 'sessions.rename', args: ['web', '$3', 'api'] },
+      ]);
+      expect(container.querySelector('.bt-session-rename__input')).toBeNull();
+      expect([...row('web').querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent)).toEqual(['api', 'build']);
+      expect(bridge.calls.filter((call) => call.method === 'attach.open')).toEqual([]);
+    });
+
+    it.each(['two words', 'a;b', '-t', 'café'])('says why %j is refused and sends nothing', async (name) => {
+      const bridge = await listed();
+      openRenameFromMenu();
+      typeRename(name);
+      await enter();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.rename')).toEqual([]);
+      expect(container.querySelector('.bt-session-rename__error')?.textContent).toContain('letters, digits');
+    });
+
+    it('catches a name another session already has before asking', async () => {
+      const bridge = await listed();
+      openRenameFromMenu();
+      typeRename('build');
+      await enter();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.rename')).toEqual([]);
+      expect(container.querySelector('.bt-session-rename__error')).not.toBeNull();
+    });
+
+    it('keeps the old name on Escape, sending nothing', async () => {
+      const bridge = await listed();
+      openRenameFromMenu();
+      typeRename('other');
+      act(() => {
+        container
+          .querySelector<HTMLInputElement>('.bt-session-rename__input')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      expect(bridge.calls.filter((call) => call.method === 'sessions.rename')).toEqual([]);
+      expect(row('web').querySelector('.bt-tree__session .bt-tree__name')?.textContent).toBe('session-1');
+    });
+
+    it('F2 on a session row renames it too', async () => {
+      await listed();
+      const target = row('web').querySelector<HTMLElement>('.bt-tree__session');
+      if (target === null) throw new Error('no session row');
+      press(target, 'F2');
+      expect(container.querySelector('.bt-session-rename__input')).not.toBeNull();
+    });
+  });
+
+  describe('picking a session (phase 4)', () => {
+    it('asks main to attach that session, by its tmux id, on that host — and nothing else', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$4', 'tab\\tname', { windows: 3 })] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      await act(async () => {
+        row('web').querySelector<HTMLElement>('.bt-tree__session')?.click();
+        await Promise.resolve();
+      });
+      expect(bridge.calls.filter((call) => call.method.startsWith('attach.'))).toEqual([
+        { method: 'attach.open', args: ['web', '$4'] },
+      ]);
+      // test/renderer/attach.test.ts follows it from here.
+    });
+  });
+});

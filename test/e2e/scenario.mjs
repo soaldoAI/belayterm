@@ -1,0 +1,399 @@
+/**
+ * What a user does, in order. Each block is one thing they would try; each check is one thing
+ * they would see. See driver.mjs for the helpers.
+ */
+export default async function scenario(ui) {
+  const { js, until, shot, check, click, rightClick, typeText, key, tag, hostRow, hostState, sessionNames, send, realKeys } = ui;
+
+  console.log('The window opens and lists the hosts from ~/.ssh/config');
+  await until('the host list', `document.querySelectorAll('.bt-tree__host').length === 4`);
+
+  // RTM F-12 (owner, 2026-12-23): a first start asks which hosts to show.
+  console.log('First start asks which hosts to show; Show all keeps them all');
+  await until('the first-start question', `document.querySelector('.bt-dialog')?.textContent.includes('found 4 hosts')`);
+  await shot('host-choice');
+  check('the safe answer, Show all, has the keyboard focus', await js(`document.activeElement?.textContent === 'Show all 4'`));
+  await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Show all 4').click()`);
+  await until('the question answered', `document.querySelector('.bt-dialog') === null`);
+  check(
+    'hosts are in config order',
+    JSON.stringify(await js(`[...document.querySelectorAll('.bt-tree__host .bt-tree__name')].map((n) => n.textContent)`)) ===
+      JSON.stringify(['box', 'refused', 'changed', 'never-trusted']),
+  );
+  check('every host starts "not connected"', await js(`[...document.querySelectorAll('.bt-tree__host')].every((r) => r.dataset.state === 'idle')`));
+  check(
+    'the window is dark by default',
+    await js(`(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return r + g + b < 150; })()`),
+  );
+  await shot('start');
+
+  // Owner, 2026-12-23: About says whether a newer version exists. The test machine may have no
+  // internet, so any settled answer passes; what must not happen is no line, or one stuck.
+  console.log('About says whether this is the latest version');
+  await js(`[...document.querySelectorAll('button, a')].find((b) => b.textContent.trim() === 'About belayterm').click()`);
+  await until('the update line has an answer', `['current', 'failed', 'newer', 'unpublished'].includes(document.querySelector('.bt-about__update')?.dataset.update)`);
+  check(`About answers: ${await js(`document.querySelector('.bt-about__update').textContent`)}`, true);
+  await shot('about-update');
+  await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Close').click()`);
+  await until('About closed', `document.querySelector('.bt-about__update') === null`);
+
+  console.log('Connecting with the ▶ button turns the host green and lists its (no) sessions');
+  await tag('box');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('box connected', `${hostState('box')} === 'connected'`);
+  await until('box sessions listed', `${hostRow('box')}.textContent.includes('no tmux sessions yet')`);
+  check(
+    'the connected dot is green',
+    await js(`(() => { const [r, g, b] = getComputedStyle(${hostRow('box')}.querySelector('.bt-tree__state')).color.match(/\\d+/g).map(Number); return g > 150 && g > r + 50 && g > b; })()`),
+  );
+  check('the count says 0, because tmux said so', (await js(`${hostRow('box')}.querySelector('.bt-tree__count').textContent`)) === '0');
+  await shot('connected');
+
+  console.log('+ New session starts a session at once, and opens it (0.1.7)');
+  await click('[data-e2e="row"] .bt-tree__newsession');
+  await until('session-1 listed', `${sessionNames('box')}.includes('session-1')`);
+  await until('session-1 is open', `document.querySelector('.bt-session-header__name')?.textContent.includes('session-1') ?? false`);
+  check('the count is now 1', (await js(`${hostRow('box')}.querySelector('.bt-tree__count').textContent`)) === '1');
+  await shot('session-created');
+
+  console.log('Renaming it from the header renames it on the server');
+  await click('.bt-session-header__name');
+  await until('the rename field', `document.activeElement?.classList.contains('bt-session-rename__input')`);
+  await typeText('bad name');
+  await key('Enter', 'Enter', 13);
+  await until('the name is refused with a reason', `document.querySelector('.bt-session-rename__error')?.textContent.includes('letters, digits')`);
+  await shot('rename-refused');
+  await js(`(() => { const i = document.querySelector('.bt-session-rename__input'); i.focus(); i.select(); })()`);
+  await typeText('dev');
+  await key('Enter', 'Enter', 13);
+  await until('dev listed', `${sessionNames('box')}.includes('dev') && !${sessionNames('box')}.includes('session-1')`);
+  await until('the header says dev', `document.querySelector('.bt-session-header__name')?.textContent.includes('dev') ?? false`);
+  check('the field closed', await js(`document.querySelector('.bt-session-rename__input') === null`));
+
+  console.log('A second session, named first, from the host menu');
+  await tag('box');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('[role="menu"]') !== null`);
+  await shot('host-menu');
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'New session with a name…').click()`);
+  await until('the name field', `document.activeElement?.classList.contains('bt-newsession__input')`);
+  await typeText('bad name');
+  await key('Enter', 'Enter', 13);
+  await until('the form refuses it with a reason', `document.querySelector('.bt-newsession__error')?.textContent.includes('letters, digits')`);
+  await js(`(() => { const i = document.querySelector('.bt-newsession__input'); i.select(); })()`);
+  await typeText('build');
+  await key('Enter', 'Enter', 13);
+  await until('build listed', `${sessionNames('box')}.includes('build')`);
+  check('the form closed', await js(`document.querySelector('.bt-newsession') === null`));
+
+  console.log('Picking a session attaches to it, in a real terminal');
+  await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('dev')).setAttribute('data-e2e', 'session')`);
+  await click('[data-e2e="session"]');
+  await until('the header names the session', `document.querySelector('.bt-session-header__title')?.textContent.includes('dev') && !document.querySelector('.bt-session-header__title--empty')`);
+  await until('one tab, for tmux window 0', `document.querySelectorAll('[role="tab"]').length === 1`);
+  await until('the terminal is ready', `document.querySelector('.bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows') !== null`);
+  await until('the shell prompt is on screen', `document.querySelector('.xterm-rows').textContent.includes('$')`);
+
+  // Every terminal colour and the screen's own layout live in <style> elements xterm adds at run
+  // time. The page's CSP admits them only with this page load's nonce: if that broke, the
+  // terminal would render unstyled and the window would log a CSP violation (failing the run).
+  check('xterm\'s styles carry the page nonce', await js(`[...document.querySelectorAll('style')].some((s) => s.nonce !== '' && s.textContent.includes('xterm'))`));
+  const sameColour = (a, b) => `(() => { const probe = document.createElement('i'); document.body.append(probe); probe.style.color = ${a}; const x = getComputedStyle(probe).color; probe.style.color = ${b}; const y = getComputedStyle(probe).color; probe.remove(); return x === y; })()`;
+  check(
+    'the terminal background is the theme\'s, from the tokens',
+    await js(sameColour(`getComputedStyle(document.querySelector('.bt-xterm:not([hidden]) .xterm-scrollable-element')).backgroundColor`, `getComputedStyle(document.documentElement).getPropertyValue('--bt-terminal-bg').trim()`)),
+  );
+  check('the terminal font is the bundled JetBrains Mono', await js(`getComputedStyle(document.querySelector('.xterm-rows')).fontFamily.includes('JetBrains Mono Variable') && document.fonts.check('14px "JetBrains Mono Variable"')`));
+
+  console.log('Typing goes to the server, and its output comes back, in colour');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText(`printf '\\033[31m%s\\033[0m\\n' "red-$((6*7))"`);
+  await key('Enter', 'Enter', 13);
+  // 42 only exists if the remote shell evaluated what was typed.
+  await until('the output', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'red-42')`);
+  check(
+    'ANSI red is drawn in the theme\'s red',
+    await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'red-42');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('red-42'));
+      const [r, g, b] = getComputedStyle(span).color.match(/\\d+/g).map(Number);
+      return r > 150 && r > g + 60 && r > b + 30;
+    })()`),
+  );
+  // All sixteen ANSI colours on screen, so the screenshot shows the whole scheme.
+  await typeText(`for i in 0 1 2 3 4 5 6 7; do printf '\\033[3%sm normal-%s \\033[9%sm bright-%s\\033[0m\\n' $i $i $i $i; done`);
+  await key('Enter', 'Enter', 13);
+  await until('the palette', `document.querySelector('.xterm-rows').textContent.includes('bright-7')`);
+  // 24-bit colour, as vim and most modern TUIs send it. xterm draws it with a style attribute,
+  // which the CSP must admit (style-src-attr) or the cell silently keeps the default colour.
+  await typeText(`printf '\\033[38;2;255;136;0m%s\\033[0m\\n' "truecolor-$((6*7))"`);
+  await key('Enter', 'Enter', 13);
+  await until('the truecolor line', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'truecolor-42')`);
+  check(
+    '24-bit colour is drawn as sent',
+    (await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'truecolor-42');
+      return getComputedStyle([...row.querySelectorAll('span')].find((s) => s.textContent.includes('truecolor-42'))).color;
+    })()`)) === 'rgb(255, 136, 0)',
+  );
+  await shot('attached-tokyo-night');
+
+  // Owner, testing 0.1.6 on a Mac (2026-12-23): copy out of a session and paste into it.
+  console.log('Selecting with the mouse and copying gives the text; pasting types it');
+  // From the start of the row to the end of the text on it, as a drag with the mouse.
+  const rowBox = await js(`(() => {
+    const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'truecolor-42');
+    const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('truecolor-42'));
+    const r = row.getBoundingClientRect();
+    return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rowBox.left, y: rowBox.top, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rowBox.right, y: rowBox.top, button: 'left', buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rowBox.right, y: rowBox.top, button: 'left', clickCount: 1 });
+  // What Edit → Copy (⌘C) does: a copy event on the focused terminal, which xterm fills.
+  const copyReply = await send('Runtime.evaluate', {
+      expression: `(() => { let text = null; const grab = (e) => { text = e.clipboardData.getData('text/plain'); }; document.addEventListener('copy', grab); document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus(); document.execCommand('copy'); document.removeEventListener('copy', grab); return text; })()`,
+      returnByValue: true,
+      userGesture: true,
+    });
+  if (copyReply.exceptionDetails) throw new Error(`copy: ${copyReply.exceptionDetails.exception?.description}`);
+  const copied = copyReply.result?.value;
+  check(`copying the selection gives its text (${JSON.stringify(copied)})`, typeof copied === 'string' && copied.includes('truecolor-42'));
+  // What Edit → Paste (⌘V) does: a paste event on the focused terminal, typed into the pane.
+  await js(`(() => { const t = document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea'); t.focus(); const d = new DataTransfer(); d.setData('text/plain', 'echo "pasted-$((2*21))"'); t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+  await key('Enter', 'Enter', 13);
+  await until('the pasted command ran on the server', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'pasted-42')`);
+  check('pasted text reached the server and ran', true);
+
+  // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
+  // program in the terminal on Windows and Linux: the Edit menu's Copy must not take it.
+  console.log('Ctrl+C stops the running program; it is not taken by the menu');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  // The program in the foreground catches the signal; the interactive shell never sees it.
+  await typeText(`sh -c 'trap "echo caught-\\$((6*7)); exit" INT; sleep 30 & wait'`);
+  await key('Enter', 'Enter', 13);
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  realKeys('ctrl+c');
+  await until('the program got Ctrl+C', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim().endsWith('caught-42'))`, 10_000);
+  check('Ctrl+C reached the program in the terminal', true);
+
+  console.log('Ctrl+Shift+C copies the selection and Ctrl+Shift+V pastes it, with real keys');
+  await typeText(`echo "copyme-$((6*7))"`);
+  await key('Enter', 'Enter', 13);
+  await until('the line to copy', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'copyme-42')`);
+  const caught = await js(`(() => {
+    const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'copyme-42');
+    const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('copyme-42')) ?? row;
+    const r = row.getBoundingClientRect();
+    return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: caught.left, y: caught.top, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: caught.right, y: caught.top, button: 'left', buttons: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: caught.right, y: caught.top, button: 'left', clickCount: 1 });
+  await until('a selection', `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`);
+  realKeys('ctrl+shift+c');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('echo again-');
+  realKeys('ctrl+shift+v');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await key('Enter', 'Enter', 13);
+  await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
+  check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
+
+  // 0.1.8: a Session menu shortcut pressed in the terminal reaches the menu, not the program
+  // (xterm.js used to send Ctrl+Shift+<letter> on as Ctrl+<letter>: Ctrl+Shift+D as Ctrl+D).
+  console.log('Ctrl+Shift+R in the terminal opens Rename Session from the Session menu');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  realKeys('ctrl+shift+r');
+  await until('the session name field, from the menu shortcut', `document.querySelector('.bt-session-rename__input') !== null`, 10_000);
+  check('Ctrl+Shift+R reached the Session menu and opened the rename field', true);
+  await key('Escape', 'Escape', 27);
+  await until('the field closed, nothing renamed', `document.querySelector('.bt-session-rename__input') === null`);
+  // xterm.js saw that shortcut's key go down but not up (the field had focus by then), and until
+  // it sees one come up it drops inserted text, which is how this driver types. A real keyboard
+  // sends a key-up with every key, so only the driver needs this one.
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await key('Shift', 'ShiftLeft', 16);
+
+  console.log('Reopening a session brings its history back, to scroll through');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('seq 1 200');
+  await key('Enter', 'Enter', 13);
+  await until('200 printed', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === '200')`);
+  await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
+  await until('detached', `document.querySelector('.bt-session-header__title--empty') !== null`);
+  await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('dev')).setAttribute('data-e2e', 'session')`);
+  await click('[data-e2e="session"]');
+  await until('reopened', `document.querySelector('.bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows') !== null && document.querySelector('.xterm-rows').textContent.includes('200')`);
+  const screen = await js(`(() => { const r = document.querySelector('.bt-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const seesThree = `[...document.querySelectorAll('.bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim() === '3')`;
+  for (let i = 0; i < 300 && !(await js(seesThree)); i += 1) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: screen.x, y: screen.y, deltaX: 0, deltaY: -400 });
+  }
+  await until('scrolled back to the start of seq', `[...document.querySelectorAll('.bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim() === '3')`);
+  check('the wheel scrolls back through output from before the session was opened', true);
+  await shot('scrolled-back');
+  for (let i = 0; i < 300; i += 1) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: screen.x, y: screen.y, deltaX: 0, deltaY: 400 });
+  }
+
+  console.log('+ opens a new tmux window, as a new tab');
+  await click('.bt-tabstrip__new');
+  await until('two tabs', `document.querySelectorAll('[role="tab"]').length === 2`);
+  await until('the new tab is the selected one', `document.querySelectorAll('[role="tab"]')[1].getAttribute('aria-selected') === 'true'`);
+  await until('its terminal is ready', `document.querySelectorAll('.bt-xterm[data-ready="true"]').length === 2`);
+  await shot('second-window');
+
+  console.log('Double-clicking a tab renames that tmux window');
+  const box = await js(`(() => { const r = document.querySelectorAll('[role="tab"]')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const clickCount of [1, 2]) {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount });
+  }
+  await until('the rename field', `document.activeElement?.classList.contains('bt-tab__rename')`);
+  await typeText('api server');
+  await key('Enter', 'Enter', 13);
+  // The tab changes only when tmux itself reports the new name.
+  await until('the tab has tmux\'s new name', `[...document.querySelectorAll('[role="tab"] .bt-tab__name')].map((n) => n.textContent).includes('api server')`);
+  await shot('tab-renamed');
+
+  // RTM F-27: a session started in another folder splits the host's list into folders.
+  console.log('A session in another folder groups the sidebar by folder');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('mkdir -p /tmp/elsewhere && tmux new-session -d -s away -c /tmp/elsewhere');
+  await key('Enter', 'Enter', 13);
+  await until('away listed, after the next refresh', `${sessionNames('box')}.includes('away')`, 30_000);
+  const folders = await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].map((f) => f.querySelector('.bt-tree__name').textContent + '=' + [...f.querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent).join(','))`);
+  check(`grouped by folder: ${JSON.stringify(folders)}`, folders.some((f) => f === 'elsewhere=away') && folders.some((f) => f.startsWith('~=') && f.includes('dev')));
+  await shot('folders');
+
+  console.log('Detach leaves the session on the server');
+  await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
+  await until('nothing attached', `document.querySelector('.bt-session-header__title--empty') !== null`);
+  await until('dev still listed, with its two windows', `${sessionNames('box')}.includes('dev')`);
+  check('no terminal is left behind', await js(`document.querySelector('.xterm') === null`));
+
+  console.log('Disconnect, reconnect: the sessions are still on the server');
+  await tag('box');
+  await click('[data-e2e="row"] .bt-tree__disconnect');
+  await until('box idle', `${hostState('box')} === 'idle'`);
+  check('the sessions are no longer shown as current', (await js(`${sessionNames('box')}.length`)) === 0);
+  await tag('box');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('box sessions back', `${sessionNames('box')}.includes('dev') && ${sessionNames('box')}.includes('build')`);
+  await shot('reconnected');
+
+  console.log('A host whose key CHANGED is blocked loudly');
+  await tag('changed');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('the host-key alert', `document.querySelector('.bt-hostkey')?.textContent.includes('refused to connect') ?? false`);
+  await shot('host-key-changed');
+  check('changed host is not connected', (await js(hostState('changed'))) === 'failed');
+  check('the only way out is "OK — not connected"', JSON.stringify(await js(`[...document.querySelector('.bt-hostkey').closest('dialog').querySelectorAll('button')].map((b) => b.textContent)`)) === JSON.stringify(['OK — not connected']));
+  await js(`document.querySelector('.bt-hostkey').closest('dialog').querySelector('button').click()`);
+  await until('the alert is gone', `document.querySelector('.bt-hostkey') === null`);
+
+  console.log('A host never accepted with ssh is refused, with the reason on screen');
+  await tag('never-trusted');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('never-trusted failed', `${hostState('never-trusted')} === 'failed'`);
+  // Until 0.1.6 the reason said to connect once with ssh; now the app offers to check the key
+  // itself (DESIGN §6). Connecting still sends nothing: trust is a separate click.
+  check('says it has not seen this server before', await js(`${hostRow('never-trusted')}.closest('li').textContent.includes('has not seen this server before')`));
+  check('offers "Check identity and trust…"', await js(`${hostRow('never-trusted')}.closest('li').querySelector('.bt-trust-host') !== null`));
+  check('a host whose key CHANGED is never offered trust', await js(`${hostRow('changed')}.closest('li').querySelector('.bt-trust-host') === null`));
+
+  console.log('A port with nothing listening is offline, not failed');
+  await tag('refused');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('refused offline', `${hostState('refused')} === 'offline'`);
+  await shot('failures');
+
+  console.log('Settings lists every connection, and switches the theme');
+  const brightness = `(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return r + g + b; })()`;
+  await click('.bt-settings-button');
+  await until('the settings page', `document.querySelectorAll('.bt-settings__table tbody tr').length === 4`);
+  check(
+    'one row per host, in config order',
+    JSON.stringify(await js(`[...document.querySelectorAll('.bt-settings__table tbody tr')].map((r) => r.dataset.host)`)) ===
+      JSON.stringify(['box', 'refused', 'changed', 'never-trusted']),
+  );
+  check(
+    'the details come from the config',
+    // 0.1.10: the Show box is the first cell now.
+    JSON.stringify(await js(`[...document.querySelectorAll('tr[data-host="refused"] > *')].slice(2, 6).map((c) => c.textContent)`)) ===
+      JSON.stringify(['box.example.com', 'alice', '2222', 'Direct']),
+  );
+  check('box shows as connected there too', (await js(`document.querySelector('tr[data-host="box"] .bt-settings__status').dataset.state`)) === 'connected');
+
+  // RTM F-12a: Test says whether a host works, and why not, in words.
+  const testHost = (alias) => js(`document.querySelector('tr[data-host="${alias}"] .bt-settings__test').click()`);
+  const testResult = (alias) => `document.querySelector('tr[data-host="${alias}"] .bt-settings__status').dataset.test`;
+  await testHost('box');
+  await until('box tested', `${testResult('box')} === 'ok'`);
+  await testHost('refused');
+  await until('refused tested', `${testResult('refused')} === 'failed'`, 20_000);
+  const refusedText = await js(`document.querySelector('tr[data-host="refused"] .bt-settings__status').textContent`);
+  check(`Test says why refused fails: ${refusedText}`, /refused|accepting|port|answer/i.test(refusedText));
+  await shot('settings-test');
+  // RTM F-12b: these four live in the user's own ~/.ssh/config, so none is belayterm's to edit.
+  check("no Edit on the user's own hosts", (await js(`document.querySelectorAll('.bt-settings__edit').length`)) === 0);
+  check('the table fits: no sideways scroll', await js(`(() => { const w = document.querySelector('.bt-settings__tablewrap'); return w.scrollWidth <= w.clientWidth; })()`));
+
+  // RTM F-12: untick Show and the host leaves the sidebar; Show all brings it back.
+  await js(`document.querySelector('tr[data-host="never-trusted"] input[type="checkbox"]').click()`);
+  await until('never-trusted hidden', `![...document.querySelectorAll('.bt-tree__host .bt-tree__name')].some((n) => n.textContent === 'never-trusted')`);
+  check('the rest stay in the sidebar', (await js(`document.querySelectorAll('.bt-tree__host').length`)) === 3);
+  await js(`[...document.querySelectorAll('.bt-settings__toolbar button')].find((b) => b.textContent === 'Show all').click()`);
+  await until('all four back', `document.querySelectorAll('.bt-tree__host').length === 4`);
+  await until('dark is chosen', `document.querySelector('.bt-settings__segment[data-value="dark"]').getAttribute('aria-checked') === 'true'`);
+  await shot('settings-dark');
+  await click('.bt-settings__segment[data-value="light"]');
+  await until('the window turns light', `${brightness} > 600`);
+  // The window can turn light (nativeTheme → prefers-color-scheme) a frame before the control
+  // hears back from main, so wait for it as 'dark is chosen' does, rather than read it once.
+  await until('light is now the one chosen', `document.querySelector('.bt-settings__segment[data-value="light"]').getAttribute('aria-checked') === 'true'`, 5_000);
+  await shot('settings-light');
+  await click('.bt-settings__segment[data-value="dark"]');
+  await until('the window is dark again', `${brightness} < 150`);
+  await js(`[...document.querySelectorAll('.bt-dialog--wide button')].find((b) => b.textContent === 'Done').click()`);
+  await until('settings closed', `document.querySelector('.bt-dialog--wide') === null`);
+
+  // RTM F-57: the guide, from the sidebar's link; searching it finds the journal page.
+  console.log('The guide opens, and its search finds what journal does');
+  await click('.bt-guide-button');
+  await until('the guide', `document.querySelector('.bt-guide__page')?.dataset.section === 'start'`);
+  await js(`(() => { const box = document.querySelector('.bt-guide__search'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'journal'); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until('the journal page', `document.querySelector('.bt-guide__page')?.dataset.section === 'journal'`);
+  check('the guide fits in the window', await js(`(() => { const r = document.querySelector('.bt-guide').closest('dialog').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight + 1; })()`));
+  await shot('guide');
+  await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Done').click()`);
+  await until('guide closed', `document.querySelector('.bt-guide') === null`);
+
+  console.log('A short window: only the host list scrolls, and Add host scrolls inside itself');
+  // Regression (macOS, 2026-12-23): visually-hidden labels low in a long list made the page
+  // taller than the window (376px at 300 here), so scrolling moved the whole app. 300px is
+  // below the window's 560px minimum on purpose: a squeeze no real window gets. (Until 0.1.6
+  // the + button opened a note here; it now opens Add host, checked below.)
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 300, deviceScaleFactor: 1, mobile: false });
+  await js(`[...document.querySelectorAll('.bt-tree__host .bt-tree__connect')].at(-1).focus()`);
+  check('the list scrolls inside itself', await js(`(() => { const t = document.querySelector('.bt-tree'); return t.scrollHeight > t.clientHeight; })()`));
+  check('the page is never taller than the window', await js(`document.scrollingElement.scrollHeight <= window.innerHeight`));
+  // What a scroll wheel over the sidebar did when the page could scroll.
+  await js(`document.scrollingElement.scrollTop = 500`);
+  check('the app itself never scrolls', await js(`document.querySelector('.bt-app').scrollTop === 0 && document.scrollingElement.scrollTop === 0`));
+  check(
+    'the HOSTS header and the footer stay in the window',
+    await js(`document.querySelector('.bt-sidebar__header').getBoundingClientRect().top >= 0 && document.querySelector('.bt-sidebar__footer').getBoundingClientRect().bottom <= window.innerHeight + 1`),
+  );
+  await shot('short-window');
+  await click('.bt-add-host');
+  await until('Add host', `document.querySelector('.bt-addhost') !== null`);
+  const dialog = `document.querySelector('.bt-addhost').closest('dialog')`;
+  check('Add host fits in the window', await js(`(() => { const r = ${dialog}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight + 1; })()`));
+  check('and scrolls inside itself to reach its buttons', await js(`${dialog}.scrollHeight > ${dialog}.clientHeight`));
+  await shot('short-window-add-host');
+  await js(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel').click()`);
+  await until('Add host closed', `document.querySelector('.bt-addhost') === null`);
+  await send('Emulation.clearDeviceMetricsOverride');
+}

@@ -1,0 +1,5 @@
+user alice
+hostname original.example.com
+port 22
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

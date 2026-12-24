@@ -1,0 +1,731 @@
+/**
+ * Every privileged operation the renderer can ask for, and nothing else.
+ *
+ * The README points auditors here, so this file is written to be read: one handler per channel
+ * in `IPC_CHANNELS`, each validating its own input before it does anything. CLAUDE.md security
+ * rule 3 — "All privileged work happens in the main process behind a narrow,
+ * explicitly-enumerated IPC surface. Every IPC handler validates its input."
+ *
+ * How unknown channels are rejected, in three layers:
+ *   1. The preload exposes named functions, not a generic `invoke(channel, …)`, so a renderer
+ *      using the supported API cannot name a channel at all.
+ *   2. `ipcMain.handle` only answers channels that were registered; an `invoke` on anything
+ *      else rejects with "No handler registered for '<channel>'". Registration is driven by
+ *      `IPC_CHANNELS` below, so the registered set *is* the contract.
+ *   3. The two type assertions at the bottom of this file fail the build if a channel in the
+ *      contract has no handler, or if a handler is written for a channel that is not in the
+ *      contract.
+ */
+import { BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import {
+  APPEARANCES,
+  IPC_CHANNELS,
+  UPDATE_LINKS,
+  type AppInfo,
+  type Appearance,
+  type CloseResolution,
+  type HostList,
+  type AttachOpenResult,
+  type IpcChannel,
+  type SessionListResult,
+  type AddHostResult,
+  type EditHostResult,
+  type NewHost,
+  type NewHostKey,
+  type NewHostPreview,
+  type ParsedHostResult,
+  type UpdateLink,
+  type UpdateCheckResult,
+  type SessionMenuState,
+  SESSION_MENU_KEYS,
+  type UpdateState,
+} from '../../shared/ipc.js';
+import { AttachmentRegistry } from '../attachments.js';
+import { parseHostChoice } from '../host-choice.js';
+import type { Attachment } from '../tmux/attachment.js';
+import { isWindowName } from '../tmux/control-commands.js';
+import { MAX_INPUT_BYTES } from '../tmux/attachment.js';
+import { isSessionId, isWindowId } from '../tmux/control.js';
+import { isTerminalSize } from '../tmux/control-commands.js';
+import { getAppInfo } from '../app-info.js';
+import { resolveClose } from '../close-guard.js';
+import { APP_ORIGIN } from '../app-protocol.js';
+import { devServerUrl, isDevelopment } from '../env.js';
+import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
+import { asNewHost } from '../host-files.js';
+import { parseSessionName } from '../tmux/commands.js';
+
+type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+type SendHandler = (event: IpcMainEvent, ...args: unknown[]) => void;
+
+/**
+ * A sender we did not put on screen is not a sender we answer.
+ *
+ * Every renderer this app creates is a `BrowserWindow`'s top-level webContents, so anything
+ * without an owning window — a webview, an orphaned webContents — did not come from the UI.
+ * `webviewTag` is false and `will-attach-webview` is blocked, so this is the second lock on
+ * that door rather than the first.
+ */
+function assertTrustedSender(event: IpcMainInvokeEvent): void {
+  if (BrowserWindow.fromWebContents(event.sender) === null || !isOwnPage(event)) {
+    throw new Error('IPC rejected: sender is not a belayterm window');
+  }
+}
+
+/** Where the UI is served from: `app://belayterm`, or the local dev server in development. */
+const EXPECTED_ORIGIN = isDevelopment ? new URL(devServerUrl).origin : APP_ORIGIN;
+
+/**
+ * The message came from the window's TOP frame, showing the app's own page.
+ *
+ * The window check above says which window; this says which document. A frame inside the page
+ * (there are none, and `frame-src 'none'` forbids them) or a page navigated elsewhere (blocked
+ * by `will-navigate`) would otherwise share the window's bridge. A second lock on doors that
+ * are already locked — added after the security review of 2026-12-22.
+ *
+ * Compared as scheme + host rather than `URL.origin`: for a custom scheme like `app:` the
+ * WHATWG origin is the opaque "null", which would match any other custom-scheme page too.
+ */
+export function isOwnPage(event: Pick<IpcMainEvent, 'sender' | 'senderFrame'>): boolean {
+  const frame = event.senderFrame;
+  if (frame === null || frame !== event.sender.mainFrame) {
+    return false;
+  }
+  try {
+    const url = new URL(frame.url);
+    return `${url.protocol}//${url.host}` === EXPECTED_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Channels that take no arguments still get validated, because receiving one means the caller
+ * is not the preload we shipped, and that is worth failing loudly over rather than ignoring.
+ */
+function assertNoArguments(channel: IpcChannel, args: readonly unknown[]): void {
+  if (args.length !== 0) {
+    throw new Error(`IPC rejected: ${channel} takes no arguments`);
+  }
+}
+
+function handleGetInfo(event: IpcMainInvokeEvent, ...args: unknown[]): AppInfo {
+  assertTrustedSender(event);
+  assertNoArguments('app:getInfo', args);
+  // Nothing here is sensitive: version strings and a platform name. The contract forbids this
+  // channel from ever growing a field that is.
+  return getAppInfo();
+}
+
+/**
+ * Narrowed by hand rather than with a cast, so an unexpected value cannot reach
+ * `resolveClose` typed as something it is not. The compile-time check below fails the build
+ * if `CloseResolution` ever grows a member this guard does not test.
+ */
+function isCloseResolution(value: unknown): value is CloseResolution {
+  return value === 'detach' || value === 'kill' || value === 'cancel';
+}
+
+/**
+ * The renderer's answer to a `menu:closeRequest`.
+ *
+ * This is the channel that makes the detach-vs-kill safeguard real, so it validates hard: a
+ * window that closes on a malformed message would be the bug the safeguard exists to prevent.
+ */
+function handleResolveClose(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  // Doubles as the trusted-sender check: a webContents with no owning window is not a
+  // surface this app put on screen, and certainly not one that may close a window.
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (window === null || !isOwnPage(event)) {
+    throw new Error('IPC rejected: sender is not a belayterm window');
+  }
+  if (args.length !== 1) {
+    throw new Error('IPC rejected: window:resolveClose takes exactly one argument');
+  }
+  const [resolution] = args;
+  if (!isCloseResolution(resolution)) {
+    throw new Error(
+      "IPC rejected: window:resolveClose expects 'detach', 'kill' or 'cancel'",
+    );
+  }
+  // The window is resolved from the sender, so a renderer can only ever resolve its own
+  // close request.
+  resolveClose(window, resolution);
+}
+
+let sessionMenu: (state: SessionMenuState) => void = () => undefined;
+
+/** Exactly the three booleans, no more keys: the menu is rebuilt from what this returns. */
+export function parseSessionMenuState(value: unknown): SessionMenuState | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== SESSION_MENU_KEYS.length || !SESSION_MENU_KEYS.every((key) => keys.includes(key))) return null;
+  const record = value as Record<string, unknown>;
+  if (!SESSION_MENU_KEYS.every((key) => typeof record[key] === 'boolean')) return null;
+  return { open: record['open'] as boolean, hasWindow: record['hasWindow'] as boolean, canReopen: record['canReopen'] as boolean };
+}
+
+function handleSetSessionMenu(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (window === null || !isOwnPage(event)) {
+    throw new Error('IPC rejected: sender is not a belayterm window');
+  }
+  if (args.length !== 1) {
+    throw new Error('IPC rejected: window:setSessionMenu takes exactly one argument');
+  }
+  const state = parseSessionMenuState(args[0]);
+  if (state === null) {
+    throw new Error('IPC rejected: window:setSessionMenu expects { open, hasWindow, canReopen } as booleans');
+  }
+  sessionMenu(state);
+}
+
+/**
+ * Window controls are fire-and-forget (`void` in the contract), so they are `ipcMain.on`
+ * rather than `handle`. A throw here would surface as an uncaught exception in main with no
+ * one to tell, so invalid input is refused and logged instead. Nothing identifying is logged:
+ * these channels carry no payload at all.
+ */
+function windowCommand(
+  channel: IpcChannel,
+  apply: (window: BrowserWindow) => void,
+): SendHandler {
+  return (event, ...args) => {
+    if (args.length !== 0) {
+      console.warn(`[ipc] ${channel} ignored: expected no arguments`);
+      return;
+    }
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window === null || !isOwnPage(event)) {
+      console.warn(`[ipc] ${channel} ignored: sender is not a belayterm window`);
+      return;
+    }
+    // Resolved from the sender, never from an id the renderer supplies, so a window can only
+    // ever act on itself.
+    apply(window);
+  };
+}
+
+/**
+ * Set by `registerIpcHandlers`. The handlers below reach the host service through this one
+ * binding, so there is a single place where "which config, which connections" is decided.
+ */
+let hosts: HostService | null = null;
+
+function hostService(): HostService {
+  if (hosts === null) {
+    throw new Error('IPC rejected: handlers are not registered');
+  }
+  return hosts;
+}
+
+function handleListHosts(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+  assertTrustedSender(event);
+  // No argument, by design: there is no way to ask main to read a config other than the
+  // user's own, because there is nowhere to put the path.
+  assertNoArguments('hosts:list', args);
+  return hostService().list();
+}
+
+/** Which hosts to show: exactly `{ all: true }` or `{ aliases }` (host-choice.ts). */
+function handleSetShown(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+  assertTrustedSender(event);
+  assertArgumentCount('hosts:setShown', args, 1);
+  const choice = parseHostChoice(args[0]);
+  if (choice === null) {
+    throw new Error('IPC rejected: hosts:setShown expects { all: true } or { aliases: string[] }');
+  }
+  return hostService().setShown(choice);
+}
+
+/**
+ * The one argument a connection request carries, validated.
+ *
+ * This is the check that keeps a compromised renderer from turning the app into an SSH
+ * client for a host of its choosing. The value must be the id of a host the last `hosts:list`
+ * returned — a lookup key into the user's own config, never an address. Everything a
+ * connection needs (HostName, Port, User, the jump chain) is then read from that config in
+ * main. The error does not echo the value: it may well be a hostname, and it travels back to
+ * the renderer and into bug reports.
+ */
+function listedHostId(channel: IpcChannel, args: readonly unknown[]): string {
+  if (args.length !== 1) {
+    throw new Error(`IPC rejected: ${channel} takes exactly one argument`);
+  }
+  const id = parseHostId(args[0]);
+  if (id === null || !hostService().knows(id)) {
+    throw new Error(`IPC rejected: ${channel} expects the id of a host returned by hosts:list`);
+  }
+  return id;
+}
+
+function handleConnectHost(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  hostService().connect(listedHostId('hosts:connect', args));
+}
+
+function handleDisconnectHost(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  const id = listedHostId('hosts:disconnect', args);
+  // Detach first, so the sessions are reported as detached — still running — rather than as
+  // a lost connection.
+  attachments?.detachHost(id);
+  hostService().disconnect(id);
+}
+
+/** A NewHost's shape, checked here; its values are checked by host-files.ts. */
+function newHostArgument(channel: IpcChannel, args: readonly unknown[]): NewHost {
+  assertArgumentCount(channel, args, 1);
+  const host = asNewHost(args[0]);
+  if (host === null) {
+    throw new Error(`IPC rejected: ${channel} expects a new host's fields and nothing else`);
+  }
+  return host;
+}
+
+function handlePreviewNewHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<NewHostPreview> {
+  assertTrustedSender(event);
+  return hostService().previewNew(newHostArgument('hosts:previewNew', args));
+}
+
+function handleAddNewHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AddHostResult> {
+  assertTrustedSender(event);
+  return hostService().addNew(newHostArgument('hosts:addNew', args));
+}
+
+/** RTM F-12b: a listed host's id, then a NewHost's shape. host-service decides if it is editable. */
+function editArguments(channel: IpcChannel, args: readonly unknown[]): { id: string; host: NewHost } {
+  assertArgumentCount(channel, args, 2);
+  const id = parseHostId(args[0]);
+  if (id === null || !hostService().knows(id)) {
+    throw new Error(`IPC rejected: ${channel} expects the id of a host returned by hosts:list`);
+  }
+  const host = asNewHost(args[1]);
+  if (host === null) {
+    throw new Error(`IPC rejected: ${channel} expects a host's fields and nothing else`);
+  }
+  return { id, host };
+}
+
+function handleGetEditableHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<NewHost | null> {
+  assertTrustedSender(event);
+  return hostService().getEditable(listedHostId('hosts:getEditable', args));
+}
+
+function handlePreviewEditHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<NewHostPreview> {
+  assertTrustedSender(event);
+  const { id, host } = editArguments('hosts:previewEdit', args);
+  return hostService().previewEdit(id, host);
+}
+
+function handleSaveEditHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<EditHostResult> {
+  assertTrustedSender(event);
+  const { id, host } = editArguments('hosts:saveEdit', args);
+  return hostService().saveEdit(id, host);
+}
+
+function handleRemoveHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<EditHostResult> {
+  assertTrustedSender(event);
+  return hostService().remove(listedHostId('hosts:remove', args));
+}
+
+/** Pasted text is only ever parsed, never written: the user still sees the fields and clicks Add. */
+function handleParsePastedHost(event: IpcMainInvokeEvent, ...args: unknown[]): ParsedHostResult {
+  assertTrustedSender(event);
+  assertArgumentCount('hosts:parsePasted', args, 1);
+  const text = args[0];
+  if (typeof text !== 'string' || text.length > 16 * 1024) {
+    throw new Error('IPC rejected: hosts:parsePasted expects text of at most 16 KiB');
+  }
+  return hostService().parsePasted(text);
+}
+
+function handleLookUpHostKey(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<NewHostKey | null> {
+  assertTrustedSender(event);
+  return hostService().lookUpHostKey(listedHostId('hosts:lookUpHostKey', args));
+}
+
+/** `ssh`'s SHA256 fingerprint: 43 base64 characters, unpadded. */
+const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
+
+function handleTrustHostKey(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<boolean> {
+  assertTrustedSender(event);
+  assertArgumentCount('hosts:trustHostKey', args, 2);
+  const id = listedHostId('hosts:trustHostKey', [args[0]]);
+  const fingerprint = args[1];
+  if (typeof fingerprint !== 'string' || !FINGERPRINT.test(fingerprint)) {
+    throw new Error('IPC rejected: hosts:trustHostKey expects a SHA256 fingerprint');
+  }
+  return hostService().trustHostKey(id, fingerprint);
+}
+
+function handleListSessions(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {
+  assertTrustedSender(event);
+  return hostService().listSessions(listedHostId('sessions:list', args));
+}
+
+/**
+ * The one channel where renderer text reaches a remote command line, so the name is held to
+ * `[A-Za-z0-9_-]`, 1–64 characters, before anything else happens. The renderer checks the
+ * same rule first so the user sees why; this is the check that counts.
+ */
+function handleCreateSession(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {
+  assertTrustedSender(event);
+  if (args.length !== 2) {
+    throw new Error('IPC rejected: sessions:create takes exactly two arguments');
+  }
+  const id = listedHostId('sessions:create', args.slice(0, 1));
+  const name = parseSessionName(args[1]);
+  if (name === null) {
+    throw new Error('IPC rejected: sessions:create expects a name of letters, digits, _ and -');
+  }
+  return hostService().createSession(id, name);
+}
+
+function handleRenameSession(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {
+  assertTrustedSender(event);
+  if (args.length !== 3) {
+    throw new Error('IPC rejected: sessions:rename takes exactly three arguments');
+  }
+  const id = listedHostId('sessions:rename', args.slice(0, 1));
+  if (typeof args[1] !== 'string' || !/^\$\d{1,9}$/.test(args[1])) {
+    throw new Error('IPC rejected: sessions:rename expects a tmux session id');
+  }
+  const name = parseSessionName(args[2]);
+  if (name === null) {
+    throw new Error('IPC rejected: sessions:rename expects a name of letters, digits, _ and -');
+  }
+  return hostService().setSessionName(id, args[1], name);
+}
+
+/** What the Settings page may read and change. Main owns the value; see appearance.ts. */
+/* ------------------------------------------------------------------ *
+ * Attach (phase 4)
+ *
+ * The renderer names an attachment by the id `attach:open` gave it and a window by the tmux id
+ * an `attach:event` reported. Nothing else crosses: no pane, no host address, no tmux command.
+ * Which pane keystrokes reach, and every line written to tmux, is decided in attachment.ts.
+ * ------------------------------------------------------------------ */
+
+let attachments: AttachmentRegistry | null = null;
+
+function attachmentRegistry(): AttachmentRegistry {
+  if (attachments === null) {
+    throw new Error('IPC rejected: handlers are not registered');
+  }
+  return attachments;
+}
+
+/** The attachment a renderer-supplied id names, or a refusal. */
+function knownAttachment(channel: IpcChannel, value: unknown): Attachment {
+  const attachment = typeof value === 'string' && value.length <= 64 ? attachmentRegistry().get(value) : undefined;
+  if (attachment === undefined) {
+    throw new Error(`IPC rejected: ${channel} expects the id of an open attachment`);
+  }
+  return attachment;
+}
+
+function windowIdArgument(channel: IpcChannel, value: unknown): string {
+  if (!isWindowId(value)) {
+    throw new Error(`IPC rejected: ${channel} expects a tmux window id`);
+  }
+  return value;
+}
+
+function assertArgumentCount(channel: IpcChannel, args: readonly unknown[], count: number): void {
+  if (args.length !== count) {
+    throw new Error(`IPC rejected: ${channel} takes exactly ${String(count)} argument${count === 1 ? '' : 's'}`);
+  }
+}
+
+function handleAttachOpen(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AttachOpenResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:open', args, 2);
+  const hostId = listedHostId('attach:open', args.slice(0, 1));
+  if (!isSessionId(args[1])) {
+    throw new Error('IPC rejected: attach:open expects a tmux session id');
+  }
+  return attachmentRegistry().open(hostId, args[1]);
+}
+
+function handleAttachDetach(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:detach', args, 1);
+  knownAttachment('attach:detach', args[0]).detach();
+}
+
+function handleAttachInput(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:input', args, 3);
+  const attachment = knownAttachment('attach:input', args[0]);
+  const windowId = windowIdArgument('attach:input', args[1]);
+  const data = args[2];
+  // A UTF-16 length bound first, so an absurd string is refused before it is encoded.
+  if (typeof data !== 'string' || data.length === 0 || data.length > MAX_INPUT_BYTES || Buffer.byteLength(data) > MAX_INPUT_BYTES) {
+    throw new Error('IPC rejected: attach:input expects between 1 byte and 64 KiB of text');
+  }
+  attachment.input(windowId, data);
+}
+
+function handleAttachResize(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:resize', args, 3);
+  const attachment = knownAttachment('attach:resize', args[0]);
+  if (!isTerminalSize(args[1], args[2])) {
+    throw new Error('IPC rejected: attach:resize expects whole-number columns and rows in range');
+  }
+  attachment.resize(args[1] as number, args[2] as number);
+}
+
+function handleAttachSelectWindow(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:selectWindow', args, 2);
+  knownAttachment('attach:selectWindow', args[0]).selectWindow(windowIdArgument('attach:selectWindow', args[1]));
+}
+
+function handleAttachNewWindow(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:newWindow', args, 1);
+  knownAttachment('attach:newWindow', args[0]).newWindow();
+}
+
+function handleAttachKillWindow(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:killWindow', args, 2);
+  knownAttachment('attach:killWindow', args[0]).killWindow(windowIdArgument('attach:killWindow', args[1]));
+}
+
+function handleAttachRenameWindow(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:renameWindow', args, 3);
+  const attachment = knownAttachment('attach:renameWindow', args[0]);
+  const windowId = windowIdArgument('attach:renameWindow', args[1]);
+  if (!isWindowName(args[2])) {
+    throw new Error('IPC rejected: attach:renameWindow expects a window name (letters, digits, spaces, . _ -)');
+  }
+  attachment.renameWindow(windowId, args[2]);
+}
+
+function handleAttachSetJournal(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:setJournal', args, 2);
+  const attachment = knownAttachment('attach:setJournal', args[0]);
+  if (typeof args[1] !== 'boolean') {
+    throw new Error('IPC rejected: attach:setJournal expects true or false');
+  }
+  attachment.setJournal(args[1]);
+}
+
+function handleAttachKillSession(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:killSession', args, 1);
+  knownAttachment('attach:killSession', args[0]).killSession();
+}
+
+export interface AppearanceControl {
+  get(): Appearance;
+  set(appearance: Appearance): void;
+}
+
+/** For tests and for a main that has not wired one: remembers the choice and does nothing else. */
+function memoryAppearance(): AppearanceControl {
+  let current: Appearance = 'dark';
+  return {
+    get: () => current,
+    set: (appearance) => {
+      current = appearance;
+    },
+  };
+}
+
+let appearanceControl: AppearanceControl = memoryAppearance();
+
+function handleGetAppearance(event: IpcMainInvokeEvent, ...args: unknown[]): Appearance {
+  assertTrustedSender(event);
+  assertNoArguments('settings:getAppearance', args);
+  return appearanceControl.get();
+}
+
+/** One of three words, and nothing else reaches `nativeTheme` or the preferences file. */
+function handleSetAppearance(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  if (args.length !== 1) {
+    throw new Error('IPC rejected: settings:setAppearance takes exactly one argument');
+  }
+  const value = args[0];
+  if (typeof value !== 'string' || !(APPEARANCES as readonly string[]).includes(value)) {
+    throw new Error(`IPC rejected: settings:setAppearance expects one of ${APPEARANCES.join(', ')}`);
+  }
+  appearanceControl.set(value as Appearance);
+}
+
+export interface UpdateControl {
+  state(): UpdateState;
+  setEnabled(enabled: boolean): void;
+  open(which: UpdateLink): void;
+  /** One check now, by hand; never rejects. */
+  checkNow(): Promise<UpdateCheckResult>;
+}
+
+/** For tests and for a main that has not wired one: never finds an update, opens nothing. */
+function memoryUpdates(): UpdateControl {
+  let enabled = true;
+  return {
+    state: () => ({ enabled, available: null }),
+    setEnabled: (value) => {
+      enabled = value;
+    },
+    open: () => undefined,
+    checkNow: () => Promise.resolve({ outcome: 'current', available: null }),
+  };
+}
+
+let updateControl: UpdateControl = memoryUpdates();
+
+function handleGetUpdates(event: IpcMainInvokeEvent, ...args: unknown[]): UpdateState {
+  assertTrustedSender(event);
+  assertNoArguments('settings:getUpdates', args);
+  return updateControl.state();
+}
+
+function handleSetUpdateCheck(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('settings:setUpdateCheck', args, 1);
+  if (typeof args[0] !== 'boolean') {
+    throw new Error('IPC rejected: settings:setUpdateCheck expects true or false');
+  }
+  updateControl.setEnabled(args[0]);
+}
+
+/** One of two words. The URL is built in main (update-check.ts); none crosses from the page. */
+function handleOpenUpdate(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('settings:openUpdate', args, 1);
+  const which = args[0];
+  if (typeof which !== 'string' || !(UPDATE_LINKS as readonly string[]).includes(which)) {
+    throw new Error(`IPC rejected: settings:openUpdate expects one of ${UPDATE_LINKS.join(', ')}`);
+  }
+  updateControl.open(which as UpdateLink);
+}
+
+/** About → the update line. Nothing crosses from the page; main asks a fixed URL. */
+function handleCheckUpdates(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<UpdateCheckResult> {
+  assertTrustedSender(event);
+  assertNoArguments('settings:checkUpdates', args);
+  return updateControl.checkNow();
+}
+
+const INVOKE_HANDLERS = {
+  'app:getInfo': handleGetInfo,
+  'window:resolveClose': handleResolveClose,
+  'window:setSessionMenu': handleSetSessionMenu,
+  'hosts:list': handleListHosts,
+  'hosts:setShown': handleSetShown,
+  'hosts:connect': handleConnectHost,
+  'hosts:disconnect': handleDisconnectHost,
+  'hosts:previewNew': handlePreviewNewHost,
+  'hosts:addNew': handleAddNewHost,
+  'hosts:parsePasted': handleParsePastedHost,
+  'hosts:getEditable': handleGetEditableHost,
+  'hosts:previewEdit': handlePreviewEditHost,
+  'hosts:saveEdit': handleSaveEditHost,
+  'hosts:remove': handleRemoveHost,
+  'hosts:lookUpHostKey': handleLookUpHostKey,
+  'hosts:trustHostKey': handleTrustHostKey,
+  'sessions:list': handleListSessions,
+  'sessions:create': handleCreateSession,
+  'sessions:rename': handleRenameSession,
+  'settings:getAppearance': handleGetAppearance,
+  'settings:setAppearance': handleSetAppearance,
+  'settings:getUpdates': handleGetUpdates,
+  'settings:setUpdateCheck': handleSetUpdateCheck,
+  'settings:openUpdate': handleOpenUpdate,
+  'settings:checkUpdates': handleCheckUpdates,
+  'attach:open': handleAttachOpen,
+  'attach:detach': handleAttachDetach,
+  'attach:input': handleAttachInput,
+  'attach:resize': handleAttachResize,
+  'attach:selectWindow': handleAttachSelectWindow,
+  'attach:newWindow': handleAttachNewWindow,
+  'attach:killWindow': handleAttachKillWindow,
+  'attach:killSession': handleAttachKillSession,
+  'attach:renameWindow': handleAttachRenameWindow,
+  'attach:setJournal': handleAttachSetJournal,
+} satisfies Partial<Record<IpcChannel, InvokeHandler>>;
+
+const SEND_HANDLERS = {
+  'window:minimize': windowCommand('window:minimize', (window) => {
+    window.minimize();
+  }),
+  'window:maximize': windowCommand('window:maximize', (window) => {
+    // The contract calls it "maximize" but the control it backs is the titlebar's restore
+    // toggle, which has to go both ways or the window gets stuck maximised.
+    if (window.isMaximized()) {
+      window.unmaximize();
+    } else {
+      window.maximize();
+    }
+  }),
+  'window:close': windowCommand('window:close', (window) => {
+    // `close()`, not `destroy()`: it is cancellable and runs the normal close path, which is
+    // where the detach-vs-kill confirmation from DESIGN.md §4.3 will eventually live.
+    window.close();
+  }),
+} satisfies Partial<Record<IpcChannel, SendHandler>>;
+
+/**
+ * `service` is a parameter so main can hand in the one whose state changes it forwards to
+ * the renderer, and so a test can hand in one that reads a fixture instead of `~/.ssh`.
+ */
+export function registerIpcHandlers(
+  service: HostService = createHostService(),
+  appearance: AppearanceControl = memoryAppearance(),
+  registry: AttachmentRegistry = new AttachmentRegistry(service, () => undefined),
+  updates: UpdateControl = memoryUpdates(),
+  onSessionMenu: (state: SessionMenuState) => void = () => undefined,
+): void {
+  sessionMenu = onSessionMenu;
+  hosts = service;
+  appearanceControl = appearance;
+  updateControl = updates;
+  attachments = registry;
+
+  // Widened views: `satisfies` keeps the literal key types (which is what proves coverage
+  // below), but a literal-keyed object cannot be indexed by the full channel union.
+  const invokeHandlers: Partial<Record<IpcChannel, InvokeHandler>> = INVOKE_HANDLERS;
+  const sendHandlers: Partial<Record<IpcChannel, SendHandler>> = SEND_HANDLERS;
+
+  // Driven by the contract array rather than by the handler maps, so the registered set is
+  // exactly what `src/shared/ipc.ts` declares — no more, no fewer.
+  for (const channel of IPC_CHANNELS) {
+    const invokeHandler = invokeHandlers[channel];
+    if (invokeHandler !== undefined) {
+      ipcMain.handle(channel, invokeHandler);
+      continue;
+    }
+
+    const sendHandler = sendHandlers[channel];
+    if (sendHandler !== undefined) {
+      ipcMain.on(channel, sendHandler);
+      continue;
+    }
+
+    // Unreachable while the assertions below compile; kept so that a contract edited without
+    // a matching handler fails at startup rather than at first use.
+    throw new Error(`IPC channel "${channel}" has no handler`);
+  }
+}
+
+type HandledChannel = keyof typeof INVOKE_HANDLERS | keyof typeof SEND_HANDLERS;
+type Assert<T extends true> = T;
+/** `[T] extends [never]` rather than `T extends never`, which distributes and is always `never`. */
+type IsNever<T> = [T] extends [never] ? true : false;
+
+/** Build fails if a channel in `IPC_CHANNELS` has no handler. */
+export type EveryContractChannelIsHandled = Assert<IsNever<Exclude<IpcChannel, HandledChannel>>>;
+/** Build fails if a handler exists for a channel the contract does not declare. */
+export type NoHandlerOutsideTheContract = Assert<IsNever<Exclude<HandledChannel, IpcChannel>>>;
+/** Build fails if `CloseResolution` grows a member `isCloseResolution` does not test. */
+export type EveryCloseResolutionIsChecked = Assert<
+  IsNever<Exclude<CloseResolution, 'detach' | 'kill' | 'cancel'>>
+>;

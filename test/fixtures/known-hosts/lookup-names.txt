@@ -1,0 +1,14 @@
+web.example.com
+WEB.example.com
+db.example.com
+[db.example.com]:5022
+alpha.example.com
+10.0.0.7
+10.0.0.30
+10.0.0.31
+[10.0.0.20]:2200
+10.0.0.20
+app1.internal.example.com
+bastion.internal.example.com
+mh.example.org
+unknown.example.net

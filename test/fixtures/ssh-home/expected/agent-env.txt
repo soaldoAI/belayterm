@@ -1,0 +1,6 @@
+user agentuser
+hostname 10.0.0.52
+port 22
+identitiesonly no
+identityagent SSH_AUTH_SOCK
+identityfile ~/.ssh/keys/everyone

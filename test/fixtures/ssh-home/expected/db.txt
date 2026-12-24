@@ -1,0 +1,6 @@
+user alice
+hostname db.example.com
+port 5022
+identitiesonly no
+identityfile ~/.ssh/keys/db key
+identityfile ~/.ssh/keys/everyone

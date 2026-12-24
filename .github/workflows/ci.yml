@@ -1,0 +1,168 @@
+# Typecheck, lint, test and build belayterm on all three target platforms.
+#
+# DESIGN.md §8 makes "CI building both platforms" a Phase 1 outcome; this builds on three,
+# because the Windows and Linux differences (path separators, case sensitivity, no `open`) are
+# exactly the ones a macOS-only author will otherwise ship broken.
+#
+# This workflow has never been executed: it was written offline and validated only by parsing the
+# YAML and running the same commands locally. The first push is its first real run.
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+# Read-only. Nothing in CI needs to write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One platform failing should not hide the state of the other two.
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # `npm ci` runs electron's postinstall, which downloads a ~100 MB zip. Cached per
+      # package-lock.json so a dependency bump is the only thing that re-downloads it.
+      - name: Cache the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~\AppData\Local\electron\Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  # The SSH transport against a real sshd in a container, through a real ssh-agent. Linux only:
+  # it needs Docker, which the hosted macOS and Windows runners do not provide. It is its own
+  # job, and not a step of `verify`, so that it can never be the reason the unit suite is
+  # skipped on a platform — and so that a red here reads as "the connection path broke".
+  #
+  # Like the rest of this file it has not yet run on GitHub; `npm run test:integration` passes
+  # locally (Ubuntu, Docker 29, OpenSSH 10.2 client tools).
+  integration:
+    name: integration (real sshd)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Integration test
+        run: npm run test:integration
+
+  audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Collect the advisory data
+        run: npm audit --json > audit.json || true
+
+      # The gate. Only dependencies that ship inside the application can fail the build:
+      # a high-severity advisory in something the user actually runs is a release blocker.
+      # CLAUDE.md: "Dependencies are a liability... Run `npm audit` in CI."
+      - name: Audit the dependencies that ship (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Electron is declared in devDependencies because electron-builder requires it there, but
+      # it is the one "dev" dependency that genuinely ships: it *is* the runtime. The step above
+      # therefore cannot see its advisories, so this step checks it by name.
+      #
+      # A hard failure, at any severity: an advisory in the runtime is an advisory in the product.
+      # (It was a warning while the app was pinned to Electron 33, which was past end of life;
+      # moving to 45 cleared every advisory, so there is no longer a reason to tolerate one.)
+      - name: Fail on any advisory in Electron itself
+        run: |
+          set -o pipefail
+          if jq -e '.vulnerabilities["electron"]' audit.json > /dev/null; then
+            severity=$(jq -r '.vulnerabilities["electron"].severity' audit.json)
+            installed=$(jq -r '.vulnerabilities["electron"].range' audit.json)
+            echo "::error title=Electron advisory::electron ($installed) has a $severity-severity advisory. Electron ships inside the application, so this is a runtime risk, not a build-tool one."
+            exit 1
+          fi
+
+      # The report. Dev-only advisories are surfaced in the job summary and never fail the
+      # build: a vulnerability in a build tool is a different risk from one in the product, and
+      # a permanently-red pipeline is a pipeline people stop reading.
+      - name: Surface every advisory, including dev-only ones
+        if: always()
+        run: |
+          set -o pipefail
+          test -f audit.json || npm audit --json > audit.json || true
+          {
+            echo '### npm audit'
+            echo
+            echo '| severity | count |'
+            echo '|---|---|'
+            jq -r '.metadata.vulnerabilities | to_entries[] | "| \(.key) | \(.value) |"' audit.json
+            echo
+            high=$(jq -r '[.vulnerabilities[] | select(.severity == "high" or .severity == "critical")] | length' audit.json)
+            if [ "$high" = "0" ]; then
+              echo 'No high or critical advisories.'
+            else
+              echo '#### High or critical'
+              echo
+              jq -r '.vulnerabilities[] | select(.severity == "high" or .severity == "critical") | "- **\(.name)** (\(.severity))"' audit.json
+              echo
+              echo 'These did not fail the build, so they are in build tools only (devDependencies). Electron, the one devDependency that ships, is checked separately and fails the build.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

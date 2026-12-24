@@ -1,0 +1,19 @@
+.bt-hostkey {
+  border-left: 3px solid var(--bt-danger);
+  padding-left: 0.85rem;
+}
+
+.bt-hostkey p {
+  margin: 0 0 0.6rem;
+  line-height: 1.45;
+}
+
+.bt-hostkey__headline {
+  font-weight: 700;
+  color: var(--bt-danger);
+}
+
+.bt-hostkey code {
+  font-family: var(--bt-font-mono);
+  font-size: 0.92em;
+}

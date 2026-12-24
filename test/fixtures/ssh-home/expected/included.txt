@@ -1,0 +1,5 @@
+user deploy
+hostname included.example.com
+port 2800
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

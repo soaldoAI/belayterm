@@ -1,0 +1,699 @@
+/**
+ * The IPC contract between the privileged main process and the sandboxed renderer.
+ *
+ * This file is the single source of truth for that boundary. Changing it affects every
+ * workstream, so changes are a design decision, not an implementation detail.
+ *
+ * Rules (see CLAUDE.md):
+ *  - `shared/` must not import from `main/` or `renderer/`.
+ *  - Every invoke channel listed here must have a handler in main that VALIDATES its input.
+ *  - Nothing here may carry a private key, passphrase or password. Ever.
+ */
+
+/* ------------------------------------------------------------------ *
+ * Renderer → main (request/response)
+ * ------------------------------------------------------------------ */
+
+/** Channels the renderer may invoke. Anything not in this union is rejected. */
+export const IPC_CHANNELS = [
+  'app:getInfo',
+  // No 'app:openExternal': nothing in the window opens links, and a channel that hands any
+  // https URL to the user's browser is a way for a compromised page to send data out
+  // (security review, 2026-12-22). Menu links are opened by main directly.
+  'window:minimize',
+  'window:maximize',
+  'window:close',
+  /**
+   * The renderer's answer to a `menu:closeRequest`. See MAIN_EVENTS below for why this
+   * round-trip exists. `'detach'` and `'kill'` are placeholders until there is a tmux
+   * session for them to mean something about (phase 4); `'cancel'` means the user backed
+   * out and nothing should happen.
+   */
+  'window:resolveClose',
+  /**
+   * What the Session menu may offer (0.1.8+): three booleans, so main can enable the items
+   * that apply. The menu is built in main; only the renderer knows what is open.
+   */
+  'window:setSessionMenu',
+  /**
+   * Phase 2 (DESIGN §8). The hosts in the user's `~/.ssh/config`, with their connection
+   * state. Takes no argument: the renderer cannot ask main to read any other file.
+   */
+  'hosts:list',
+  /** Which hosts to show (0.1.10, RTM F-12): `{ all: true }` or `{ aliases }`. Writes only belayterm's preferences. */
+  'hosts:setShown',
+  /**
+   * Start, or drop, the SSH connection to ONE LISTED HOST, named by the `id` that
+   * `hosts:list` handed out. That is the whole input. There is deliberately no channel that
+   * accepts a hostname, a port, a username or a command: where a connection goes is decided
+   * by the user's config, read in main, and never by the renderer. Progress arrives on
+   * `hosts:state`; these resolve as soon as the request has been accepted.
+   */
+  'hosts:connect',
+  'hosts:disconnect',
+  /**
+   * Add host (DESIGN §4.2). The renderer sends a `NewHost` — fields, never config text — and
+   * main checks every field, builds the `Host` block from fixed templates (a ProxyCommand is
+   * never typed by the user or the page) and writes it to `~/.ssh/belayterm.conf` only
+   * (main/host-files.ts). `preview` writes nothing. `parsePasted` turns a block an AI or a
+   * colleague wrote into the same fields, refusing anything the templates cannot express.
+   */
+  'hosts:previewNew',
+  'hosts:addNew',
+  'hosts:parsePasted',
+  /**
+   * Edit or remove a host belayterm added (RTM F-12b). Only a host whose summary says
+   * `editable` — one clean block of `~/.ssh/belayterm.conf` — and only by the same fields and
+   * templates as Add host. Main shows the change in its own dialog, backs the file up, then
+   * rewrites that one block. `~/.ssh/config` is never rewritten.
+   */
+  'hosts:getEditable',
+  'hosts:previewEdit',
+  'hosts:saveEdit',
+  'hosts:remove',
+  /**
+   * Trust on first use, with the user's explicit OK (DESIGN §6). A plain connect never
+   * contacts a host with no key on record; `lookUpHostKey`, on the user's click, does the key
+   * exchange alone and answers the fingerprint (or null). `trustHostKey`
+   * takes the host id and that fingerprint back; main records the key only if the fingerprint
+   * still matches what it holds and the key is still unknown — never a changed one.
+   */
+  'hosts:lookUpHostKey',
+  'hosts:trustHostKey',
+  /**
+   * Phase 3 (DESIGN §8). The tmux sessions on ONE CONNECTED HOST, named by its id. Main runs
+   * a fixed `tmux list-sessions` over the connection that is already open; it never opens a
+   * new one for this, so a host the user has not connected to is never contacted.
+   */
+  'sessions:list',
+  /**
+   * Starts a detached tmux session on one connected host. Takes the host id and a name, and
+   * main refuses any name outside `[A-Za-z0-9_-]` (see `parseSessionName`): the name is the
+   * one piece of renderer input that reaches a command line, so it is held to what a person
+   * would type and nothing a shell or tmux could read as syntax. Resolves with the fresh list.
+   */
+  'sessions:create',
+  /**
+   * Renames one tmux session on a connected host. Takes the host id, tmux's own session id
+   * (`$N`, as `sessions:list` reported it) and the new name, held to the same rule as
+   * `sessions:create`. The id goes to tmux as a positional parameter, never spliced into the
+   * line. Resolves with the fresh list; a name already taken is `session-exists`.
+   */
+  'sessions:rename',
+  /**
+   * The Settings page's Appearance switch. The same choice as View → Appearance, kept in main
+   * (`nativeTheme`) so the window chrome follows it too. `set` takes one of three words and
+   * nothing else; main refuses anything outside `APPEARANCES`.
+   */
+  'settings:getAppearance',
+  'settings:setAppearance',
+  /**
+   * The update notice (main/update-check.ts). `get` answers whether the daily check is on and
+   * which newer version, if any, it found. `setUpdateCheck` takes true or false.
+   * `openUpdate` takes 'notes' or 'download' and nothing else: main opens a github.com link
+   * it built itself. The renderer never hands main a URL. `checkUpdates` takes nothing and
+   * asks GitHub once, now, because the user opened About (2026-12-23); the page asks only
+   * while the daily check is on, or when the user presses "Check now".
+   */
+  'settings:getUpdates',
+  'settings:setUpdateCheck',
+  'settings:openUpdate',
+  'settings:checkUpdates',
+  /**
+   * Phase 4 (DESIGN §3 "Attachment"). `open` takes a listed host's id and a tmux session id
+   * (`$3`) and starts a control-mode client over the host's existing connection; it answers
+   * with an opaque `attachId`. Every other attach channel takes that id first, and where a
+   * window is involved, a tmux window id (`@5`) that an `attach:event` reported. Keystrokes are
+   * text, at most 64 KiB a call; main turns them into hex for `send-keys`, so they can never
+   * be read as a tmux command. `killWindow`/`killSession` END work on the server and are only
+   * sent after the user chose Kill in the close dialog; `detach` ends nothing.
+   */
+  'attach:open',
+  'attach:detach',
+  'attach:input',
+  'attach:resize',
+  'attach:selectWindow',
+  'attach:newWindow',
+  'attach:killWindow',
+  'attach:killSession',
+  /** Renames a window (a tab) in tmux itself: letters, digits, spaces, . _ -; at most 64. */
+  'attach:renameWindow',
+  /**
+   * Phase 7c. Turns the session journal on or off: tmux's `pipe-pane` writing each pane's
+   * output to a file on the host (DESIGN §8). Takes the attach id and a boolean, nothing else;
+   * where the files go is fixed in main and never named by the renderer.
+   */
+  'attach:setJournal',
+] as const;
+
+export type IpcChannel = (typeof IPC_CHANNELS)[number];
+
+/** How the renderer resolved a close request. */
+export type CloseResolution = 'detach' | 'kill' | 'cancel';
+
+/* ------------------------------------------------------------------ *
+ * Main → renderer (push)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Commands the MAIN process pushes to the renderer.
+ *
+ * WHY THIS DIRECTION EXISTS AT ALL — this was missing from the first version of the
+ * contract, and two workstreams independently reported the same consequence:
+ *
+ *   An Electron menu accelerator is handled in the MAIN process. It never reaches the
+ *   renderer's keydown handler. So a File → Close item with `role: 'close'` and
+ *   CmdOrCtrl+W would close the window WITH THE SESSION STILL ATTACHED — exactly the
+ *   reflex the detach-vs-kill dialog (DESIGN §4.3) exists to catch. The safeguard would
+ *   have looked present and been bypassable, and nobody would notice until they lost work.
+ *
+ * So `menu:closeRequest` is deliberately a REQUEST, not a command. Main must NOT use
+ * `role: 'close'` for that menu item. It asks; the renderer shows the dialog; the renderer
+ * answers via `window:resolveClose`; main then acts. The window closes only on the
+ * renderer's say-so.
+ *
+ * The same route unblocks Help → About, View → Toggle Sidebar and the Session menu, none
+ * of which could reach the UI before.
+ */
+export const MAIN_EVENTS = [
+  'menu:showAbout',
+  'menu:closeRequest',
+  'menu:toggleSidebar',
+  'menu:find',
+  /** File → Preferences… (the app menu on macOS) and ⌘, — opens the Settings page. */
+  'menu:showSettings',
+  /**
+   * The appearance changed in main (View → Appearance, or the Settings page itself). Carries
+   * nothing: the renderer asks `settings:getAppearance` for the new value.
+   */
+  'menu:appearanceChanged',
+  /** The update check found a newer version, or stopped reporting one. Carries nothing. */
+  'menu:updatesChanged',
+  // Session menu. Present so the route is proven; main keeps these items disabled until
+  // there are sessions to act on (phase 3), because a menu that offers what it cannot do is
+  // worse than one that doesn't.
+  'menu:attach',
+  'menu:detach',
+  'menu:detachAll',
+  'menu:newWindow',
+  'menu:renameSession',
+  'menu:killWindow',
+  /** Help → belayterm Guide, and Help → Keyboard Shortcuts (its shortcuts page). RTM F-57. */
+  'menu:showGuide',
+  'menu:showShortcuts',
+  /** File → New Host…: the Add host form the sidebar's + opens (DESIGN §4.2). */
+  'menu:addHost',
+] as const;
+
+export type MainEvent = (typeof MAIN_EVENTS)[number];
+
+/**
+ * Pushes that carry DATA rather than a menu command.
+ *
+ * Kept apart from MAIN_EVENTS on purpose. Those are bare names and `onMenuCommand` hands the
+ * renderer nothing but the name; this channel has a payload, so it gets its own list, its own
+ * subscriber and its own shape (`HostStateEvent`) instead of loosening that guarantee.
+ */
+export const HOST_EVENTS = ['hosts:state'] as const;
+
+export type HostEvent = (typeof HOST_EVENTS)[number];
+
+/** Phase 4: what attached sessions report — window lists, terminal bytes, and the end. */
+export const ATTACH_EVENTS = ['attach:event'] as const;
+
+export type AttachEventChannel = (typeof ATTACH_EVENTS)[number];
+
+/* ------------------------------------------------------------------ *
+ * Shapes
+ * ------------------------------------------------------------------ */
+
+/** Light, dark, or follow the operating system. */
+export type Appearance = 'system' | 'light' | 'dark';
+
+/** The kinds of host Add host can write. Each is a fixed template in main/host-files.ts. */
+export const HOST_TEMPLATES = ['plain', 'jump', 'aws-ssm', 'gcp-iap'] as const;
+export type HostTemplate = (typeof HOST_TEMPLATES)[number];
+
+/**
+ * A host to add, as fields. Which fields matter depends on the template; the rest are null.
+ * `hostName` is the address (plain, jump), the EC2 instance id (aws-ssm) or the instance name
+ * (gcp-iap).
+ */
+export interface NewHost {
+  template: HostTemplate;
+  alias: string;
+  hostName: string;
+  user: string;
+  port: number | null;
+  identityFile: string | null;
+  jumpHost: string | null;
+  region: string | null;
+  profile: string | null;
+  project: string | null;
+  zone: string | null;
+}
+
+export type NewHostField = Exclude<keyof NewHost, 'template'>;
+
+/** Field by field, what is wrong, in words for the form. */
+export type NewHostErrors = Partial<Record<NewHostField, string>>;
+
+export type NewHostPreview =
+  | {
+      ok: true;
+      /** The exact text that will be appended to `~/.ssh/belayterm.conf`. */
+      text: string;
+      /** True when `~/.ssh/config` does not yet include belayterm.conf, so one line will be added. */
+      addsInclude: boolean;
+    }
+  | { ok: false; errors: NewHostErrors };
+
+export type AddHostResult =
+  | { ok: true; backup: boolean }
+  | { ok: false; errors: NewHostErrors }
+  | { ok: false; problem: 'write-failed' | 'config-unsafe' | 'cancelled' };
+
+/** Edit or remove a host belayterm added. `connected`: renaming or removing a host in use. */
+export type EditHostResult =
+  | { ok: true }
+  | { ok: false; errors: NewHostErrors }
+  | { ok: false; problem: 'write-failed' | 'cancelled' | 'not-editable' | 'connected' };
+
+export type ParsedHostResult = { ok: true; host: NewHost } | { ok: false; problem: string };
+
+/** An unknown server key the user is being asked about. */
+export interface NewHostKey {
+  /** As `ssh` prints it: `SHA256:` and unpadded base64. */
+  fingerprint: string;
+  /** `ssh-ed25519`, `ecdsa-sha2-nistp256`, … */
+  keyType: string;
+}
+
+/** Which Session menu items apply: what the renderer has open, and nothing about it. */
+export interface SessionMenuState {
+  /** A session is open in this window: Detach, New Window, Rename Session…. */
+  open: boolean;
+  /** It has a window shown: Kill Window…. */
+  hasWindow: boolean;
+  /** Nothing is open, and the session last detached is still there to reopen: Attach. */
+  canReopen: boolean;
+}
+
+export const SESSION_MENU_KEYS = ['open', 'hasWindow', 'canReopen'] as const;
+
+/** What the update notice knows (main/update-check.ts). */
+export interface UpdateState {
+  enabled: boolean;
+  /** A newer version, x.y.z, or null. */
+  available: string | null;
+}
+
+/** What asking once, by hand, found: a newer version, nothing newer, or no answer. */
+export interface UpdateCheckResult {
+  /** `unpublished`: GitHub answered, and has no public release (the repository is private, or has none yet). */
+  outcome: 'newer' | 'current' | 'failed' | 'unpublished';
+  /** The newer version, x.y.z, when `outcome` is 'newer'; otherwise null. */
+  available: string | null;
+}
+
+export const UPDATE_LINKS = ['notes', 'download'] as const;
+export type UpdateLink = (typeof UPDATE_LINKS)[number];
+
+export const APPEARANCES: readonly Appearance[] = ['system', 'light', 'dark'];
+
+/** Returned by `app:getInfo`. Shown in the About dialog. */
+export interface AppInfo {
+  name: string;
+  version: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  /** 'darwin' | 'win32' | 'linux' — the renderer adapts chrome/accelerator hints to this. */
+  platform: NodeJS.Platform;
+  /** Git commit the build came from, or 'dev' when running unpackaged. */
+  commit: string;
+}
+
+/**
+ * Where a host's connection stands.
+ *
+ *  - `idle`       nothing has been tried, or the user disconnected. NOT a claim about the host.
+ *  - `connecting` an attempt is in flight.
+ *  - `connected`  authenticated, with the host key verified against known_hosts.
+ *  - `failed`     the host answered, or the config was read, and the answer was no.
+ *  - `offline`    the host could not be reached at all, or the connection dropped.
+ */
+export type HostConnectionState = 'idle' | 'connecting' | 'connected' | 'failed' | 'offline';
+
+/**
+ * Why a host is `failed` or `offline`. An enumerated code and never a message: library error
+ * text carries addresses and usernames, and it would travel from here into the UI, a
+ * screenshot and a bug report (DESIGN §6: logs never contain hostnames or usernames).
+ */
+export type HostStateReason =
+  // ---- failed: host key verification (CLAUDE.md security rule 5). None can be overridden.
+  /** A DIFFERENT key is on record for this host. The loud one. */
+  | 'host-key-changed'
+  /** The presented key is on a `@revoked` line in known_hosts. */
+  | 'host-key-revoked'
+  /** Nothing is on record. The user has not yet trusted this host with `ssh`. */
+  | 'host-key-unknown'
+  /**
+   * The config sets HostKeyAlias, or a non-default UserKnownHostsFile/GlobalKnownHostsFile,
+   * so `ssh` would check the key somewhere this app does not. Refused, not guessed.
+   */
+  | 'host-key-lookup-unsupported'
+  // ---- failed: authentication. Agent only in this phase.
+  /** No SSH agent could be reached. */
+  | 'agent-unavailable'
+  /** The host accepted none of the agent's keys. */
+  | 'auth-rejected'
+  /**
+   * The host was refused, and the key the config names for it (`IdentityFile`) is not one
+   * the agent holds. The fix is `ssh-add` on that key.
+   */
+  | 'key-not-in-agent'
+  // ---- failed: ProxyCommand.
+  /** The ProxyCommand exited, or could not start, before SSH got through it. */
+  | 'proxy-command-failed'
+  /*
+   * The same, with the cause read from what the command printed (proxy-command.ts,
+   * classifyProxyFailure). The text itself stays in main: it can name the host.
+   */
+  /** The shell could not find the command (exit 127): a PATH problem, or not installed. */
+  | 'proxy-command-not-found'
+  /** `aws ssm start-session` without Amazon's Session Manager plugin. */
+  | 'proxy-aws-plugin-missing'
+  /** The AWS profile the ProxyCommand names is not in ~/.aws. */
+  | 'proxy-aws-profile-missing'
+  /** The AWS CLI found no credentials. */
+  | 'proxy-aws-no-credentials'
+  /** AWS refused the credentials (403, access denied). */
+  | 'proxy-aws-denied'
+  /** AWS says the instance's SSM agent is not connected: stopped, starting, or agent down. */
+  | 'proxy-aws-target-offline'
+  /** The command could not verify AWS's TLS certificate (a proxy or a missing CA bundle). */
+  | 'proxy-tls-failed'
+  /** The ProxyCommand uses a %-token this app does not expand. */
+  | 'proxy-command-unsupported'
+  | 'proxy-jump-invalid'
+  /**
+   * A `Match exec` block might apply to this host (or a hop). This app never runs commands
+   * from a config file, so it cannot know how `ssh` would reach the host, and refuses rather
+   * than guess — the block may be what sends the connection through a bastion.
+   */
+  | 'match-exec-unsupported'
+  | 'proxy-jump-loop'
+  | 'protocol-error'
+  // ---- offline
+  | 'name-not-found'
+  | 'unreachable'
+  | 'refused'
+  | 'timed-out'
+  | 'connection-lost'
+  /** It was connected and the connection dropped; belayterm is trying again on its own (phase 7f). */
+  | 'reconnecting';
+
+export interface HostStatus {
+  state: HostConnectionState;
+  /** Null unless `state` is `failed` or `offline`. */
+  reason: HostStateReason | null;
+  /**
+   * When the failure belongs to a ProxyJump hop rather than to the host itself, that hop's
+   * name as the config spells it. Null otherwise.
+   */
+  failedHop: string | null;
+}
+
+/** One row of the sidebar. Carries nothing that could authenticate anywhere. */
+export interface HostSummary extends HostStatus {
+  /** Opaque to the renderer. The only thing `hosts:connect` accepts. */
+  id: string;
+  /** The `Host` name from the config: what the user types after `ssh`. */
+  alias: string;
+  /** `HostName`, or the alias when the block does not set one. */
+  address: string;
+  /**
+   * True when a `Match exec` block might have applied to this host. This app never runs a
+   * command out of a config file, so the block was skipped and `ssh` may resolve the host
+   * differently. The UI says so rather than presenting a guess as the answer.
+   */
+  skippedMatch: boolean;
+  /**
+   * For the Settings page: how the config says to reach the host. Read-only facts from the
+   * user's own file, shown back to them. No key material — `keyFiles` are file NAMES only.
+   */
+  user: string;
+  port: number;
+  /** `ProxyJump` hops as the config spells them, first dialled first. Empty when direct. */
+  jumpHosts: string[];
+  /** True when a `ProxyCommand` is set. The command itself stays in main. */
+  usesProxyCommand: boolean;
+  /** The base names of the `IdentityFile`s the config names (`id_ed25519`), never a path. */
+  keyFiles: string[];
+  /** Shown in the sidebar: the user's host choice includes it (RTM F-12). Settings lists all. */
+  shown: boolean;
+  /** Added in belayterm, and still a block belayterm can edit in `belayterm.conf` (RTM F-12b). */
+  editable: boolean;
+}
+
+/** Which hosts belayterm shows: all of `~/.ssh/config`, or the aliases the user picked. */
+export type HostChoice = { all: true } | { aliases: string[] };
+/** `unset` until the user has answered the first-start question. */
+export type HostChoiceKind = 'unset' | 'all' | 'chosen';
+
+/** Why `~/.ssh/config` was not used. A missing file is not a problem, just an empty list. */
+export type HostConfigProblem = 'unreadable' | 'unsafe-permissions';
+
+export interface HostList {
+  hosts: HostSummary[];
+  configProblem: HostConfigProblem | null;
+  /** Whether the user has chosen which hosts to show, and how. */
+  choice: HostChoiceKind;
+}
+
+/**
+ * DESIGN §5, "AI agent awareness". Hints, derived in main from tmux's pane metadata and the
+ * last line on screen; `awaiting-you` is a guess. Null wherever the evidence fits none of them.
+ */
+export type AgentStatus = 'running' | 'awaiting-you' | 'finished' | 'failed' | 'idle-shell';
+
+export interface WindowAgentStatus {
+  /** tmux's own id (`@5`). */
+  windowId: string;
+  status: AgentStatus | null;
+}
+
+/** One tmux session, as `list-sessions` describes it. */
+export interface TmuxSessionSummary {
+  /** tmux's own id (`$3`). Stable while the session lives, unlike its name, which can change. */
+  id: string;
+  /**
+   * As tmux prints it, which is not always as it was typed: tmux escapes control characters
+   * (a tab comes back as `\t` from 3.2 on). Display only; never used to address a session.
+   */
+  name: string;
+  windows: number;
+  /** Clients attached right now, from anywhere — another terminal counts. */
+  attachedClients: number;
+  /** Unix seconds, by the server's clock. */
+  createdAt: number;
+  lastActivityAt: number;
+  /**
+   * The project folder the session was started in, for grouping (RTM F-27). A home folder
+   * at the start is shortened to `~`. Display only. Null when tmux did not say, or said
+   * something that could not be shown safely.
+   */
+  folder: string | null;
+  /** The status most worth a look among its windows; null when none could be told. */
+  agentStatus: AgentStatus | null;
+  /** One per window tmux reported, in tmux's order. Empty when statuses could not be read. */
+  windowStatuses: WindowAgentStatus[];
+}
+
+/** Why the sessions of a host could not be listed or a session could not be started. */
+export type SessionProblem =
+  /** The host is not connected (any more). Connect first. */
+  | 'not-connected'
+  /** No `tmux` on PATH, nor where Homebrew puts it. */
+  | 'tmux-not-installed'
+  /** tmux ran and printed lines this app does not recognise — often a shell startup file printing. */
+  | 'unreadable-output'
+  /** tmux answered with an error. */
+  | 'tmux-failed'
+  /** Starting a session: one with that name exists already. */
+  | 'session-exists'
+  /** No answer in time. */
+  | 'timed-out'
+  /** The connection dropped while waiting. */
+  | 'connection-lost';
+
+export type SessionListResult =
+  | { ok: true; sessions: TmuxSessionSummary[] }
+  | { ok: false; problem: SessionProblem };
+
+/**
+ * Phase 4 (DESIGN §3 "Attachment", §8). One tmux window of an attached session: one tab.
+ * `columns`/`rows` are the size of the window's ACTIVE PANE as tmux has it, which is the
+ * pane the tab shows; the terminal is drawn at exactly that size.
+ */
+export interface AttachedWindow {
+  /** tmux's own id (`@5`). The only thing the attach channels accept to name a window. */
+  id: string;
+  index: number;
+  /** Display text: control and invisible characters replaced, length capped. */
+  name: string;
+  /** The session's current window, as tmux sees it. */
+  active: boolean;
+  panes: number;
+  columns: number;
+  rows: number;
+}
+
+/** Why an attachment ended. Detaching never ends anything on the server; only `killed` did. */
+export type AttachEndReason =
+  /** The user detached. Everything is still running on the server. */
+  | 'detached'
+  /** The user chose Kill for the whole session. */
+  | 'killed'
+  /** The session is gone — ended by something else, or its last window closed. */
+  | 'session-ended'
+  /** There was no such session by the time the attach reached tmux. */
+  | 'session-not-found'
+  | 'tmux-not-installed'
+  /** The SSH connection dropped. The session itself is most likely still running. */
+  | 'connection-lost'
+  /** tmux said something this app could not follow, so it stopped listening. */
+  | 'protocol-error';
+
+export type AttachOpenResult =
+  | { ok: true; attachId: string }
+  | { ok: false; problem: 'not-connected' | 'connection-lost' | 'too-many' };
+
+/** The payload of `attach:event`. Every event names the attachment it belongs to. */
+export type AttachEvent =
+  | { attachId: string; kind: 'windows'; windows: AttachedWindow[] }
+  /** Bytes for the terminal of one tab, exactly as the pane produced them. */
+  | { attachId: string; kind: 'output'; windowId: string; data: Uint8Array }
+  /** Start this tab's terminal over: clear it, then write `data` (the screen as it is now). */
+  | { attachId: string; kind: 'reset'; windowId: string; data: Uint8Array }
+  /** The session journal as tmux reports it, sent when it changes (phase 7c). */
+  | { attachId: string; kind: 'journal'; journal: JournalState }
+  /** Final. Nothing arrives for this attachment afterwards. */
+  | { attachId: string; kind: 'ended'; reason: AttachEndReason };
+
+/**
+ * The session journal, read back from tmux, never assumed. `on`: belayterm's mark is on the
+ * session (new windows and panes get journalled). `recording` of `panes` are writing now;
+ * fewer than all means a pane hit the size cap, its folder could not be written, or it had
+ * a pipe of its own already.
+ */
+export interface JournalState {
+  on: boolean;
+  recording: number;
+  panes: number;
+}
+
+/** The payload of `hosts:state`. */
+export interface HostStateEvent extends HostStatus {
+  id: string;
+}
+
+/**
+ * The surface exposed on `window.belayterm` by the preload script.
+ * Deliberately small. Growing it is a design decision, not an implementation detail.
+ */
+export interface BelaytermApi {
+  getInfo(): Promise<AppInfo>;
+  window: {
+    minimize(): void;
+    maximize(): void;
+    close(): void;
+    /** Answer an in-flight `menu:closeRequest`. */
+    resolveClose(resolution: CloseResolution): void;
+    /** Tells main which Session menu items apply now. */
+    setSessionMenu(state: SessionMenuState): void;
+  };
+  /**
+   * Subscribe to main-process menu commands. Returns an unsubscribe function.
+   *
+   * Returning the unsubscriber (rather than exposing a `removeListener`) keeps the bridge
+   * surface small and makes the React cleanup path obvious: the effect returns it directly.
+   * The renderer never sees an Electron event object — only the command name — so no
+   * `sender`, `ports` or other privileged handles cross the boundary.
+   */
+  onMenuCommand(handler: (command: MainEvent) => void): () => void;
+  hosts: {
+    list(): Promise<HostList>;
+    /** Which hosts to show; resolves with the fresh list. Writes only belayterm's preferences. */
+    setShown(choice: HostChoice): Promise<HostList>;
+    /** Rejects if `id` is not a host `list()` returned. Resolves once accepted, not once connected. */
+    connect(id: string): Promise<void>;
+    disconnect(id: string): Promise<void>;
+    /** Subscribe to connection-state changes. Returns an unsubscribe function. */
+    onState(handler: (event: HostStateEvent) => void): () => void;
+    /** Writes nothing. Rejects only on input that is not a NewHost at all. */
+    previewNew(host: NewHost): Promise<NewHostPreview>;
+    /** Appends the host to ~/.ssh/belayterm.conf, adding the Include line if needed. */
+    addNew(host: NewHost): Promise<AddHostResult>;
+    parsePasted(text: string): Promise<ParsedHostResult>;
+    /** The fields of an editable host, to fill the form; null for any other. */
+    getEditable(id: string): Promise<NewHost | null>;
+    /** Writes nothing. The text is the block that would replace the host's current one. */
+    previewEdit(id: string, host: NewHost): Promise<NewHostPreview>;
+    /** Rewrites the host's block in ~/.ssh/belayterm.conf, after a backup and the user's yes. */
+    saveEdit(id: string, host: NewHost): Promise<EditHostResult>;
+    /** Removes the host's block from ~/.ssh/belayterm.conf, after a backup and the user's yes. */
+    remove(id: string): Promise<EditHostResult>;
+    /** Contacts the host for its key only, when the user asks. */
+    lookUpHostKey(id: string): Promise<NewHostKey | null>;
+    /** Resolves true once recorded and reconnecting; false if the fingerprint no longer matches. */
+    trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+  };
+  sessions: {
+    /** Rejects only if `hostId` is not a listed host; every other outcome is in the result. */
+    list(hostId: string): Promise<SessionListResult>;
+    /** Rejects if `hostId` is not listed or `name` is not a valid session name. */
+    create(hostId: string, name: string): Promise<SessionListResult>;
+    /** Rejects if `hostId` is not listed, `sessionId` is not a tmux id, or `name` is not valid. */
+    rename(hostId: string, sessionId: string, name: string): Promise<SessionListResult>;
+  };
+  settings: {
+    getAppearance(): Promise<Appearance>;
+    /** Rejects unless `appearance` is one of `APPEARANCES`. */
+    setAppearance(appearance: Appearance): Promise<void>;
+    getUpdates(): Promise<UpdateState>;
+    /** Rejects unless `enabled` is a boolean. */
+    setUpdateCheck(enabled: boolean): Promise<void>;
+    /** Opens the newer release's notes or its installer in the browser. Rejects any other word. */
+    openUpdate(which: UpdateLink): Promise<void>;
+    /** Asks GitHub for the latest release now, even with the daily check off. Takes nothing. */
+    checkUpdates(): Promise<UpdateCheckResult>;
+  };
+  /** Phase 4. Every function but `open` and `onEvent` takes the `attachId` `open` returned. */
+  attach: {
+    /** Rejects if `hostId` is not listed or `sessionId` is not a tmux session id. */
+    open(hostId: string, sessionId: string): Promise<AttachOpenResult>;
+    /** Leaves the session running on the server. */
+    detach(attachId: string): Promise<void>;
+    input(attachId: string, windowId: string, data: string): Promise<void>;
+    resize(attachId: string, columns: number, rows: number): Promise<void>;
+    selectWindow(attachId: string, windowId: string): Promise<void>;
+    newWindow(attachId: string): Promise<void>;
+    /** Ends the window on the server. Only after the user chose Kill. */
+    killWindow(attachId: string, windowId: string): Promise<void>;
+    /** Ends the session on the server. Only after the user chose Kill. */
+    killSession(attachId: string): Promise<void>;
+    /** Rejects unless `name` is a plain window name (main's `isWindowName`). The tab changes when tmux says it did. */
+    renameWindow(attachId: string, windowId: string, name: string): Promise<void>;
+    /** Rejects anything but a boolean. The state follows as a `journal` event. */
+    setJournal(attachId: string, on: boolean): Promise<void>;
+    onEvent(handler: (event: AttachEvent) => void): () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    belayterm: BelaytermApi;
+  }
+}

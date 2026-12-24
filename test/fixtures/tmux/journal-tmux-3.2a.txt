@@ -1,0 +1,83 @@
+# belayterm test fixture: captured by capture-journal.sh from ubuntu:22.04, do not edit by hand
+@@version
+tmux 3.2a
+@@control on
+%begin 1797951911 267 0
+%end 1797951911 267 0
+%session-changed $0 my s/x
+%begin 1797951911 271 1
+
+%end 1797951911 271 1
+%begin 1797951911 272 1
+%0|0
+%1|0
+%end 1797951911 272 1
+%begin 1797951911 273 1
+%end 1797951911 273 1
+%begin 1797951911 274 1
+%end 1797951911 274 1
+%begin 1797951911 275 1
+%end 1797951911 275 1
+%begin 1797951911 276 1
+%end 1797951911 276 1
+%begin 1797951911 277 1
+%end 1797951911 277 1
+%begin 1797951911 278 1
+on
+%end 1797951911 278 1
+%begin 1797951911 279 1
+%0|1
+%1|1
+%end 1797951911 279 1
+%exit
+@@panes after
+%0|1
+%1|1
+%2|1
+@@user hook
+ran
+@@files
+700 .belayterm
+600 .belayterm/.gitignore
+700 .belayterm/journal
+600 .belayterm/journal/my_s_x-0.0-DATE.log
+600 .belayterm/journal/my_s_x-0.1-DATE.log
+600 .belayterm/journal/my_s_x-1.0-DATE.log
+@@gitignore
+*
+@@journalled lines
+answer-100
+answer-101
+answer-102
+@@control off
+%begin 1797951915 299 0
+%end 1797951915 299 0
+%session-changed $0 my s/x
+%begin 1797951915 303 1
+%end 1797951915 303 1
+%begin 1797951915 304 1
+%end 1797951915 304 1
+%begin 1797951915 305 1
+%end 1797951915 305 1
+%begin 1797951915 306 1
+%end 1797951915 306 1
+%begin 1797951915 307 1
+%end 1797951915 307 1
+%begin 1797951915 308 1
+%end 1797951915 308 1
+%begin 1797951915 309 1
+
+%end 1797951915 309 1
+%begin 1797951915 310 1
+%0|0
+%1|0
+%2|0
+%end 1797951915 310 1
+%exit
+@@hooks after off
+after-new-window[0] set-option -t "$0" @userhook ran
+after-split-window
+@@cap
+bytes 512
+writing 0
+pane dead 0

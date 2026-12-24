@@ -1,0 +1,269 @@
+/**
+ * The only thing the renderer can see that main wrote.
+ *
+ * Exposes exactly `BelaytermApi` from `src/shared/ipc.ts` on `window.belayterm` and nothing
+ * else. No `require`, no `process`, no `fs`, no `ipcRenderer` itself — a renderer compromise
+ * should yield a view of the UI, not a handle on the host (DESIGN.md §3).
+ *
+ * Adding anything to this file is a change to the security boundary. The IPC contract calls
+ * the surface "deliberately small. Growing it is a design decision, not an implementation
+ * detail." Treat an edit here the same way.
+ */
+
+/*
+ * Types come in through `import(...)` type queries rather than a top-level `import type`,
+ * and the eslint exception below exists for the same reason. This looks odd and is
+ * load-bearing.
+ *
+ * A file with any top-level import or export is a module in TypeScript's eyes, and when every
+ * import is type-only and gets elided, `tsc` emits a bare `export {}` to keep it one. That
+ * single line is a syntax error in the classic script a sandboxed preload is (see the next
+ * note), so the preload would fail to load for a reason nothing in the source would explain.
+ * An `import(...)` type query is erased leaving no such residue. Verified by reading the
+ * emitted `dist/main/main/preload.js`.
+ */
+/* eslint-disable @typescript-eslint/consistent-type-imports -- see the note above */
+type AppInfo = import('../shared/ipc.js').AppInfo;
+type AttachEvent = import('../shared/ipc.js').AttachEvent;
+type AttachEventChannel = import('../shared/ipc.js').AttachEventChannel;
+type AttachOpenResult = import('../shared/ipc.js').AttachOpenResult;
+type Appearance = import('../shared/ipc.js').Appearance;
+type BelaytermApi = import('../shared/ipc.js').BelaytermApi;
+type CloseResolution = import('../shared/ipc.js').CloseResolution;
+type HostEvent = import('../shared/ipc.js').HostEvent;
+type HostList = import('../shared/ipc.js').HostList;
+type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
+type IpcChannel = import('../shared/ipc.js').IpcChannel;
+type MainEvent = import('../shared/ipc.js').MainEvent;
+type SessionListResult = import('../shared/ipc.js').SessionListResult;
+type UpdateLink = import('../shared/ipc.js').UpdateLink;
+type NewHost = import('../shared/ipc.js').NewHost;
+type NewHostKey = import('../shared/ipc.js').NewHostKey;
+type NewHostPreview = import('../shared/ipc.js').NewHostPreview;
+type AddHostResult = import('../shared/ipc.js').AddHostResult;
+type ParsedHostResult = import('../shared/ipc.js').ParsedHostResult;
+type EditHostResult = import('../shared/ipc.js').EditHostResult;
+type UpdateState = import('../shared/ipc.js').UpdateState;
+type UpdateCheckResult = import('../shared/ipc.js').UpdateCheckResult;
+type SessionMenuState = import('../shared/ipc.js').SessionMenuState;
+type HostChoice = import('../shared/ipc.js').HostChoice;
+
+/*
+ * Why `require` and not `import`:
+ *
+ * Verified on Electron 33.4.11 (2026-12-21) in this repo's own `node_modules`. With
+ * `sandbox: true` — which CLAUDE.md security rule 3 makes non-negotiable — a preload
+ * containing an ESM `import` fails to load with
+ *   "SyntaxError: Cannot use import statement outside a module"
+ * and the renderer then gets no bridge at all, silently, with only a console line to say so.
+ * This holds even though package.json sets `"type": "module"`: Electron treats a `.js`
+ * preload as a classic script and only an `.mjs` preload as ESM, and an ESM preload in turn
+ * requires the sandbox to be off. A sandboxed preload is evaluated with a restricted
+ * `require` that serves `electron`, `events`, `timers` and `url` — so that is what we use.
+ *
+ * Do not "modernise" this to an import. The failure mode is a working app with a dead bridge.
+ */
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- see the note above
+const { contextBridge, ipcRenderer } = require('electron') as Pick<
+  typeof import('electron'),
+  'contextBridge' | 'ipcRenderer'
+>;
+
+/*
+ * The contract's `IPC_CHANNELS` array cannot be imported here either: it is a runtime value,
+ * and a value import would turn this file into an ES module, which the paragraph above rules
+ * out. The channel *type* is imported instead — it is erased at compile time — so every
+ * channel name below is still checked against the contract and a typo is a build error.
+ */
+const invoke = (channel: IpcChannel, ...args: readonly unknown[]): Promise<unknown> =>
+  ipcRenderer.invoke(channel, ...args);
+
+const send = (channel: IpcChannel, ...args: readonly unknown[]): void => {
+  ipcRenderer.send(channel, ...args);
+};
+
+/*
+ * `MAIN_EVENTS` is a runtime value, so it cannot be imported here for the same reason
+ * `IPC_CHANNELS` cannot: a value import would make this file a module, and a sandboxed
+ * preload is a classic script. The list is therefore written out — and then proved complete
+ * against the contract at compile time, so it cannot drift. `satisfies` rejects a name that
+ * is not a MainEvent; the `Exclude` below rejects a MainEvent that is missing from the list.
+ */
+const MENU_COMMANDS = [
+  'menu:showAbout',
+  'menu:closeRequest',
+  'menu:toggleSidebar',
+  'menu:find',
+  'menu:showSettings',
+  'menu:appearanceChanged',
+  'menu:updatesChanged',
+  'menu:attach',
+  'menu:detach',
+  'menu:detachAll',
+  'menu:newWindow',
+  'menu:renameSession',
+  'menu:killWindow',
+  'menu:showGuide',
+  'menu:showShortcuts',
+  'menu:addHost',
+] as const satisfies readonly MainEvent[];
+
+type Assert<T extends true> = T;
+/** `[T] extends [never]` rather than `T extends never`, which distributes and is always `never`. */
+type IsNever<T> = [T] extends [never] ? true : false;
+/** Build fails if a command in MAIN_EVENTS is not subscribed to above. */
+type _EveryMainEventIsSubscribed = Assert<
+  IsNever<Exclude<MainEvent, (typeof MENU_COMMANDS)[number]>>
+>;
+
+/*
+ * The data-carrying push channels, written out for the same reason and guarded the same way.
+ * There is one. A second would have to be added here AND subscribed to below, or the build
+ * fails.
+ */
+const HOST_STATE = 'hosts:state' satisfies HostEvent;
+/** Build fails if HOST_EVENTS grows a channel this file does not subscribe to. */
+type _EveryHostEventIsSubscribed = Assert<IsNever<Exclude<HostEvent, typeof HOST_STATE>>>;
+
+const ATTACH_EVENT = 'attach:event' satisfies AttachEventChannel;
+/** Build fails if ATTACH_EVENTS grows a channel this file does not subscribe to. */
+type _EveryAttachEventIsSubscribed = Assert<IsNever<Exclude<AttachEventChannel, typeof ATTACH_EVENT>>>;
+
+/*
+ * The casts on the `invoke` results are the one unavoidable assertion in this file: IPC
+ * replies arrive structured-cloned and therefore untyped. They are safe because the matching
+ * handlers in `src/main/ipc/handlers.ts` have declared return types and nothing else can
+ * answer these channels. The renderer is still expected to treat the values as data, not as
+ * instructions.
+ */
+const api: BelaytermApi = {
+  getInfo: () => invoke('app:getInfo') as Promise<AppInfo>,
+  window: {
+    minimize: () => {
+      send('window:minimize');
+    },
+    maximize: () => {
+      send('window:maximize');
+    },
+    close: () => {
+      send('window:close');
+    },
+    resolveClose: (resolution: CloseResolution) => {
+      /*
+       * Fire-and-forget by contract (`void`), but sent on an invoke channel so main can
+       * refuse an invalid resolution with a real error instead of ignoring it. The rejection
+       * is caught because the contract gives the renderer nothing to do with it and an
+       * unhandled rejection would be noise; main logs the refusal on its own side, which is
+       * where an auditor looks.
+       */
+      void invoke('window:resolveClose', resolution).catch(() => undefined);
+    },
+    setSessionMenu: (state: SessionMenuState) => {
+      void invoke('window:setSessionMenu', state).catch(() => undefined);
+    },
+  },
+  hosts: {
+    list: () => invoke('hosts:list') as Promise<HostList>,
+    setShown: (choice: HostChoice) => invoke('hosts:setShown', choice) as Promise<HostList>,
+    /*
+     * An id and nothing else. The renderer has no way to say WHERE to connect — no address,
+     * port, user or command crosses this bridge in either function.
+     */
+    connect: (id: string) => invoke('hosts:connect', id) as Promise<void>,
+    disconnect: (id: string) => invoke('hosts:disconnect', id) as Promise<void>,
+    onState: (handler: (event: HostStateEvent) => void) => {
+      // The IpcRendererEvent is dropped here, as in onMenuCommand: only the payload goes on.
+      const listener = (_event: unknown, payload: HostStateEvent): void => {
+        handler(payload);
+      };
+      ipcRenderer.on(HOST_STATE, listener);
+      return () => {
+        ipcRenderer.removeListener(HOST_STATE, listener);
+      };
+    },
+    // Fields, never config text; main checks each and builds the block from fixed templates.
+    previewNew: (host: NewHost) => invoke('hosts:previewNew', host) as Promise<NewHostPreview>,
+    addNew: (host: NewHost) => invoke('hosts:addNew', host) as Promise<AddHostResult>,
+    parsePasted: (text: string) => invoke('hosts:parsePasted', text) as Promise<ParsedHostResult>,
+    getEditable: (id: string) => invoke('hosts:getEditable', id) as Promise<NewHost | null>,
+    previewEdit: (id: string, host: NewHost) => invoke('hosts:previewEdit', id, host) as Promise<NewHostPreview>,
+    saveEdit: (id: string, host: NewHost) => invoke('hosts:saveEdit', id, host) as Promise<EditHostResult>,
+    remove: (id: string) => invoke('hosts:remove', id) as Promise<EditHostResult>,
+    lookUpHostKey: (id: string) => invoke('hosts:lookUpHostKey', id) as Promise<NewHostKey | null>,
+    // The fingerprint the user was shown goes back, so main records only that key.
+    trustHostKey: (id: string, fingerprint: string) =>
+      invoke('hosts:trustHostKey', id, fingerprint) as Promise<boolean>,
+  },
+  sessions: {
+    // A host id, and for `create` a name that main checks again. No command crosses here.
+    list: (hostId: string) => invoke('sessions:list', hostId) as Promise<SessionListResult>,
+    create: (hostId: string, name: string) =>
+      invoke('sessions:create', hostId, name) as Promise<SessionListResult>,
+    rename: (hostId: string, sessionId: string, name: string) =>
+      invoke('sessions:rename', hostId, sessionId, name) as Promise<SessionListResult>,
+  },
+  settings: {
+    getAppearance: () => invoke('settings:getAppearance') as Promise<Appearance>,
+    // One word; main checks it is one of the three before it touches anything.
+    setAppearance: (appearance: Appearance) => invoke('settings:setAppearance', appearance) as Promise<void>,
+    getUpdates: () => invoke('settings:getUpdates') as Promise<UpdateState>,
+    setUpdateCheck: (enabled: boolean) => invoke('settings:setUpdateCheck', enabled) as Promise<void>,
+    // A word, never a URL: main builds the github.com link itself.
+    openUpdate: (which: UpdateLink) => invoke('settings:openUpdate', which) as Promise<void>,
+    checkUpdates: () => invoke('settings:checkUpdates') as Promise<UpdateCheckResult>,
+  },
+  attach: {
+    // Ids and text only. Main decides which pane keystrokes reach and writes every tmux line.
+    open: (hostId: string, sessionId: string) => invoke('attach:open', hostId, sessionId) as Promise<AttachOpenResult>,
+    detach: (attachId: string) => invoke('attach:detach', attachId) as Promise<void>,
+    input: (attachId: string, windowId: string, data: string) =>
+      invoke('attach:input', attachId, windowId, data) as Promise<void>,
+    resize: (attachId: string, columns: number, rows: number) =>
+      invoke('attach:resize', attachId, columns, rows) as Promise<void>,
+    selectWindow: (attachId: string, windowId: string) =>
+      invoke('attach:selectWindow', attachId, windowId) as Promise<void>,
+    newWindow: (attachId: string) => invoke('attach:newWindow', attachId) as Promise<void>,
+    killWindow: (attachId: string, windowId: string) =>
+      invoke('attach:killWindow', attachId, windowId) as Promise<void>,
+    killSession: (attachId: string) => invoke('attach:killSession', attachId) as Promise<void>,
+    renameWindow: (attachId: string, windowId: string, name: string) =>
+      invoke('attach:renameWindow', attachId, windowId, name) as Promise<void>,
+    setJournal: (attachId: string, on: boolean) => invoke('attach:setJournal', attachId, on) as Promise<void>,
+    onEvent: (handler: (event: AttachEvent) => void) => {
+      const listener = (_event: unknown, payload: AttachEvent): void => {
+        handler(payload);
+      };
+      ipcRenderer.on(ATTACH_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(ATTACH_EVENT, listener);
+      };
+    },
+  },
+  onMenuCommand: (handler: (command: MainEvent) => void) => {
+    /*
+     * One listener per command channel. Each listener closes over its own command name and
+     * takes NO parameters, so the IpcRendererEvent is dropped at the boundary: the renderer
+     * is handed a plain string and never a handle on `sender`, `ports`, `senderFrame` or
+     * anything else Electron hangs off an event object.
+     */
+    const subscriptions = MENU_COMMANDS.map((command) => {
+      const listener = (): void => {
+        handler(command);
+      };
+      ipcRenderer.on(command, listener);
+      return { command, listener };
+    });
+
+    // A real unsubscribe, not a no-op: a React effect that remounts must not leave the
+    // previous handler attached and fire twice.
+    return () => {
+      for (const { command, listener } of subscriptions) {
+        ipcRenderer.removeListener(command, listener);
+      }
+    };
+  },
+};
+
+// `exposeInMainWorld` copies functions across the context bridge as proxies; the renderer
+// receives no reference to `ipcRenderer`, to this module's scope, or to anything else here.
+contextBridge.exposeInMainWorld('belayterm', api);

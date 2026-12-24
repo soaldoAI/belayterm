@@ -1,0 +1,213 @@
+# Build installers for all three platforms on a version tag and attach them to a DRAFT release.
+#
+# Draft, not published: a human looks at the artifacts before anyone can download them. The
+# release notes say the builds are unsigned, because they are — see the TODO(signing) blocks.
+#
+# NOT CONFIGURED HERE, DELIBERATELY: code signing and notarisation. Signing identities are
+# credentials, and CLAUDE.md security rule 1 plus the Phase 1 brief put that decision with the
+# repository owner. This workflow references no secret except the GITHUB_TOKEN that Actions
+# provides automatically. Until signing is configured, macOS users will see Gatekeeper's
+# "unidentified developer" dialog and Windows users will see SmartScreen.
+#
+# This workflow has never been executed. It was written offline and validated by parsing the YAML
+# and by checking the electron-builder targets already declared in package.json.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  # By hand, on any branch: builds and smoke-tests the installers WITHOUT making a release, so
+  # an installer change can be checked on real macOS and Windows before it is tagged.
+  workflow_dispatch:
+
+permissions:
+  # Needed only by the final job, to create the draft release.
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installers:
+    name: installers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Targets come from the `build` block in package.json, so this file does not get a
+          # second, drifting copy of them:
+          #   mac   -> dmg (arm64 + x64)
+          #   win   -> nsis (x64 + arm64)
+          #   linux -> AppImage + deb
+          - os: macos-latest
+            platform: macos
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Cache the Electron and electron-builder downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: builder-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            builder-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The same gates as CI. A tag should not be able to ship something that would have failed
+      # on a pull request.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build the installer
+        env:
+          # No signing identity is ever given to this workflow: the owner's certificates and
+          # keys are never stored in GitHub, not even as repository secrets (the repository is
+          # to be public). Signed, notarised builds are made on the owner's own machine.
+          # So nothing is discovered here, and the build needs no credentials at all.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        # macOS: seal the finished app with an AD-HOC signature ("-": no certificate, no key).
+        # Without it the bundle keeps Electron's own linker signature, which no longer matches
+        # the renamed, resourced app; a downloaded copy then reads as "damaged and can't be
+        # opened" on Apple silicon (first installer smoke test: "code has no resources but
+        # signature indicates they must be present").
+        #
+        # And WITHOUT the hardened runtime. Its library validation admits only code from the
+        # app's own Team ID, and an ad-hoc seal has none, so a real Mac refuses to load the
+        # app's own Electron Framework: "mapping process and mapped file (non-platform) have
+        # different Team IDs" (first tester, macOS 26.7, 2026-12-23). GitHub's runners do not
+        # enforce it, so the smoke test checks the flag instead. The hardened runtime stays on
+        # in package.json for a build signed with a real Developer ID, where it belongs.
+        run: npm run package -- -c.extraMetadata.belaytermCommit=${{ github.sha }} ${{ runner.os == 'macOS' && '-c.mac.identity=- -c.mac.hardenedRuntime=false' || '' }}
+
+      # Install what was just built, start the INSTALLED app, and check its window (test/smoke).
+      # Before anything is uploaded: an installer that does not install and start never ships.
+      - name: Prepare Linux for the smoke test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+
+      - name: Smoke-test the installer
+        run: node test/smoke/installed.mjs release smoke-out
+
+      - name: Keep the smoke test's screenshot and app log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.platform }}
+          path: smoke-out/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Collect the installers
+        shell: bash
+        run: |
+          mkdir -p upload
+          # Installer extensions only: no blockmaps, no latest*.yml (there is no auto-update),
+          # no unpacked directories.
+          find release -maxdepth 1 -type f \
+            \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
+            -exec cp {} upload/ \;
+          ls -l upload
+
+      - name: Upload the installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.platform }}
+          path: upload/*
+          if-no-files-found: error
+          retention-days: 7
+
+  draft-release:
+    name: draft release
+    needs: installers
+    # Only a version tag makes a release; a run started by hand only builds and tests.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Download every platform's installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: artifacts
+          merge-multiple: true
+
+      # `gh` ships on the runner, so this needs no third-party action — one fewer dependency in
+      # the release path (CLAUDE.md: "Dependencies are a liability").
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A while-read loop rather than `mapfile`, which bash 3.2 (still the default on a
+          # macOS workstation someone might debug this on) does not have.
+          files=()
+          while IFS= read -r installer; do
+            files+=("$installer")
+          done < <(find artifacts -type f | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo 'No installers were downloaded.' >&2
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          notes=$(cat <<'NOTES'
+          belayterm is a desktop app for opening, watching and keeping tmux sessions on your SSH hosts.
+
+          ## Install
+
+          | | Download | First run |
+          |---|---|---|
+          | **Mac, Apple chip** (M1 and later) | `belayterm-mac-arm64.dmg` | Drag belayterm to Applications. The first time macOS says it "could not verify" the app: click **Done**, then **System Settings → Privacy & Security → Open Anyway**. |
+          | **Mac, Intel** | `belayterm-mac-x64.dmg` | The same. |
+          | **Windows 10 / 11** | `belayterm-windows-setup.exe` | If SmartScreen warns, choose **More info → Run anyway**. |
+          | **Linux** | `belayterm-linux-amd64.deb` (Debian, Ubuntu) or `belayterm-linux-x86_64.AppImage` | `sudo apt install ./belayterm-linux-amd64.deb` |
+
+          belayterm reads your existing `~/.ssh/config` and uses your SSH agent. It does not store keys or passwords.
+
+          ## Why the warnings
+
+          These installers are **not signed with a paid certificate**. The macOS app carries an ad-hoc seal, so the system can tell whether it has been altered. Signing keys are never stored in GitHub, so any signed builds will be made off GitHub.
+
+          Every installer here was installed, started and checked by the release workflow before upload: window, host list, sandboxed renderer, no errors. On Windows the check also uninstalls it.
+
+          ## Before you rely on it
+
+          belayterm can reach every host you give it. Everything privileged happens in the main process, behind the channels enumerated in `src/shared/ipc.ts`. Each channel validates its input.
+          NOTES
+          )
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --title "belayterm $GITHUB_REF_NAME" \
+            --notes "$notes" \
+            "${files[@]}"

@@ -1,0 +1,5 @@
+user alice
+hostname mh.example.org
+port 2500
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

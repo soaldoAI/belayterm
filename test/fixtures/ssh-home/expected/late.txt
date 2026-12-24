@@ -1,0 +1,6 @@
+user alice
+hostname late.example.com
+port 2600
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
+proxyjump bastion

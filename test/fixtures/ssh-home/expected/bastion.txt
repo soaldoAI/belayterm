@@ -1,0 +1,5 @@
+user alice
+hostname bastion.example.com
+port 2022
+identitiesonly no
+identityfile ~/.ssh/keys/everyone

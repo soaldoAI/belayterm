@@ -1,0 +1,60 @@
+/* The three panes of DESIGN §4.1: sidebar | (header / tabs / terminal). */
+
+.bt-app {
+  display: grid;
+  grid-template-columns: var(--bt-sidebar-width) minmax(0, 1fr);
+  /* One row, exactly the window: a pane that outgrows it scrolls inside itself, never the app. */
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+  /* The containing block for absolutely positioned descendants, so overflow: hidden clips them too. */
+  position: relative;
+}
+
+.bt-main {
+  display: grid;
+  /* `auto auto 1fr` and `minmax(0, …)` on the row that scrolls: without the minmax the
+     terminal's content would push the grid taller than the window instead of scrolling. */
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  background: var(--bt-bg);
+}
+
+/*
+ * Pinned to their rows. The tab strip is not rendered when nothing is attached, and without
+ * this the terminal slid up into the tab strip's `auto` row and shrank to its text, leaving
+ * the rest of the window blank (found by the UI test, test/e2e).
+ */
+.bt-main > .bt-session-header {
+  grid-row: 1;
+}
+
+.bt-main > .bt-terminal {
+  grid-row: 3;
+}
+
+/*
+ * Below roughly a 13" window the fixed sidebar starts eating the terminal, so it narrows
+ * before anything else does. It never hides itself at any width — a hidden host list is the
+ * whole product — so the only thing that hides it is the user asking, via View →
+ * Toggle Sidebar.
+ */
+@media (max-width: 60rem) {
+  .bt-app {
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+  }
+}
+
+/*
+ * View → Toggle Sidebar (MAIN_EVENTS, `menu:toggleSidebar`). `display: none` rather than
+ * unmounting, for two reasons: it takes the whole subtree out of the tab order, so focus
+ * cannot land on an invisible host row; and the sidebar keeps its state, so toggling back
+ * does not re-expand hosts the user had collapsed.
+ */
+.bt-app[data-sidebar='hidden'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bt-app[data-sidebar='hidden'] .bt-sidebar {
+  display: none;
+}

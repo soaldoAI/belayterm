@@ -1,0 +1,183 @@
+# belayterm test fixture — an invented ~/.ssh/config.
+#
+# Nothing here is a real host. Names are example.com / example.org, addresses are 10.0.0.x and
+# the user is alice (CLAUDE.md, Code conventions). The EXPECTED output for every alias in
+# ../aliases.txt is captured from a real OpenSSH by ../capture.sh — do not hand-edit it.
+
+Include conf.d/*.conf
+Include missing-file.conf nothing-here/*.conf
+
+# --- a plain block, with a comment in the middle of it ---------------------------------
+Host web
+    HostName web.example.com
+    # a comment in the middle of the block
+    User alice
+    Port 2222
+    IdentityFile ~/.ssh/keys/web_ed25519
+
+# --- '=' separators, mixed-case keywords, quoted values --------------------------------
+HOST db
+  hostname=db.example.com
+  USER = "alice"
+  Port=5022
+  IdentityFile "~/.ssh/keys/db key"
+
+# --- two aliases on one line, a trailing comment, and a %h token -----------------------
+Host alpha beta   # two names, one block
+    HostName %h.example.com
+    User deploy
+
+# --- duplicate Host blocks: the first value obtained wins ------------------------------
+Host dup
+    HostName first.example.com
+
+Host dup
+    HostName second.example.com
+    User deploy
+    Port 2200
+
+# --- an exception that must come BEFORE the wildcard block it opts out of --------------
+Host direct.internal.example.com
+    ProxyJump none
+
+# --- wildcard with a negated pattern -------------------------------------------------
+Host *.internal.example.com !bastion.internal.example.com
+    ProxyJump bastion
+    User ops
+
+Host bastion
+    HostName bastion.example.com
+    User alice
+    Port 2022
+
+Host app1.internal.example.com app2.internal.example.com
+    Port 22
+
+Host bastion.internal.example.com
+    HostName 10.0.0.5
+
+# --- ProxyJump chains ------------------------------------------------------------------
+Host deep
+    HostName 10.0.0.30
+    ProxyJump bastion,alice@10.0.0.20:2200
+
+Host inner
+    HostName 10.0.0.40
+    ProxyJump deep
+
+Host uri-jump
+    HostName 10.0.0.41
+    ProxyJump ssh://alice@10.0.0.21:2201
+
+# --- chains that must be refused, or must NOT be ----------------------------------------
+# OpenSSH does not detect a loop; it just recurses until something gives. belayterm has to.
+Host loop-a
+    HostName 10.0.0.60
+    ProxyJump loop-b
+
+Host loop-b
+    HostName 10.0.0.61
+    ProxyJump loop-a
+
+# The first hop's own config is honoured, so its ProxyCommand carries the whole route.
+Host via-legacy
+    HostName 10.0.0.62
+    ProxyJump legacy
+
+# A LATER hop is reached through the one before it; its own ProxyCommand is not consulted.
+Host second-hop
+    HostName 10.0.0.63
+    ProxyJump bastion,legacy
+
+# --- IdentitiesOnly: yes/no, first value wins -----------------------------------------------
+Host keys-only
+    HostName 10.0.0.71
+    IdentitiesOnly yes
+    IdentityFile ~/.ssh/keys/only
+
+Host keys-only keys-default
+    IdentitiesOnly no
+
+# --- ProxyCommand: the value is the raw rest of the line -------------------------------
+Host legacy
+    HostName legacy.example.com
+    ProxyCommand ssh -W %h:%p "bastion"   # not a comment: part of the command
+
+Host both
+    HostName both.example.com
+    ProxyCommand nc %h %p
+    ProxyJump bastion
+
+Host jump-then-command
+    HostName jtc.example.com
+    ProxyJump bastion
+    ProxyCommand nc %h %p
+
+# --- agent selection, and IdentityFile accumulating ------------------------------------
+Host agent-custom
+    HostName 10.0.0.50
+    IdentityAgent ~/.agent/custom.sock
+    IdentityFile ~/.ssh/keys/a
+    IdentityFile ~/.ssh/keys/b
+
+Host agent-none
+    HostName 10.0.0.51
+    IdentityAgent none
+
+Host agent-env
+    HostName 10.0.0.52
+    IdentityAgent SSH_AUTH_SOCK
+
+# --- an Include inside a Host block is conditional on that block -----------------------
+Host staged
+    Include extra/staged.conf
+    Port 2400
+
+# --- Match -----------------------------------------------------------------------------
+Host mh
+    HostName mh.example.org
+
+Match host *.example.org
+    Port 2500
+
+Match originalhost by-original
+    HostName original.example.com
+
+Match user deploy host first.example.com
+    IdentityFile ~/.ssh/keys/deploy
+
+Match localuser alice host 10.0.0.5?
+    User agentuser
+
+Match !host *.example.com,*.example.org,10.0.0.* !originalhost bastion
+    Port 2600
+
+# belayterm never runs a command out of a config file, so it cannot evaluate this block and
+# DELIBERATELY disagrees with OpenSSH about exec-host. The test names that divergence.
+Host exec-host
+    HostName exec.example.com
+    Port 2650
+
+Host exec-port
+    HostName exec.example.com
+
+Match host exec.example.com exec "true"
+    Port 2700
+    User execuser
+
+Host late
+    HostName late.example.com
+
+# "final" asks for a second pass over the whole file. Values from the first pass still win,
+# so User here loses to "Host *" below, while ProxyJump — set nowhere else — takes effect.
+Match final host late.example.com
+    User finaluser
+    ProxyJump bastion
+
+Match all
+    IdentityFile ~/.ssh/keys/everyone
+
+# --- defaults, last so that anything above wins ----------------------------------------
+Host *
+    User alice
+    Port 22

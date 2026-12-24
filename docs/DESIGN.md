@@ -1,0 +1,565 @@
+# belayterm — design
+
+**Status:** draft for review · **Date:** 2026-12-21 · **Licence:** MIT
+
+A desktop app for connecting to remote hosts and working in their tmux sessions.
+**macOS, Windows and Linux.** One window, several hosts, many sessions — and it tells you
+which of them have an AI coding agent waiting on you.
+
+*Belay*: the climbing term for holding the rope so the climber cannot fall. The server holds
+your work; this is how you reach it.
+
+---
+
+## 1. The problem
+
+tmux already solves persistence: shells and running processes survive your laptop shutting
+down. What is missing is a decent way to *see and reach* them.
+
+Today you either:
+
+- memorise `ssh host -t 'tmux attach -t name'` per host, or
+- use iTerm2's tmux integration — excellent, but **macOS only** and bound to **one tmux server
+  at a time**, or
+- run a TUI session picker *on each server separately*.
+
+None of these shows you "here is every tmux session I have, across every host, pick one".
+
+### Why nothing already does this
+
+Surveyed 2026-12-21. Every dedicated desktop tmux GUI found was either brand new with no
+users, or archived:
+
+| Project | Stars | Created | State |
+|---|---:|---|---|
+| `viewtools-app/tmux-deck` | 0 | Dec 2026 | days old |
+| `InventoWise/imux` | 0 | Dec 2026 | days old |
+| `t0mrg/TMacs` | 1 | Nov 2026 | weeks old |
+| `iddogino/relay` | 0 | Aug 2026 | stale |
+| `SecureCMD/tmux-opener` | 0 | Oct 2026 | one commit |
+| `semantic-craft/mac-tmux-kit` | 78 | Jun 2026 | **archived** |
+
+The concept keeps being attempted and abandoned. The opportunity is to actually maintain one.
+
+---
+
+## 2. Non-goals
+
+- Replacing tmux, or persistence invented in the client.
+- A credential vault, or any cloud sync.
+- Terminal sharing / collaboration.
+- Being anyone's primary *local* terminal.
+
+---
+
+## 3. Architecture
+
+```
+┌─────────────────────── Electron main (Node, privileged) ───────────────────────┐
+│                                                                                │
+│   ssh-config parser ──► host list                                              │
+│   ssh2 client  ──────► per-host connection pool                                │
+│   tmux adapter ──────► list-sessions / list-windows / attach (control mode)     │
+│   keychain/agent ────► never stores secrets itself                             │
+│                                                                                │
+└───────────────────────────────┬────────────────────────────────────────────────┘
+                                │  narrow, enumerated IPC (contextBridge)
+                                │  every handler validates input
+┌───────────────────────────────┴────────────────────────────────────────────────┐
+│                        Renderer (sandboxed, no Node, no fs)                     │
+│   React UI · xterm.js terminals · zero direct access to keys or sockets         │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Why the terminal lives in the renderer but the transport does not:** xterm.js only needs a
+byte stream. Keys, sockets and the filesystem stay in main. A renderer compromise then yields
+a view of the session, not the keys to the fleet.
+
+### Talking to tmux
+
+Two mechanisms, deliberately:
+
+- **Discovery** — plain commands over SSH, cheap and stateless:
+  `tmux -u list-sessions -F '#{session_id}|#{session_windows}|#{session_attached}|#{session_created}|#{session_activity}|#{session_name}'`.
+  Run when a host connects, when the window regains focus and on "Refresh sessions", and
+  parsed into typed structs. Three things the first sketch here (`\t` between fields) got
+  wrong, found by capturing real tmux 3.1c–3.5a (`test/fixtures/tmux`):
+  - every version prints a **tab** in `-F` output as `_`, so the separator is `|`, and the
+    name goes last because it may contain `|` itself;
+  - without `-u`, a server whose SSH session has no UTF-8 locale prints `_` for every
+    non-ASCII byte of a name;
+  - an SSH command runs in a non-interactive shell, which on macOS has no Homebrew on PATH,
+    so `tmux` is looked for in `/opt/homebrew/bin` and `/usr/local/bin` too — without
+    changing PATH. (Verified against a real macOS host, where a plain `ssh <host> tmux ls` is "command not found".)
+
+  Each command is a fixed template in `src/main/tmux/commands.ts`, handed to the remote
+  login shell as `sh -c '<script>'` so bash, zsh, fish and tcsh all pass it to `sh`
+  unchanged. The only variable part is a **new session's name**, which main holds to
+  `[A-Za-z0-9_-]`, 1–64 characters, before it is used. Sessions are addressed by tmux's
+  `$id`, never by name: tmux escapes odd names, so a printed name is display text.
+- **Attachment** — **tmux control mode**. The server then emits a structured protocol
+  describing windows and output, which we map onto native tabs. This is the same mechanism
+  iTerm2 uses, and the reason it feels native rather than like a screen-scrape. As built
+  (phase 4), checked against real tmux 3.1c, 3.2a, 3.4 and 3.5a
+  (`test/fixtures/tmux/control-tmux-*.txt`):
+  - `tmux -u -C attach-session -t "$1"` over an SSH exec channel **with no pty** — single
+    `-C`, since nothing on our side is a terminal for tmux to switch modes on. The session
+    `$id` travels as a positional parameter outside the `sh -c` script, so `$` reaches tmux
+    intact; it is checked against `^\$\d{1,9}$` in the IPC handler, the registry and the
+    command builder.
+  - **Starting and naming sessions (0.1.7).** "+ New session" starts one at once with the
+    first free `session-N` and opens it — naming first is in the host's menu ("New session
+    with a name…"). A session is renamed from its name in the header, or from its row's
+    right-click menu (or F2): `rename-session -t "$1" <name>` over the connection already
+    open, the `$id` again a positional parameter and the name held to `parseSessionName`, as
+    for `new-session`. tmux refuses a name another session has (`duplicate session`), and the
+    field stays open with that reason.
+  - **Renaming a tab** (double-click, right-click, or F2) renames the tmux window — `rename-window -t @N
+    '<name>'`, which also stops tmux auto-renaming it after the running program. Names are
+    letters, digits, spaces, `. _ -`, up to 64, no space at either end; single-quoted, tmux
+    3.1c–3.5a take them literally (even `a;b`, checked). The tab changes when tmux reports the
+    rename, so it always shows what tmux has.
+  - Everything belayterm writes to tmux is one of nine builders in
+    `src/main/tmux/control-commands.ts`, taking only ids tmux itself reported. **Keystrokes
+    are sent as `send-keys -H` hex**, so no typed byte can become tmux syntax.
+  - A new tab starts from `capture-pane -p -e -S -2000` plus the cursor position: up to 2,000
+    lines of the pane's history, then its screen. So it is never blank, and what ran before
+    it was opened can be scrolled back to with the wheel (0.1.7; before that, only the last
+    screen came, and a reopened session had nothing to scroll to). tmux prints every screen
+    row, blanks included, so the screen is always the last pane_height lines (3.1c–3.5a,
+    fixtures). `%output` for a pane is forwarded only after that snapshot, which already
+    contains it.
+  - Copy and paste are xterm.js's own: a mouse selection is copied by Edit → Copy (⌘C), and
+    Edit → Paste (⌘V) types the clipboard into the pane, bracketed when the program asked
+    for it. The page never reads the clipboard by itself. Both are checked in the e2e run.
+  - A split window shows its **active pane** and says so; switching panes is the user's tmux
+    prefix. Drawing tmux's layout natively is deferred.
+  - **tmux 3.1c never sends `%exit`**, not even when its session is killed. On every
+    `%sessions-changed` main asks `list-sessions` again over the same connection and ends the
+    attachment if its session is gone. 3.2+ also sends `%exit`.
+  - The renderer holds an opaque random `attachId`, never a pane id, host address or command.
+  - The terminal is xterm.js 6 with its DOM renderer: no WebGL, no workers. Its colours come
+    from the design tokens (`--bt-term-*`, Tokyo Night / Tokyo Night Day, `minimumContrastRatio`
+    4.5); the font is JetBrains Mono, bundled. The UI font is Inter, bundled. Both are OFL;
+    licences in `public/licenses/`.
+
+Control mode is the harder path and the one that makes the product worth building. A naive
+client that just pipes `tmux attach` into xterm.js cannot offer tabs, previews or layout.
+
+---
+
+## 4. Wireframes
+
+### 4.1 Main window
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│  belayterm                                                           ─  □  ✕     │
+├────────────────────┬─────────────────────────────────────────────────────────────┤
+│  HOSTS         [+] │  box · dev                      [journal] [detach] [kill]   │
+│                    ├──────┬──────┬──────────────┬───────────────────────────────┤
+│ ● box          3   │ edit │ logs │ build        │  +                            │
+│   ├ dev        3   ├──────┴──────┴──────────────┴───────────────────────────────┤
+│   └ agent      1   │ alice@box:~/src$ ls                                         │
+│                    │ api  web  docs                                              │
+│ ○ staging      —   │ alice@box:~/src$ █                                          │
+│ ○ web          —   │                                                             │
+│ ● gpu          1   │                                                             │
+│   └ main       1   │                                                             │
+│                    │                                                             │
+│ ○ bastion      —   │                                                             │
+│                    │                                                             │
+├────────────────────┤                                                             │
+│ ● online ○ offline │                                                             │
+└────────────────────┴─────────────────────────────────────────────────────────────┘
+   sidebar: hosts and      main: native tabs, one per tmux window in the attached
+   their tmux sessions     session. Terminal is xterm.js.
+```
+
+The left column is the thing that does not exist elsewhere: **sessions from several hosts in
+one list.** Offline hosts stay visible and greyed rather than disappearing, so the list is
+stable to navigate.
+
+The wireframe's two-state legend was a sketch. A host is in one of five states, each with its
+own glyph *and* word so that colour is never the only signal:
+
+| State | Meaning |
+|---|---|
+| idle | In the config, never asked to connect. Nothing is contacted until the user asks. |
+| connecting | An attempt is in flight |
+| connected | Authenticated, host key trusted |
+| failed | We reached a decision and it was no: host key, agent, auth, unsupported proxy |
+| offline | We could not reach it: name not found, refused, unreachable, timed out, lost |
+
+`failed` and `offline` carry a reason from a fixed list (`HostStateReason` in
+`src/shared/ipc.ts`). The renderer turns the code into words; no error text from the network
+or from a library crosses the IPC boundary, because that text can contain a hostname.
+
+**Sessions by project folder (0.1.9, RTM F-27).** Each session is listed under the folder it
+was started in: host, then folder, then sessions. The folder is tmux's `session_path`. tmux
+3.1c always prints that empty, so there it is the folder of the session's current pane. Both
+are asked for in the same call as the session list. A home folder is shown as `~`, so the
+remote username stays off screen. The row shows the folder's last part (`belayterm`) and its
+tooltip the whole path. A host whose sessions all share one folder stays flat, because a
+level holding every session is one more click for nothing. Sessions tmux gave no usable
+folder for (one with a newline in its path, say) go under **Other**, last.
+
+### 4.2 Add host
+
+Built 2026-12-23. `~/.ssh/config` stays the one format, so a host added here works in
+`ssh`, VS Code and everything else too, and anything `ssh` can reach belayterm can reach.
+
+```
+┌──────────────────────────── Add host ─────────────────────────────┐
+│ [ Server ][ Via jump host ][ AWS ][ Google Cloud ]                 │
+│ An EC2 instance through AWS Session Manager, with no SSH port …    │
+│                                                                    │
+│ Name        [ my-ec2              ]  Instance id [ i-0123…       ] │
+│ Region      [ ap-southeast-2      ]  AWS profile [ (optional)    ] │
+│ User        [ ubuntu              ]  Key file    [ (optional)    ] │
+│                                                                    │
+│ Will be added to ~/.ssh/belayterm.conf                             │
+│ ┃ Host my-ec2                                                      │
+│ ┃     HostName i-0123456789abcdef0                                 │
+│ ┃     User ubuntu                                                  │
+│ ┃     ProxyCommand aws ssm start-session --target %h …             │
+│ The first time, belayterm also adds `Include belayterm.conf` …     │
+│                                                                    │
+│ ▸ Not sure what to fill in? Ask an AI                              │
+│                                     [ Cancel ]  [ Add host… ]      │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+- **Templates, not free text.** Plain server, via a jump host (`ProxyJump`), AWS Session
+  Manager, Google Cloud IAP. The page sends fields; main checks each (`host-files.ts`) and
+  builds the block. Nobody types a ProxyCommand: the two cloud ones are fixed strings with
+  checked values in them. Azure Bastion waits until its `az` command is verified.
+- **Its own file.** Hosts go to `~/.ssh/belayterm.conf`, appended, 0600. The first time,
+  one line — `Include belayterm.conf` — goes at the **top** of `~/.ssh/config` (below a
+  `Host` line it would only apply inside that block), after a backup copy
+  (`config.belayterm-backup-<time>`); the user's own lines stay byte for byte.
+- **The user sees the exact text twice**: live in the form (main's text, not a guess), and
+  in main's native confirmation dialog, which the page cannot click. Cancel is the default.
+- **Ask an AI.** The dialog gives a request to paste into any assistant, asking for exactly
+  the shape belayterm reads back. The answer is pasted in, parsed by main into the same
+  fields, and shown in the form; anything the templates cannot say (`LocalCommand`, another
+  ProxyCommand, `Match`, two hosts) is refused with the reason. Nothing is sent anywhere by
+  belayterm: the user chooses which assistant, if any.
+- Keys are only ever named by path. belayterm never stores a key, passphrase or password.
+
+### 4.3 The close-affordance problem
+
+The single most likely way a user loses work. Closing a tab in iTerm2's integration **kills
+the remote tmux window**. We make the distinction explicit and default to the safe option:
+
+```
+┌──────────── Close "logs"? ───────────────┐
+│                                          │
+│  This tab is a tmux window on box.       │
+│                                          │
+│  (•) Detach  — keep it running on the    │
+│                server, just close here   │
+│  ( ) Kill    — end the window and        │
+│                everything running in it  │
+│                                          │
+│  ☐ Don't ask again for detach            │
+│                                          │
+│          [ Cancel ]  [ Close ]           │
+└──────────────────────────────────────────┘
+```
+
+### 4.3½ Settings
+
+One dialog, two sections. **Appearance** is a three-way switch that does exactly what View →
+Appearance does; main owns the value, and each side follows the other. **Connections** is a
+table of every host in `~/.ssh/config` — alias, address, user, port, route, key, status. It
+is read-only on purpose: the config file stays the one place hosts are defined, and only key
+file *names* and a yes/no for `ProxyCommand` cross to the window, never a path or a command.
+
+**Which hosts to show (0.1.10, RTM F-12).** On first start, with hosts in the config,
+belayterm asks: show all N, or choose. Dismissing it means show all, and it asks again next
+time. The answer is `{ all: true }` or a list of aliases, kept in `preferences.json` (0600)
+beside the other two preferences. Nothing in `~/.ssh` changes, and `ssh` works as before. Main
+keeps only aliases that are in the config, so a name typed in cannot show a host added later.
+A host added in belayterm is shown. Settings → Connections has a **Show** box per host and
+**Show all**. With everything hidden, the sidebar says where to change it.
+
+**Edit and remove (0.1.10, RTM F-12b).** A host gets **Edit** in Settings only when belayterm
+added it: one block of `~/.ssh/belayterm.conf`, named once, that reads back field for field
+under the same rules as a pasted host. The form is Add host's, filled from main's own reading,
+with the same checks. Its own name counts as free, the others' as taken. Main's native dialog
+shows the entry before and after. Then main copies the file to a backup (never over an existing
+one), writes the new text beside it, and renames it over. Every other byte of the file is kept,
+and `~/.ssh/config` is never rewritten. Remove works the same way. A host that is connected can
+have its fields edited, which take effect on the next connect, but it cannot be renamed or
+removed until it is disconnected. The host choice follows a rename. Hosts in the user's own
+config stay read-only, and Settings says to edit them there.
+
+**Test (RTM F-12a).** Each row has Test, and the table has Test all, three hosts at a time so
+an agent that confirms each key is not asked a dozen times at once. A test is the sidebar's
+own connect, read from the host's state, then a disconnect if it was not connected before.
+Nothing new crosses to main. The answer is in words, from the same reasons the sidebar uses.
+A failure counts only once the attempt was seen under way, so an earlier attempt's reason is
+never reported as this one's. A failed or offline host shows its reason in the table without
+a test, too.
+
+### 4.4 Menus
+
+```
+File            Edit        View             Session           Help
+────────────    ────────    ─────────────    ──────────────    ──────────────
+New Host…       Undo        Toggle Sidebar   Attach            belayterm Guide
+Import SSH…     Redo        Zoom In          Detach            Keyboard Shortcuts
+─────────────   ────────    Zoom Out         Detach All        Report an Issue
+Preferences…    Cut         Reset Zoom       ──────────────    ──────────────
+─────────────   Copy        ─────────────    New Window        About belayterm
+Close Window    Paste       Full Screen      Rename Session…
+Quit            Select All                   ──────────────
+                Find…                        Kill Window…
+```
+
+Each Session item is enabled only when it applies (0.1.8). The window tells main what is open
+(`window:setSessionMenu`, three booleans) and main rebuilds the menu. **Attach** reopens the
+session last detached in this window, while its host is connected. **Detach**, **New Window**
+and **Rename Session…** need a session open. **Kill Window…** opens the same confirming dialog
+a tab's close does, set to Kill, for the window shown. **Detach All** stays disabled: a window
+holds one session at a time. Off macOS, every Ctrl+Shift+letter pressed in the terminal goes
+to the menu rather than to the program. xterm.js used to send it as Ctrl+letter, so Ctrl+Shift+D
+reached the shell as Ctrl+D, which can log it out.
+
+**Help (0.1.10, RTM F-57).** **belayterm Guide** (F1 off macOS; macOS keeps ⌘? for its own
+Help search, and the sidebar has a Guide link) opens a guide that ships inside the app. It is
+searchable, works offline, and its text matches the installed version. It replaces a
+Documentation link that opened GitHub's 404 for anyone but the private repository's owner.
+**Keyboard Shortcuts** (⌘/ or Ctrl+/) opens it at the shortcuts page, written for the
+keyboard in use (⌘⇧D on a Mac, Ctrl+Shift+D elsewhere). That list and the menu are held
+together by a test: a shortcut the menu lacks, or a menu shortcut the list lacks, fails the
+build. The guide's text (`src/renderer/guide/guide-content.ts`) is plain text, rendered as
+text, and is also the source the AI release will answer questions from (F-57a). Also in 0.1.10:
+**New Host…** opens Add host (it was disabled since before Add host existed), and **Find…** is
+disabled until scrollback search is built (it was enabled and did nothing).
+
+---
+
+## 5. Features
+
+### First release — the minimum that is actually useful
+*("v1" and "v2" below just mean the first public release and the one after it.)*
+
+| # | Feature | Why it matters |
+|---|---|---|
+| 1 | Import hosts from `~/.ssh/config` | Zero-config start; the user already defined their fleet |
+| 2 | Connect via SSH agent | No credential handling of our own |
+| 3 | List tmux sessions per host | The core missing capability |
+| 4 | Attach via control mode, tabs per window | Why this beats a session launcher |
+| 5 | xterm.js terminal, proper keys, copy/paste | Table stakes |
+| 6 | Detach vs kill, clearly distinguished | The work-loss footgun |
+| 7 | Host key verification, blocking on change | Security floor |
+| 8 | File/Edit/View/Session/Help menus, About | A real desktop app |
+| 9 | **Local terminals too**, not just remote | A terminal you cannot use locally is half an app |
+| 10 | **AI agent status per session** | The differentiator — see below |
+| 11 | macOS, Windows and Linux builds in CI | All three have real users on the team |
+| 12 | **Signed installers: .dmg, .exe, AppImage + .deb** | "Download and run", not "clone and build" |
+
+### Second release — once the first is solid
+
+Pane previews in the sidebar · kill sessions from the list · search across scrollback ·
+reconnect-on-wake · per-host colours · `ignore-size` toggle for small screens ·
+Linux build · split panes.
+
+### The differentiator: AI agent awareness
+
+Credit where due — this came from a second opinion (GPT) during review, and it is the reason
+to build this rather than use iTerm2's integration.
+
+Long-running coding agents (Claude Code, Codex, Aider) live in tmux windows for hours. Their
+defining property is that they **stop and wait for you**, and you have no way to know without
+attaching and looking. On a box running several at once that is genuinely painful.
+
+So the sidebar shows, per window, one of:
+
+```
+  ● running        output within the last 30s
+  ◆ awaiting you   no output for N minutes, last line looks like a prompt
+  ✓ finished       process exited 0
+  ✕ failed         process exited non-zero
+  ○ idle shell     just a shell, nothing running
+```
+
+**How, without being clever about it:** tmux already exposes what we need —
+`#{pane_current_command}`, `#{pane_dead}`, `#{pane_dead_status}`, and pane content via
+`capture-pane`. Poll cheaply on the discovery connection; classify in the main process.
+
+**As built (2026-12-23, `src/main/tmux/agent-status.ts`):** one script per refresh runs on the
+host's existing connection: the server's clock, `list-panes -a` (command, dead, exit status,
+`window_activity`) and the last four non-blank lines of each window's active pane. The connected
+hosts are asked again every 15 s while the window is on screen, never while it is hidden.
+Rules, per window: dead → finished (exit 0) or failed; a shell whose last line ends like a
+prompt (`$ # % >`) → idle shell; printed within 30 s → running; quiet ≥ 60 s with a question
+on screen → awaiting you; **anything else → no hint**. A question is a last line ending in `?`,
+`:` or an offered choice (`[y/N]`, `(yes/no)` — brackets without a choice, like `(cached)`, are
+not), or, for a program that is not a shell, an input line among the last four (`❯`, `>`, `›`,
+`>>>` at its start). Four lines, not one, because Claude Code's `❯` input line sits above a
+rule and a status bar — reading only the last line, real Claude Code windows got no hint. And
+a real tmux taught that a busy shell script and a script at `read` both report `bash`/`sh`, so
+"it is a shell" alone never means idle. A session shows its most urgent window. The screen
+lines never leave the main process; only the status word does.
+
+**Noticing without being interrupted (phase 7b):** the number of windows awaiting you, across
+connected hosts, is the app icon's badge — the Dock on macOS, launchers that support it on
+Linux, nothing on Windows. No pop-up, no sound. A host that disconnects, fails to list, or
+leaves the config takes its share of the count with it.
+
+**Honesty constraint:** "awaiting you" is a heuristic, not a fact. The UI must never claim
+certainty it does not have — show it as a hint, never as a notification that interrupts, and
+never auto-respond to an agent on the user's behalf.
+
+### Explicitly deferred
+
+Port forwarding · SFTP · serial consoles · Kubernetes · a plugin API · **iOS**.
+
+On iOS specifically: GPT recommended a native macOS + iOS pair. We are deliberately not doing
+that, because the team runs **Linux and Windows** workstations and Electron serves all three
+desktops while Swift serves one. The cost is real and worth stating: **Electron cannot ship to
+iOS.** Blink Shell remains the phone client. If a phone app ever outranks Linux and Windows,
+that is a different product, not a later phase of this one.
+
+---
+
+## 6. Security model
+
+| Concern | Decision |
+|---|---|
+| Private keys | Never read by belayterm. Agent only. On macOS, when the agent lacks a key the host's config names with `IdentityFile` (and its `.pub` shows it is missing), belayterm asks the system's `/usr/bin/ssh-add` to load it — first `--apple-load-keychain` (keys whose passphrase the user keeps in the Keychain, no prompt), then that one file, with the passphrase typed into a native macOS dialog that `ssh-add` itself runs (`resources/askpass-macos`). The passphrase goes dialog → `ssh-add`; it never passes through belayterm, and nothing is saved to the Keychain. One dialog at a time, so hosts sharing a key prompt once. A key with no `.pub` (an AWS `.pem`) has its public half worked out by `/usr/bin/ssh-keygen -y -P ''` — which prints only the public line and fails at once, never prompting, for a key with a passphrase — so it is matched and loaded the same way. This is what makes a host that works with `ssh` in Terminal work here (`src/main/ssh/key-loader.ts`) |
+| Passwords | Not supported in v1. Agent or key only. |
+| Renderer | `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`; served from its own `app://belayterm` origin, never `file://` |
+| IPC | Enumerated channels, input validated per handler, and only from the app's own top-level page |
+| The packaged binary | Electron fuses off: run-as-Node, `NODE_OPTIONS`, `--inspect`; asar integrity on and app loaded only from it |
+| Links | The page cannot open anything outside the app; Help-menu links are fixed and checked in main |
+| Host keys | Verified against the user's `known_hosts`; changed, revoked **and unknown** all block. An unknown key is trusted only through the explicit, native-dialog step below — see below |
+| Writing to `~/.ssh` | One module (`host-files.ts`): append a host to `belayterm.conf`; put one `Include` line on top of `config` (after a backup); append one `known_hosts` line; and (0.1.10) rewrite or remove ONE block of `belayterm.conf`, belayterm's own file, after a backup. `config` itself is never rewritten; nothing is deleted; files 0600, `~/.ssh` 0700; each write only after the user's yes in a native dialog main owns (§4.2, §4.3½) |
+| Commands in ssh config | `ProxyCommand` runs when connecting, as `ssh` runs it; `Match exec` **never** runs, and a host it might apply to is refused — see below |
+| Commands on the host | Only fixed `tmux` templates (§3), over an already-open connection, no pty; the renderer inputs that reach one are a session name limited to `[A-Za-z0-9_-]` and a session `$id` |
+| Attached sessions | The renderer names an attachment by an opaque random id and a window by the id tmux reported; keystrokes become `send-keys -H` hex into the pane main chooses; ≤ 64 KiB a call, ≤ 32 attachments. Every attachment is detached — never killed — on reload, crash, window close and quit |
+| Session journal (§8 7c) | Off until the user turns it on, per session. It writes **on the host**, never on this machine: tmux's `pipe-pane` appends each pane's output to `<pane's folder>/.belayterm/journal/…`, folder 0700 and files 0600, in a `.belayterm/` that ignores itself in git; each file stops at 128 MiB (`ulimit -f`). The renderer sends only on/off; the command and the path are one fixed template in main (`control-commands.ts`), with no `'`, `"`, `$` or backslash in it. Hooks sit in one numbered slot (`[77]`) so the user's own hooks stay, and turning it off removes only that slot. A journal holds whatever the panes printed — secrets shown on screen included — so the switch's text says where it goes |
+| Terminal styling | xterm.js adds `<style>` elements at run time. The CSP admits them only with a **nonce made for each page load** by the `app://` handler (a build without the nonce placeholder gets no nonce: fail closed). Style *attributes* are allowed (`style-src-attr 'unsafe-inline'`) because xterm colours 24-bit and contrast-lifted cells with them; they cannot run script, and every way CSS could fetch is still `'self'` only. Fonts are never inlined as `data:` |
+| Telemetry | None |
+| Updates | Nothing installs itself. Once at start (after 15 s) and then every four hours, main makes **one** request of its own: `GET` GitHub's public latest-release API for this repository, no cookies, no credentials, a fixed `User-Agent: belayterm`, redirects refused, 1 MiB cap (`src/main/update-check.ts`). Only a final release's `x.y.z` is read from the answer; a newer one shows a corner notice whose buttons send main the word `download` or `notes`, and main opens a github.com URL it builds from fixed strings and that number — never a link from the answer. Help → Check for Updates… runs it once by hand, and so does opening About while the check is on (About shows "Download x.y.z" or "You have the latest version"; with the check off it asks only on "Check now"). Switched off in Settings, it makes no request at all. Installing in place waits for signed, notarised builds (CLAUDE.md rule 4) |
+| Logs | Never contain hostnames, usernames or key material |
+
+### Host keys: fail-closed, trusted only by the user
+
+The roadmap first put host-key handling in phase 5. It moved to phase 2, because the SSH
+library accepts **any** host key when no verifier is supplied, and a phase that connects
+without verifying would have shipped exactly the silent accept rule 5 of `CLAUDE.md` forbids.
+
+- The key a server presents is checked against `~/.ssh/known_hosts` and `known_hosts2`
+  (hashed names, `[host]:port`, wildcards, negation, `@revoked`).
+- **Changed** and **revoked** keys block and raise a dialog whose only button is
+  "OK — not connected". There is no "connect anyway".
+- **Unknown** hosts also block, and a plain connect sends them nothing — not even a
+  ProxyCommand runs. Trust on first use is a separate, explicit step (reviewed and approved
+  by the owner, 2026-12-23):
+  1. The sidebar row offers **Check identity and trust…**. Only that click contacts the host,
+     for the key exchange alone, the way `ssh-keyscan` does: the verifier records the key and
+     says no, so ssh2 stops before authentication: no user name, no agent, no key offered.
+  2. Main, not the page, shows a **native** dialog with the key type and the SHA256
+     fingerprint exactly as `ssh-keygen -lf` prints it, and how to check it on the server.
+     Cancel is the default.
+  3. Only on **Trust and connect**, and only if the fingerprint the page sent back is the one
+     main holds and the key is still *unknown* (re-read from disk), main appends one plain
+     line to `~/.ssh/known_hosts`, as `ssh` does when you answer "yes", and connects.
+  A **changed** or revoked key is never offered: there is nothing to trust, only the block.
+  `test/main/ssh-transport-posture.test.ts` pins where, what and when this can write.
+- Every hop of a `ProxyJump` chain is verified separately, under its own name.
+
+Known gaps, all of which fail closed (the host does not connect) rather than open:
+`@cert-authority` host certificates and `CheckHostIP` are not implemented. A host whose
+config sets `HostKeyAlias`, or a `UserKnownHostsFile` / `GlobalKnownHostsFile` other than the
+defaults, is **refused** with its own reason: those change *which* key `ssh` would check, and
+checking the default file instead could accept a key the user's `ssh` would not. A
+`known_hosts` file over 8 MiB is skipped rather than read.
+
+### Config directives that would run a command
+
+`~/.ssh/config` can make `ssh` execute arbitrary shell: `ProxyCommand`, and `Match exec`.
+
+- **`ProxyCommand` runs**, when — and only when — the user connects to that host. Phase 2
+  first refused it; real fleets reach cloud machines through it (`aws ssm start-session`), so
+  refusing it meant those hosts could not be used at all. It is run as `ssh` runs it:
+  `$SHELL -c "exec <command>"` with `%h %p %r %n %u %d %%` expanded (any other token is
+  refused, not guessed). The host key of whatever answers at the far end is still verified,
+  and the check that a key is on record happens **before** the command is started. Its
+  stderr is discarded, never logged. On macOS, an app opened from the Dock gets a minimal
+  PATH, so the login shell's PATH is read once (only PATH) — the same thing VS Code and
+  Cursor do. The config file it comes from is already refused if anyone but its owner can
+  write to it. Not supported on Windows yet. All of this lives in
+  `src/main/ssh/proxy-command.ts`, the only file in the SSH layer that starts a process.
+- `ProxyJump` is supported, by chaining connections inside the main process.
+- A `Match` block with `exec` (or any criterion we cannot evaluate: `localnetwork`, `tagged`,
+  `command`, `version`, `sessiontype`) is never run and is treated as not matching for
+  reading the config — but a host it might apply to is **refused** at connect time
+  (`match-exec-unsupported`). Such a block often sets the very things that decide where and
+  how to connect (`ProxyCommand`, `HostName`, `User`); connecting without it would mean
+  connecting somewhere other than where `ssh` would.
+
+**Keys:** authentication is still agent-only, and no private key file is ever opened. For
+each `IdentityFile`, the `.pub` file beside it is read so that the agent's matching key is
+offered **first** — and with `IdentitiesOnly yes`, alone — which is what `ssh` does. This
+matters with a full agent: servers hang up after `MaxAuthTries` (6) wrong keys, so offering
+a dozen keys in the agent's own order can fail on a host `ssh` reaches fine. When the named
+key is not in the agent at all, the host says so ("add it with ssh-add") rather than a bare
+"rejected". A key with no `.pub` beside it (typical of AWS `.pem` files) has its public half
+worked out by `/usr/bin/ssh-keygen -y` (every platform but Windows; the system tool reads the
+file the user named, belayterm takes only the public line). A host that names no key prefers
+`ssh`'s defaults, `~/.ssh/id_{rsa,ecdsa,ecdsa_sk,ed25519,ed25519_sk}`, matched by their `.pub`
+files only — they are not loaded or derived, since the user did not point at them. A server
+hanging up mid-login ("Too many authentication failures") is reported as a rejected key, not
+a failed handshake. All three were found on 2026-12-23 against a real fleet with 24 keys in
+the agent.
+
+Other deliberate limits of the phase-2 reader: `IdentityAgent` is honoured; `%`-tokens in `Include`
+paths and `[...]` glob classes are not expanded; a config file with unsafe ownership or
+permissions is refused, as OpenSSH refuses it.
+
+**Stated plainly in the README:** this app can reach every host you add to it. Install it from
+source or a signed release, and read the IPC surface if you are handling production access.
+
+---
+
+## 7. Testing
+
+- **Parsers get fixture-based unit tests** — `~/.ssh/config` (including `Include`, `Match`,
+  `ProxyCommand`), tmux format output, and the control-mode protocol. Fixtures captured from
+  a **real tmux**, never hand-written. The same rule applies to SSH: the expected resolution
+  of every fixture host is the recorded output of a real `ssh -G`, and `known_hosts` lookups
+  are the recorded output of a real `ssh-keygen -F`.
+- **SSH integration tests run against a real `sshd` in Docker** (`npm run test:integration`),
+  including a jump host and a server whose key has changed.
+- **Integration tests run against real tmux in Docker.** A mocked multiplexer proves nothing.
+- **A manual pre-release checklist** for the things automation cannot judge: does a 10,000-line
+  scrollback stay smooth, does ⌘C/Ctrl-C do the right thing, does the app survive the host
+  going away mid-session.
+
+---
+
+## 8. Roadmap
+
+| Phase | Outcome |
+|---|---|
+| 0 | This document reviewed and agreed |
+| 1 | Skeleton: window, menus, About, strict CSP, CI building both platforms |
+| 2 | ssh-config parsing + host list + connect via agent, **with host-key verification** (§6) |
+| 3 | Session discovery and the sidebar, plus **starting a new session** (moved up from the second release: it is what a user does first on a host with none) |
+| 3½ | **Settings** (Preferences…, ⌘,, or ⚙ in the sidebar): Dark / Light / Same as system, and every connection with its address, user, port, route (direct, via jump hosts, proxy command), key file name and status — read-only, from `~/.ssh/config` |
+| 4 | Control-mode attach, tabs, xterm.js — **UI guidance: see [`UI-PHASE4-BRIEF.md`](UI-PHASE4-BRIEF.md)** (terminal theming + bundled fonts). *Done so far:* attach, tabs following tmux's windows, new/kill window, detach/kill session, Tokyo Night (dark) and Tokyo Night Day (light) from the tokens, JetBrains Mono + Inter bundled. *Next:* the remaining schemes and a picker in Settings |
+| 4½ | **Keys like Terminal (macOS):** a key the config names is loaded into the agent from the Keychain, or with a native passphrase prompt (§6) |
+| 5 | Detach/kill semantics; any in-app flow for accepting a new host key; **adding a host by hand** (§4.2), and — wanted by the user, 2026-12-23 — **AI-assisted host setup**. Both must leave `~/.ssh/config` the source of truth and never take a key or passphrase into belayterm |
+| 5½ | **Hosts in Settings, editable** — asked for by the user, 2026-12-23, "something like how Cursor shows it". One place listing every host, from `~/.ssh/config` and the files it includes as well as the ones belayterm added, each opening into an editor of its fields. To decide before building: hosts in `belayterm.conf` are belayterm's own and can be edited in place; a host in the user's own `~/.ssh/config` is today never rewritten (§6, "Writing to `~/.ssh`"), so editing one means either a reviewed, backed-up, line-preserving edit of that block, or "move it to belayterm.conf" with the user's yes. Either is a change to §6 and its posture test, made deliberately, not as a side effect |
+| 6 | Harden, document, MIT licence, publish |
+| 7 | **Agent work** — agreed with the user 2026-12-23, in this order: (a) agent status per window (§5) — *done*; (b) a quiet "waiting for you" notification, never an interrupting one (§5's honesty constraint) — *done*, as the app icon's badge; (c) **session journal**: each window's output saved on the host, in the session's project folder, by tmux's own `pipe-pane`, so it outlives belayterm and the laptop — *done*: a Journal switch in the session header, off by default; on, each pane writes to `<its folder>/.belayterm/journal/<session>-<window>.<pane>-<date>.log` and tmux keeps writing after a detach; panes and windows made later, from anywhere, are journalled by two session hooks. The switch says only what tmux reports (`#{pane_pipe}`), and "2 of 3" when a pane is not writing. Raw output, escape codes and all: `less -R` reads it; a clean-text copy is the snapshot's job (d); (d) **snapshot** of scrollback and layout on demand and on detach, so a session can be *recreated* after a host reboot — the layout and the record, never the processes, and the UI says so; (e) search across scrollback; (f) reconnect on wake — *done*: a dropped connection is retried by itself (after 2, 5, 10, 30 s, then every minute, for up to 15 minutes), at once on waking from sleep, and only for failures a retry can cure — never past a host-key or login refusal; Disconnect stops it. The open session is opened again once the host is back, once per drop, and not if the user disconnected or picked something else meanwhile. It reattaches to the session tmux kept running; it recovers nothing tmux did not keep; (g) session templates (project folder + window layout); (h) per-host colours; (i) starting a stopped cloud server from the sidebar — last, because it needs cloud credentials, which §6 keeps out of belayterm today |
+
+---
+
+## 9. Open questions for review
+

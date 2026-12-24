@@ -1,0 +1,794 @@
+/**
+ * The left column from DESIGN §4.1 — "the thing that does not exist elsewhere: sessions from
+ * several hosts in one list".
+ *
+ * Two rules shape this file:
+ *
+ *  1. The list holds still. Hosts stay in `~/.ssh/config` order whatever their state, and an
+ *     offline host keeps its row rather than vanishing, because a list that re-sorts when a
+ *     host drops moves rows out from under the cursor mid-keystroke.
+ *  2. It is a real tree, not a list of buttons: arrow keys move, Left/Right collapse and
+ *     expand, Enter connects a host or attaches a session, and exactly one row is in the tab
+ *     order at a time (the roving tabindex pattern) so Tab still steps *past* the sidebar
+ *     into the terminal.
+ *
+ * The connection state on each row is main's, shown as received. Nothing here sets a host to
+ * "connected": that word on screen means the main process verified the host key.
+ */
+
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { FocusEvent, JSX, KeyboardEvent } from 'react';
+import type { SessionListResult } from '../../shared/ipc';
+import { describeReason, HOST_STATE_GLYPH, HOST_STATE_LABEL, isHostKeyAlarm, SESSION_PROBLEM_TEXT } from '../hostStatus';
+import type { Host, TmuxSession } from '../types';
+import { groupByFolder } from '../hosts-folders';
+import { AgentStatusHint } from './AgentStatusHint';
+import { HostContextMenu } from './HostContextMenu';
+import { NewSessionForm } from './NewSessionForm';
+import { SessionNameEditor } from './SessionNameEditor';
+import './Sidebar.css';
+
+interface SidebarProps {
+  hosts: Host[];
+  /**
+   * The open session, by host AND session: tmux session ids (`$3`) are only unique within one
+   * tmux server, and two config entries for the same machine list the same ids.
+   */
+  selected: { hostId: string; sessionId: string } | null;
+  onSelectSession: (session: TmuxSession, host: Host) => void;
+  /** Asks main to connect. The row does not change until main says the attempt has begun. */
+  onConnectHost: (host: Host) => void;
+  onDisconnectHost: (host: Host) => void;
+  /** Ask a connected host for its tmux sessions again. */
+  onRefreshSessions: (host: Host) => void;
+  /** Start a detached tmux session on a connected host (phase 3). */
+  onCreateSession: (host: Host, name: string) => Promise<SessionListResult>;
+  /** "+ New session": start one at once with a free name, and open it. Named later, if at all. */
+  onQuickSession: (host: Host) => void;
+  onRenameSession: (host: Host, session: TmuxSession, name: string) => Promise<SessionListResult>;
+  /** Shown in place of the tree when there is nothing to list, saying why. */
+  emptyNote: string | null;
+  onShowAbout: () => void;
+  /** Help → belayterm Guide (RTM F-57). Optional so older test harnesses need not pass it. */
+  onShowGuide?: () => void;
+  /** The Settings page: appearance, and every connection's details. */
+  onShowSettings: () => void;
+  /** Opens the Add host dialog. */
+  onAddHost: () => void;
+  /** Whether this window can add hosts at all (a bridge that has Add host). */
+  canAdd: boolean;
+  /** For a server not seen before: main looks up its key and asks the user. */
+  onTrustHost: (host: Host) => void;
+  /** Per host id, what came of the last "Check identity" (when it could not ask). */
+  trustNotes: ReadonlyMap<string, string>;
+}
+
+/** A host with no live or pending connection: activating its row starts one. */
+function canConnect(host: Host): boolean {
+  return host.state === 'idle' || host.state === 'failed' || host.state === 'offline';
+}
+
+function canDisconnect(host: Host): boolean {
+  // While it reconnects by itself, Disconnect is how the user says "stop trying".
+  return host.state === 'connecting' || host.state === 'connected' || host.reason === 'reconnecting';
+}
+
+/** The count beside a host. A number only when it is one tmux gave us; otherwise not a claim. */
+function sessionCount(host: Host): string {
+  if (host.state !== 'connected') {
+    return '—';
+  }
+  if (host.sessionsStatus === 'ready') {
+    return String(host.sessions.length);
+  }
+  return host.sessionsStatus === 'loading' || host.sessionsStatus === 'not-asked' ? '…' : '!';
+}
+
+/** Why a connected host has no session list, in words; null when there is nothing to explain. */
+function sessionProblem(host: Host): string | null {
+  const status = host.sessionsStatus;
+  if (host.state !== 'connected' || status === 'ready' || status === 'loading' || status === 'not-asked') {
+    return null;
+  }
+  return SESSION_PROBLEM_TEXT[status];
+}
+
+/** The row's tooltip: everything the 17rem column has no room to print. */
+function hostTitle(host: Host): string {
+  const reason = describeReason(host);
+  return [
+    `${host.alias} — ${host.address}`,
+    reason === null ? HOST_STATE_LABEL[host.state] : `${HOST_STATE_LABEL[host.state]}: ${reason}`,
+    host.skippedMatch
+      ? 'Your config has a "Match exec" block that may apply here. belayterm never runs commands from a config file, so it will not connect to this host.'
+      : null,
+  ]
+    .filter((part) => part !== null)
+    .join('\n');
+}
+
+/** A session row's id: tmux ids end in `$<digits>`, so the split is never ambiguous. */
+function sessionRowId(hostId: string, sessionId: string): string {
+  return `${hostId}:${sessionId}`;
+}
+
+/** A folder row's id. The NUL cannot occur in a host id or a path, so it never collides. */
+function folderRowId(hostId: string, folder: string | null): string {
+  return `${hostId}\u0000folder\u0000${folder ?? ''}`;
+}
+
+/** One visible row, flattened, so arrow keys can walk the tree as the eye sees it. */
+interface Row {
+  id: string;
+  kind: 'host' | 'folder' | 'session';
+  hostId: string;
+  /** For a session row: its tmux id. The row id adds the host, so it is unique in the tree. */
+  sessionId?: string;
+  /** The row Left goes back to: the host, or the folder a session is grouped under. */
+  parentId?: string;
+  /** Hosts with no listed sessions are leaves; only branches answer Left/Right. */
+  hasChildren: boolean;
+}
+
+export function Sidebar({
+  hosts,
+  selected,
+  onSelectSession,
+  onConnectHost,
+  onDisconnectHost,
+  onRefreshSessions,
+  onCreateSession,
+  onQuickSession,
+  onRenameSession,
+  emptyNote,
+  onAddHost,
+  canAdd,
+  onTrustHost,
+  trustNotes,
+  onShowAbout,
+  onShowGuide,
+  onShowSettings,
+}: SidebarProps): JSX.Element {
+  /** The host whose "New session" form is open; one at a time. */
+  const [newSessionHostId, setNewSessionHostId] = useState<string | null>(null);
+  /** The session whose name is being edited in the list, as "hostId/sessionId". */
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<{ hostId: string; sessionId: string; x: number; y: number } | null>(null);
+  const closeSessionMenu = useCallback(() => setSessionMenu(null), []);
+  // Hosts open by default: the sessions are the reason the sidebar exists.
+  const [collapsedHosts, setCollapsedHosts] = useState<ReadonlySet<string>>(new Set());
+  // Folders open by default too, for the same reason. Keyed by folder row id.
+  const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set());
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const selectedRowId = selected === null ? null : sessionRowId(selected.hostId, selected.sessionId);
+  const rowElements = useRef(new Map<string, HTMLLIElement>());
+  const [menu, setMenu] = useState<{ hostId: string; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  function openMenuAtRow(hostId: string): void {
+    const box = rowElements.current.get(hostId)?.getBoundingClientRect();
+    setMenu({ hostId, x: (box?.left ?? 0) + 24, y: (box?.top ?? 0) + 24 });
+  }
+
+  const rows = useMemo<Row[]>(() => {
+    const flattened: Row[] = [];
+    for (const host of hosts) {
+      const hasChildren = host.sessions.length > 0;
+      flattened.push({ id: host.id, kind: 'host', hostId: host.id, hasChildren });
+      if (hasChildren && !collapsedHosts.has(host.id)) {
+        const groups = groupByFolder(host.sessions);
+        const sections = groups ?? [{ folder: null, label: '', sessions: host.sessions }];
+        for (const group of sections) {
+          const folderId = groups === null ? null : folderRowId(host.id, group.folder);
+          if (folderId !== null) {
+            flattened.push({ id: folderId, kind: 'folder', hostId: host.id, parentId: host.id, hasChildren: true });
+            if (collapsedFolders.has(folderId)) {
+              continue;
+            }
+          }
+          for (const session of group.sessions) {
+            flattened.push({
+              id: sessionRowId(host.id, session.id),
+              kind: 'session',
+              hostId: host.id,
+              sessionId: session.id,
+              parentId: folderId ?? host.id,
+              hasChildren: false,
+            });
+          }
+        }
+      }
+    }
+    return flattened;
+  }, [hosts, collapsedHosts, collapsedFolders]);
+
+  /*
+   * The row that holds the single tab stop. Falls back to the attached session, then to the
+   * first row — never to "nothing", or Tab would skip the tree entirely.
+   */
+  const activeRowId =
+    (focusedId !== null && rows.some((row) => row.id === focusedId) ? focusedId : null) ??
+    (selectedRowId !== null && rows.some((row) => row.id === selectedRowId) ? selectedRowId : null) ??
+    rows[0]?.id ??
+    null;
+
+  function focusRow(id: string | undefined): void {
+    if (id === undefined) {
+      return;
+    }
+    setFocusedId(id);
+    // Programmatic focus works on tabindex="-1", so we can move before React re-renders the
+    // roving tabindex — doing it the other way round loses a keypress on fast repeats.
+    rowElements.current.get(id)?.focus();
+  }
+
+  function setCollapsed(hostId: string, collapsed: boolean): void {
+    setCollapsedHosts((previous) => {
+      const next = new Set(previous);
+      if (collapsed) {
+        next.add(hostId);
+      } else {
+        next.delete(hostId);
+      }
+      return next;
+    });
+  }
+
+  /*
+   * Rows nest (a session's element sits inside its folder's, inside its host's), and React's
+   * focus event bubbles. Without the target check, focusing a session also "focused" every
+   * row around it, and the outermost won, so the arrow keys acted on the host.
+   */
+  function ownFocus(id: string): (event: FocusEvent<HTMLLIElement>) => void {
+    return (event) => {
+      if (event.target === event.currentTarget) {
+        setFocusedId(id);
+      }
+    };
+  }
+
+  function setFolderCollapsed(id: string, collapsed: boolean): void {
+    setCollapsedFolders((previous) => {
+      const next = new Set(previous);
+      if (collapsed) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
+  function activateHost(host: Host, hasChildren: boolean): void {
+    if (hasChildren) {
+      setCollapsed(host.id, !collapsedHosts.has(host.id));
+    } else if (canConnect(host)) {
+      /*
+       * Return on a host with nothing listed under it connects. Deliberately NOT a toggle: a
+       * second Return on a connected host does nothing, so a double-press or a key repeat
+       * cannot drop a connection. Disconnecting has its own key (Delete) and its own button.
+       */
+      onConnectHost(host);
+    }
+  }
+
+  function activate(row: Row): void {
+    const host = hosts.find((candidate) => candidate.id === row.hostId);
+    if (row.kind === 'folder') {
+      setFolderCollapsed(row.id, !collapsedFolders.has(row.id));
+      return;
+    }
+    if (row.kind === 'host') {
+      if (host !== undefined) {
+        activateHost(host, row.hasChildren);
+      }
+      return;
+    }
+    const session = host?.sessions.find((candidate) => candidate.id === row.sessionId);
+    if (host !== undefined && session !== undefined) {
+      onSelectSession(session, host);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLUListElement>): void {
+    const index = rows.findIndex((row) => row.id === activeRowId);
+    const row = rows[index];
+    if (row === undefined) {
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        focusRow(rows[index + 1]?.id);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        focusRow(rows[index - 1]?.id);
+        break;
+      case 'Home':
+        event.preventDefault();
+        focusRow(rows[0]?.id);
+        break;
+      case 'End':
+        event.preventDefault();
+        focusRow(rows[rows.length - 1]?.id);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        if (row.kind === 'host' && row.hasChildren) {
+          if (collapsedHosts.has(row.hostId)) {
+            setCollapsed(row.hostId, false);
+          } else {
+            focusRow(rows[index + 1]?.id);
+          }
+        } else if (row.kind === 'folder') {
+          if (collapsedFolders.has(row.id)) {
+            setFolderCollapsed(row.id, false);
+          } else {
+            focusRow(rows[index + 1]?.id);
+          }
+        }
+        break;
+      case 'ArrowLeft':
+        event.preventDefault();
+        if (row.kind === 'session') {
+          focusRow(row.parentId ?? row.hostId);
+        } else if (row.kind === 'folder') {
+          if (collapsedFolders.has(row.id)) {
+            focusRow(row.hostId);
+          } else {
+            setFolderCollapsed(row.id, true);
+          }
+        } else if (row.hasChildren && !collapsedHosts.has(row.hostId)) {
+          setCollapsed(row.hostId, true);
+        }
+        break;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        activate(row);
+        break;
+      case 'ContextMenu':
+      case 'F10': {
+        if (event.key === 'F10' && !event.shiftKey) {
+          break;
+        }
+        if (row.kind === 'host') {
+          event.preventDefault();
+          openMenuAtRow(row.hostId);
+        }
+        break;
+      }
+      case 'Delete':
+      case 'Backspace': {
+        const host = hosts.find((candidate) => candidate.id === row.hostId);
+        // Only ever the SSH connection from this app. Nothing on the server is ended by it.
+        if (row.kind === 'host' && host !== undefined && canDisconnect(host)) {
+          event.preventDefault();
+          onDisconnectHost(host);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** One session row; `level` is 2 under a host, 3 under a folder. */
+  function renderSession(host: Host, session: TmuxSession, level: number): JSX.Element {
+    return (
+      <li
+        key={session.id}
+        role="treeitem"
+        aria-level={level}
+        aria-selected={sessionRowId(host.id, session.id) === selectedRowId}
+        tabIndex={activeRowId === sessionRowId(host.id, session.id) ? 0 : -1}
+        ref={(element) => {
+          if (element === null) {
+            rowElements.current.delete(sessionRowId(host.id, session.id));
+          } else {
+            rowElements.current.set(sessionRowId(host.id, session.id), element);
+          }
+        }}
+        className="bt-tree__session bt-focus-inset"
+        data-selected={sessionRowId(host.id, session.id) === selectedRowId}
+        onFocus={ownFocus(sessionRowId(host.id, session.id))}
+        onClick={(event) => {
+          event.stopPropagation();
+          onSelectSession(session, host);
+        }}
+        onKeyDown={(event) => {
+          // F2 renames, as it does for a tab.
+          if (event.key === 'F2') {
+            event.preventDefault();
+            event.stopPropagation();
+            setRenamingKey(`${host.id}/${session.id}`);
+          }
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setFocusedId(sessionRowId(host.id, session.id));
+          setSessionMenu({ hostId: host.id, sessionId: session.id, x: event.clientX, y: event.clientY });
+        }}
+      >
+        <span className="bt-tree__row">
+          {renamingKey === `${host.id}/${session.id}` ? (
+            <SessionNameEditor
+              current={session.name}
+              otherNames={host.sessions.filter((other) => other.id !== session.id).map((other) => other.name)}
+              onRename={(name) => onRenameSession(host, session, name)}
+              onDone={() => {
+                setRenamingKey(null);
+                rowElements.current.get(sessionRowId(host.id, session.id))?.focus();
+              }}
+            />
+          ) : (
+            <span className="bt-tree__name" title={`${session.name}: right-click or F2 to rename`}>
+              {session.name}
+            </span>
+          )}
+          {session.agentStatus === null ? null : <AgentStatusHint status={session.agentStatus} />}
+          {session.attachedClients > 0 ? (
+            // Someone is in it right now — this Mac's terminal, or another machine.
+            <span className="bt-tree__attached" aria-hidden="true" title="A client is attached to this session">
+              attached
+            </span>
+          ) : null}
+          <span className="bt-tree__count" aria-hidden="true" title="windows">
+            {session.windowCount}
+          </span>
+          <span className="bt-sr-only">
+            {session.windowCount === 1 ? ', 1 window' : `, ${String(session.windowCount)} windows`}
+            {session.attachedClients > 0 ? ', attached elsewhere' : ''}
+          </span>
+        </span>
+      </li>
+    );
+  }
+
+  return (
+    <div className="bt-sidebar">
+      <div className="bt-sidebar__header">
+        <h2 className="bt-sidebar__title" id="bt-hosts-heading">
+          Hosts
+        </h2>
+        <button type="button" className="bt-iconbutton bt-add-host" title="Add host" onClick={onAddHost}>
+          <span aria-hidden="true">+</span>
+          <span className="bt-sr-only">Add host</span>
+        </button>
+      </div>
+
+      <ul
+        role="tree"
+        aria-labelledby="bt-hosts-heading"
+        className="bt-tree"
+        onKeyDown={handleKeyDown}
+      >
+        {hosts.map((host) => {
+          const hasChildren = host.sessions.length > 0;
+          const expanded = hasChildren && !collapsedHosts.has(host.id);
+          return (
+            <li
+              key={host.id}
+              role="treeitem"
+              aria-expanded={hasChildren ? expanded : undefined}
+              aria-level={1}
+              tabIndex={activeRowId === host.id ? 0 : -1}
+              ref={(element) => {
+                if (element === null) {
+                  rowElements.current.delete(host.id);
+                } else {
+                  rowElements.current.set(host.id, element);
+                }
+              }}
+              className="bt-tree__host bt-focus-inset"
+              data-state={host.state}
+              data-alarm={isHostKeyAlarm(host.reason)}
+              title={hostTitle(host)}
+              onFocus={ownFocus(host.id)}
+              onClick={(event) => {
+                // Sessions sit inside this element in the ARIA tree, so their clicks arrive
+                // here too unless the child stops them.
+                event.stopPropagation();
+                activateHost(host, hasChildren);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setFocusedId(host.id);
+                setMenu({ hostId: host.id, x: event.clientX, y: event.clientY });
+              }}
+            >
+              <span className="bt-tree__row">
+                <span className="bt-tree__state" aria-hidden="true">
+                  {HOST_STATE_GLYPH[host.state]}
+                </span>
+                <span className="bt-sr-only">{HOST_STATE_LABEL[host.state]}, </span>
+                <span className="bt-tree__name">{host.alias}</span>
+                {/* The address is in the row's `title`, not on screen: at 17rem a hostname
+                    either truncates every alias or pushes the count off the edge. */}
+                {host.state === 'connected' && host.sessionsStatus === 'ready' ? (
+                  <>
+                    <span className="bt-tree__count" aria-hidden="true">
+                      {host.sessions.length}
+                    </span>
+                    {/* Leading comma: an accessible name concatenates its parts with no
+                        separator, so "dev-box" + "2 sessions" would read as "dev-box2". */}
+                    <span className="bt-sr-only">
+                      {host.sessions.length === 1
+                        ? ', 1 session'
+                        : `, ${String(host.sessions.length)} sessions`}
+                    </span>
+                  </>
+                ) : (
+                  /* Not "0" unless tmux said so: a zero for a host nobody asked is a claim. */
+                  <span className="bt-tree__count bt-tree__count--none" aria-hidden="true">
+                    {sessionCount(host)}
+                  </span>
+                )}
+                {canConnect(host) ? (
+                  // Out of the tab order for the same reason as the disconnect button below:
+                  // Return on the row does the same thing from the keyboard.
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="bt-tree__action bt-tree__connect"
+                    title={`Connect to ${host.alias}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onConnectHost(host);
+                    }}
+                  >
+                    <span aria-hidden="true">▶</span>
+                    <span className="bt-sr-only">Connect to {host.alias}</span>
+                  </button>
+                ) : null}
+                {canDisconnect(host) ? (
+                  /*
+                   * Out of the tab order on purpose: the tree is one tab stop (roving
+                   * tabindex), and Delete on the row does the same thing from the keyboard.
+                   */
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="bt-tree__action bt-tree__disconnect"
+                    title={`Disconnect from ${host.alias}. Nothing running on the host is affected.`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDisconnectHost(host);
+                    }}
+                  >
+                    <span aria-hidden="true">⏏</span>
+                    <span className="bt-sr-only">Disconnect from {host.alias}</span>
+                  </button>
+                ) : null}
+              </span>
+              {host.state === 'connecting' ? (
+                // In words, not only a glyph: a hollow circle reads as "nothing happened".
+                <span className="bt-tree__reason bt-tree__reason--progress" aria-hidden="true">
+                  connecting…
+                </span>
+              ) : null}
+              {describeReason(host) !== null ? (
+                /* On screen, not only in the tooltip: "failed" with no reason is a dead end. */
+                <span className="bt-tree__reason">
+                  <span className="bt-sr-only">, </span>
+                  {describeReason(host)}
+                </span>
+              ) : null}
+              {host.reason === 'host-key-unknown' && host.state === 'failed' ? (
+                // The way on from "not seen before": main looks the key up and asks, in its own dialog.
+                <span className="bt-tree__trust">
+                  <button type="button" className="bt-button bt-trust-host" onClick={() => onTrustHost(host)}>
+                    Check identity and trust…
+                  </button>
+                  {trustNotes.get(host.id) !== undefined ? (
+                    <span className="bt-tree__reason" role="status">
+                      {trustNotes.get(host.id)}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+              {host.skippedMatch ? (
+                <span className="bt-sr-only">
+                  , a Match exec block in your config was not evaluated for this host
+                </span>
+              ) : null}
+
+              {hasChildren && expanded ? (
+                <ul role="group" className="bt-tree__group">
+                  {(() => {
+                    const groups = groupByFolder(host.sessions);
+                    if (groups === null) {
+                      return host.sessions.map((session) => renderSession(host, session, 2));
+                    }
+                    return groups.map((group) => {
+                      const id = folderRowId(host.id, group.folder);
+                      const open = !collapsedFolders.has(id);
+                      return (
+                        <li
+                          key={id}
+                          role="treeitem"
+                          aria-level={2}
+                          aria-expanded={open}
+                          tabIndex={activeRowId === id ? 0 : -1}
+                          ref={(element) => {
+                            if (element === null) {
+                              rowElements.current.delete(id);
+                            } else {
+                              rowElements.current.set(id, element);
+                            }
+                          }}
+                          className="bt-tree__folder bt-focus-inset"
+                          title={group.folder ?? 'Sessions whose folder tmux did not report'}
+                          onFocus={ownFocus(id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setFocusedId(id);
+                            setFolderCollapsed(id, open);
+                          }}
+                        >
+                          <span className="bt-tree__row">
+                            <span className="bt-tree__twisty" aria-hidden="true">
+                              {open ? '▾' : '▸'}
+                            </span>
+                            <span className="bt-tree__name">{group.label}</span>
+                            <span className="bt-tree__count" aria-hidden="true">
+                              {group.sessions.length}
+                            </span>
+                            <span className="bt-sr-only">
+                              {group.folder === null ? '' : `, folder ${group.folder}`}
+                              {group.sessions.length === 1 ? ', 1 session' : `, ${String(group.sessions.length)} sessions`}
+                            </span>
+                          </span>
+                          {open ? (
+                            <ul role="group" className="bt-tree__group">
+                              {group.sessions.map((session) => renderSession(host, session, 3))}
+                            </ul>
+                          ) : null}
+                        </li>
+                      );
+                    });
+                  })()}
+                </ul>
+              ) : null}
+
+              {sessionProblem(host) !== null ? (
+                <span className="bt-tree__reason">
+                  <span className="bt-sr-only">, </span>
+                  {sessionProblem(host)}
+                </span>
+              ) : null}
+              {host.state === 'connected' && host.sessionsStatus === 'ready' && host.sessions.length === 0 ? (
+                <span className="bt-tree__reason bt-tree__reason--quiet">no tmux sessions yet</span>
+              ) : null}
+              {host.state === 'connected' ? (
+                newSessionHostId === host.id ? (
+                  <NewSessionForm
+                    hostAlias={host.alias}
+                    existingNames={host.sessions.map((session) => session.name)}
+                    onCreate={(name) => onCreateSession(host, name)}
+                    onDone={() => {
+                      setNewSessionHostId(null);
+                      focusRow(host.id);
+                    }}
+                  />
+                ) : (
+                  /* Out of the tab order like the row's other buttons: from the keyboard it is
+                     "New session" in the host's menu (Shift+F10). Starts one at once: a name
+                     can be given afterwards, from the header or the session's own menu. */
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="bt-tree__newsession"
+                    title="Start a new tmux session on this host and open it. Rename it any time."
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onQuickSession(host);
+                    }}
+                  >
+                    <span aria-hidden="true">+</span> New session
+                  </button>
+                )
+              ) : null}
+            </li>
+          );
+        })}
+        {emptyNote !== null && hosts.length === 0 ? (
+          <li role="none" className="bt-tree__empty">
+            <p role="status">{emptyNote}</p>
+            {canAdd ? (
+              <button type="button" className="bt-button bt-button--primary bt-add-first-host" onClick={onAddHost}>
+                Add your first host
+              </button>
+            ) : null}
+          </li>
+        ) : null}
+      </ul>
+
+      <div className="bt-sidebar__footer">
+        <p className="bt-legend">
+          {(['connected', 'connecting', 'idle', 'failed', 'offline'] as const).map((state) => (
+            <span key={state} className="bt-legend__item" data-state={state}>
+              <span aria-hidden="true" className="bt-legend__glyph">
+                {HOST_STATE_GLYPH[state]}
+              </span>{' '}
+              {HOST_STATE_LABEL[state]}
+            </span>
+          ))}
+        </p>
+        <p className="bt-legend__note">
+          Click a host or press ▶ to connect through your SSH agent; right-click for more.
+          Disconnecting leaves everything on the host running.
+        </p>
+        <div className="bt-sidebar__links">
+          <button type="button" className="bt-textbutton bt-settings-button" onClick={onShowSettings}>
+            <span aria-hidden="true">⚙</span> Settings
+          </button>
+          {onShowGuide !== undefined ? (
+            <button type="button" className="bt-textbutton bt-guide-button" onClick={onShowGuide}>
+              Guide
+            </button>
+          ) : null}
+          <button type="button" className="bt-textbutton" onClick={onShowAbout}>
+            About belayterm
+          </button>
+        </div>
+      </div>
+      {(() => {
+        const host = menu === null ? undefined : hosts.find((candidate) => candidate.id === menu.hostId);
+        if (menu === null || host === undefined) {
+          return null;
+        }
+        return (
+          <HostContextMenu
+            title={`Actions for ${host.alias}`}
+            x={menu.x}
+            y={menu.y}
+            onClose={closeMenu}
+            items={[
+              { label: 'Connect', enabled: canConnect(host), onSelect: () => onConnectHost(host) },
+              {
+                label: 'New session',
+                enabled: host.state === 'connected',
+                onSelect: () => onQuickSession(host),
+              },
+              {
+                label: 'New session with a name…',
+                enabled: host.state === 'connected',
+                onSelect: () => setNewSessionHostId(host.id),
+              },
+              {
+                label: 'Refresh sessions',
+                enabled: host.state === 'connected',
+                onSelect: () => onRefreshSessions(host),
+              },
+              { label: 'Disconnect', enabled: canDisconnect(host), onSelect: () => onDisconnectHost(host) },
+            ]}
+          />
+        );
+      })()}
+      {(() => {
+        const host = sessionMenu === null ? undefined : hosts.find((candidate) => candidate.id === sessionMenu.hostId);
+        const session = host?.sessions.find((candidate) => candidate.id === sessionMenu?.sessionId);
+        if (sessionMenu === null || host === undefined || session === undefined) {
+          return null;
+        }
+        return (
+          <HostContextMenu
+            title={`Actions for session ${session.name}`}
+            x={sessionMenu.x}
+            y={sessionMenu.y}
+            onClose={closeSessionMenu}
+            items={[
+              { label: 'Open', enabled: true, onSelect: () => onSelectSession(session, host) },
+              { label: 'Rename…', enabled: true, onSelect: () => setRenamingKey(`${host.id}/${session.id}`) },
+            ]}
+          />
+        );
+      })()}
+    </div>
+  );
+}

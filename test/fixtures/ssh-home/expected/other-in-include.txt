@@ -1,0 +1,5 @@
+user alice
+hostname other-in-include
+port 2600
+identitiesonly no
+identityfile ~/.ssh/keys/everyone
