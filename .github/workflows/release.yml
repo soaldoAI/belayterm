@@ -105,6 +105,10 @@ jobs:
         # different Team IDs" (first tester, macOS 26.7, 2026-12-23). GitHub's runners do not
         # enforce it, so the smoke test checks the flag instead. The hardened runtime stays on
         # in package.json for a build signed with a real Developer ID, where it belongs.
+        # bash on every runner: Windows' default PowerShell splits `-c.extraMetadata.…` at the
+        # dot and hands electron-builder ".extraMetadata…" as a config FILE to open (first
+        # public release run, v0.1.10: "ENOENT … .extraMetadata.belaytermCommit=…").
+        shell: bash
         run: npm run package -- -c.extraMetadata.belaytermCommit=${{ github.sha }} ${{ runner.os == 'macOS' && '-c.mac.identity=- -c.mac.hardenedRuntime=false' || '' }}
 
       # Install what was just built, start the INSTALLED app, and check its window (test/smoke).
