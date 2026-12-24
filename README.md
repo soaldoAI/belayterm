@@ -467,7 +467,7 @@ GitHub and a bug report are the best support.
 
 ## About the author
 
-belayterm is built and maintained by **Sohan Domingo** ([@soaldoAI](https://github.com/soaldoAI)), a founder and software engineer building tools for AI-assisted software development.
+belayterm is built and maintained by **Sohan Domingo** ([@soaldoAI](https://github.com/soaldoAI)), founder, CEO and VP of Software Development. He has deep experience in solution and technical architecture, founding companies and leading teams, and now builds tools for AI-assisted software development.
 
 ## Licence
 
