@@ -39,7 +39,28 @@ Host changed
 Host never-trusted
     HostName unknown.example.com
     User alice
+
+Host cloud-box
+    HostName i-12345678
+    User alice
+    ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --region ap-southeast-2
 CONFIG
+# RTM F-65: a stand-in `aws` with one EC2 instance, stopped. It logs every call so the
+# scenario can check belayterm asked nothing it should not have. Never reaches AWS.
+cat > /usr/local/bin/aws <<'FAKE_AWS'
+#!/bin/sh
+echo "$*" >> /tmp/aws-calls
+state=/tmp/fake-ec2-state
+[ -f "$state" ] || echo stopped > "$state"
+case "$1 $2" in
+  "--version "*) echo "aws-cli/2.0.0 fake"; exit 0 ;;
+  "ec2 describe-instances") cat "$state" ;;
+  "ec2 start-instances") echo running > "$state"; echo pending ;;
+  "ec2 stop-instances") echo stopped > "$state"; echo stopping ;;
+  *) echo "fake aws: not supported: $*" >&2; exit 1 ;;
+esac
+FAKE_AWS
+chmod 755 /usr/local/bin/aws
 chown -R alice:alice "$home/.ssh"
 chmod 700 "$home/.ssh" && chmod 600 "$home/.ssh/config"
 

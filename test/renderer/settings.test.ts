@@ -25,6 +25,7 @@ const summary = (alias: string, extra: Partial<HostSummary> = {}): HostSummary =
   keyFiles: [],
   shown: true,
   editable: false,
+  cloud: null,
   state: 'idle',
   reason: null,
   failedHop: null,
@@ -116,6 +117,12 @@ function install(): Harness {
     onMenuCommand: (handler) => {
       menuHandlers.add(handler);
       return () => menuHandlers.delete(handler);
+    },
+    cloud: {
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
     },
     attach: {
       open: () => new Promise(() => undefined),

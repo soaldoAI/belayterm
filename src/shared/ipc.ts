@@ -81,6 +81,17 @@ export const IPC_CHANNELS = [
   'hosts:lookUpHostKey',
   'hosts:trustHostKey',
   /**
+   * Start and stop a host's cloud server (RTM F-65). Each takes a listed host id and nothing
+   * else: which instance, region and profile comes from the host's own ProxyCommand, read in
+   * main, never from the page. Only for a host whose summary has `cloud`; status, start and
+   * stop also need it switched on (`cloud:setEnabled`, the user's per-host opt-in). Stop asks
+   * in main's own dialog first. Main runs the user's `aws` CLI with a fixed argument list.
+   */
+  'cloud:setEnabled',
+  'cloud:status',
+  'cloud:start',
+  'cloud:stop',
+  /**
    * Phase 3 (DESIGN §8). The tmux sessions on ONE CONNECTED HOST, named by its id. Main runs
    * a fixed `tmux list-sessions` over the connection that is already open; it never opens a
    * new one for this, so a host the user has not connected to is never contacted.
@@ -455,7 +466,42 @@ export interface HostSummary extends HostStatus {
   shown: boolean;
   /** Added in belayterm, and still a block belayterm can edit in `belayterm.conf` (RTM F-12b). */
   editable: boolean;
+  /** Set when the host is a cloud server belayterm can start and stop (RTM F-65); null otherwise. */
+  cloud: CloudInfo | null;
 }
+
+/** A host reached through `aws ssm start-session` to an EC2 instance. */
+export interface CloudInfo {
+  provider: 'aws';
+  /** The user switched Start/Stop on for this host (Settings). Off until they do. */
+  enabled: boolean;
+  /** The `aws` program runs on this computer. Without it, Settings says how to get it. */
+  cliFound: boolean;
+}
+
+/** EC2's own names for an instance's state. */
+export type CloudServerState = 'pending' | 'running' | 'stopping' | 'stopped' | 'shutting-down' | 'terminated';
+
+/** Why a status, start or stop did not happen, in words the renderer chooses. */
+export type CloudProblem =
+  | 'cli-missing'
+  | 'profile-missing'
+  | 'no-credentials'
+  /** No `--region` on the host and none in the CLI's config. */
+  | 'no-region'
+  | 'expired'
+  | 'denied'
+  | 'not-found'
+  | 'wrong-state'
+  | 'network'
+  | 'timeout'
+  | 'failed'
+  /** Start/Stop is off for this host, or it is not a cloud server. */
+  | 'not-enabled'
+  /** The user said no to Stop. */
+  | 'cancelled';
+
+export type CloudResult = { ok: true; state: CloudServerState } | { ok: false; problem: CloudProblem };
 
 /** Which hosts belayterm shows: all of `~/.ssh/config`, or the aliases the user picked. */
 export type HostChoice = { all: true } | { aliases: string[] };
@@ -649,6 +695,15 @@ export interface BelaytermApi {
     lookUpHostKey(id: string): Promise<NewHostKey | null>;
     /** Resolves true once recorded and reconnecting; false if the fingerprint no longer matches. */
     trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+  };
+  /** RTM F-65. Every function takes a listed host id; `setEnabled` also a boolean. */
+  cloud: {
+    /** Switches Start/Stop on or off for one host. Resolves with the fresh list. */
+    setEnabled(id: string, enabled: boolean): Promise<HostList>;
+    status(id: string): Promise<CloudResult>;
+    start(id: string): Promise<CloudResult>;
+    /** Main asks the user first, and disconnects the host before the server stops. */
+    stop(id: string): Promise<CloudResult>;
   };
   sessions: {
     /** Rejects only if `hostId` is not a listed host; every other outcome is in the result. */

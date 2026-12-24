@@ -30,6 +30,7 @@ type AttachOpenResult = import('../shared/ipc.js').AttachOpenResult;
 type Appearance = import('../shared/ipc.js').Appearance;
 type BelaytermApi = import('../shared/ipc.js').BelaytermApi;
 type CloseResolution = import('../shared/ipc.js').CloseResolution;
+type CloudResult = import('../shared/ipc.js').CloudResult;
 type HostEvent = import('../shared/ipc.js').HostEvent;
 type HostList = import('../shared/ipc.js').HostList;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
@@ -193,6 +194,13 @@ const api: BelaytermApi = {
     // The fingerprint the user was shown goes back, so main records only that key.
     trustHostKey: (id: string, fingerprint: string) =>
       invoke('hosts:trustHostKey', id, fingerprint) as Promise<boolean>,
+  },
+  // RTM F-65. A host id (and a boolean); which instance is main's to work out.
+  cloud: {
+    setEnabled: (id: string, enabled: boolean) => invoke('cloud:setEnabled', id, enabled) as Promise<HostList>,
+    status: (id: string) => invoke('cloud:status', id) as Promise<CloudResult>,
+    start: (id: string) => invoke('cloud:start', id) as Promise<CloudResult>,
+    stop: (id: string) => invoke('cloud:stop', id) as Promise<CloudResult>,
   },
   sessions: {
     // A host id, and for `create` a name that main checks again. No command crosses here.

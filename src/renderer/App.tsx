@@ -43,6 +43,7 @@ import {
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
 import { useHosts, type HostListStatus } from './api/useHosts';
+import { useCloud } from './api/useCloud';
 import { useMenuCommands } from './api/useMenuCommands';
 import { AboutDialog } from './components/AboutDialog';
 import { AddHostDialog } from './components/AddHostDialog';
@@ -195,7 +196,7 @@ export function App(): JSX.Element {
    * and an alert that replaced it would leave the window unable to close.
    */
   const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
-  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts } = useHosts((event) => {
+  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud } = useHosts((event) => {
     if (isHostKeyAlarm(event.reason)) {
       setHostKeyAlertId(event.id);
     }
@@ -211,6 +212,8 @@ export function App(): JSX.Element {
   });
   /** The hosts the user chose to show (RTM F-12); Settings still lists them all. */
   const shownHosts = useMemo(() => hosts.filter((host) => host.shown), [hosts]);
+  // RTM F-65: switched-on cloud servers, shown or not, so Settings and the sidebar agree.
+  const cloud = useCloud(hosts);
   /**
    * Phase 7f: the open session was lost with its connection, and is to be opened again once
    * the host is back. 'after-drop' until the host is seen to be away (its state can arrive
@@ -906,6 +909,7 @@ export function App(): JSX.Element {
         canAdd={canAddHosts()}
         onTrustHost={trustHost}
         trustNotes={trustNotes}
+        cloud={cloud}
       />
 
       <main className="bt-main">
@@ -1034,6 +1038,7 @@ export function App(): JSX.Element {
         <SettingsDialog
           hosts={hosts}
           onChooseHosts={(choice) => void chooseHosts(choice)}
+          onSetCloudEnabled={(host, enabled) => void chooseCloud(host.id, enabled)}
           onConnectHost={(host) => connectHost(host.id)}
           onDisconnectHost={(host) => disconnectHost(host.id)}
           onEditHost={(host) => {

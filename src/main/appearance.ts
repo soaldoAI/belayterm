@@ -81,3 +81,25 @@ export function loadHostChoice(userDataDir: string): HostChoice | null {
 export function saveHostChoice(userDataDir: string, choice: HostChoice): void {
   writePreference(userDataDir, 'hosts', choice);
 }
+
+/** Most hosts anyone keeps; a longer list is not one a person wrote. */
+const MAX_CLOUD_HOSTS = 1000;
+
+/**
+ * The hosts whose cloud server the user let belayterm start and stop (RTM F-65): aliases
+ * only. Off for every host until switched on. Anything malformed reads as "none".
+ */
+export function parseCloudHosts(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > MAX_CLOUD_HOSTS) {
+    return [];
+  }
+  return value.filter((alias): alias is string => typeof alias === 'string' && alias.length > 0 && alias.length <= 255);
+}
+
+export function loadCloudHosts(userDataDir: string): string[] {
+  return parseCloudHosts(readPreferences(userDataDir)['cloudHosts']);
+}
+
+export function saveCloudHosts(userDataDir: string, aliases: readonly string[]): void {
+  writePreference(userDataDir, 'cloudHosts', [...aliases]);
+}

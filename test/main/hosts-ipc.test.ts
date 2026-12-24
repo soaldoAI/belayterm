@@ -191,6 +191,7 @@ describe('hosts:list', () => {
       shown: true,
       // RTM F-12b: in the user's own config, so not belayterm's to edit.
       editable: false,
+      cloud: null,
       state: 'idle',
       reason: null,
       failedHop: null,
@@ -668,6 +669,24 @@ describe('adding a host and trusting a key: what the page may send', () => {
     expect(attempt('hosts:trustHostKey', id).refused).toBe(true);
     // A well-formed fingerprint nobody was shown is turned down, not written.
     expect(await call('hosts:trustHostKey', id, `SHA256:${'A'.repeat(43)}`)).toBe(false);
+  });
+
+  it('takes a listed host id, and for setEnabled a boolean, on the cloud channels (RTM F-65)', async () => {
+    const hosts = await list();
+    const id = hosts.hosts[0]?.id ?? '';
+    for (const channel of ['cloud:status', 'cloud:start', 'cloud:stop'] as const) {
+      expect(attempt(channel, 'not-a-host').refused, channel).toBe(true);
+      expect(attempt(channel).refused, channel).toBe(true);
+      expect(attempt(channel, id, 'i-12345678').refused, channel).toBe(true);
+      expect(attempt(channel, { instanceId: 'i-12345678' }).refused, channel).toBe(true);
+      // A plain host is no cloud server: answered, and nothing run.
+      expect(await call(channel, id), channel).toEqual({ ok: false, problem: 'not-enabled' });
+    }
+    expect(attempt('cloud:setEnabled', id).refused).toBe(true);
+    expect(attempt('cloud:setEnabled', id, 'yes').refused).toBe(true);
+    expect(attempt('cloud:setEnabled', 'not-a-host', true).refused).toBe(true);
+    const after = (await call('cloud:setEnabled', id, true)) as { hosts: { cloud: unknown }[] };
+    expect(after.hosts[0]?.cloud).toBeNull();
   });
 });
 

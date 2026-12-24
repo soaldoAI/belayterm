@@ -103,6 +103,22 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'cloud',
+    title: 'Starting and stopping cloud servers',
+    keywords: ['aws', 'ec2', 'start server', 'stop server', 'cloud', 'power on', 'turn off', 'save money', 'instance'],
+    blocks: [
+      p('belayterm can start and stop an AWS server (an EC2 instance) that you reach through AWS Session Manager, so you do not need the AWS console. It uses the AWS CLI already on your computer, with its own sign-in. belayterm stores no cloud keys, and can only start, stop and check a server: never create, delete or resize one.'),
+      p('It is off until you switch it on, one host at a time, in Settings → Cloud servers. That section appears only when one of your hosts is an AWS server. Without the AWS CLI it says what to install instead.'),
+      list(
+        'A switched-on host shows its server’s state in the host list, such as “server stopped”, with a Start server button.',
+        'Right-click the host for Start server, Stop server… and Check server status.',
+        'Stop always asks first. Stopping a server ends everything running on it, including its tmux sessions, which do not come back when it starts again. Its disk is kept.',
+        'A server that has just started can take a minute before it accepts connections.',
+      ),
+      p('To let belayterm do no more than this, give your AWS sign-in only ec2:DescribeInstances, ec2:StartInstances and ec2:StopInstances, limited to servers tagged belayterm=yes. Google Cloud and Azure are planned.'),
+    ],
+  },
+  {
     id: 'sessions',
     title: 'Sessions and project folders',
     keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session'],

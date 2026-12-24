@@ -115,6 +115,7 @@ const LIST: HostList = {
       keyFiles: [],
       shown: true,
   editable: false,
+  cloud: null,
       state: 'idle',
       reason: null,
       failedHop: null,
@@ -132,6 +133,7 @@ const LIST: HostList = {
       keyFiles: [],
       shown: true,
   editable: false,
+  cloud: null,
       state: 'idle',
       reason: null,
       failedHop: null,
@@ -231,6 +233,12 @@ function install(): Harness {
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
+    },
+    cloud: {
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
     },
     attach: {
       open: (...args: unknown[]) => {

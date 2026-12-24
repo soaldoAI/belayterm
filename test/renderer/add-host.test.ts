@@ -94,6 +94,12 @@ function install(): void {
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
+    cloud: {
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+      stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
+    },
     attach: {
       open: () => new Promise(() => undefined),
       detach: () => Promise.resolve(),
@@ -297,6 +303,7 @@ describe('a server not seen before', () => {
           keyFiles: [],
           shown: true,
   editable: false,
+  cloud: null,
           state: 'failed',
           reason: 'host-key-unknown',
           failedHop: null,

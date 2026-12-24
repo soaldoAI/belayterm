@@ -20,6 +20,7 @@ import {
   createSession as createSessionOnHost,
   listHosts,
   setHostsShown,
+  setCloudEnabled,
   listSessions,
   renameSession as renameSessionOnHost,
   subscribeToHostState,
@@ -45,6 +46,8 @@ interface UseHosts {
   reload: () => void;
   /** Which hosts to show (RTM F-12). Resolves false when main could not take it. */
   chooseHosts: (choice: HostChoice) => Promise<boolean>;
+  /** RTM F-65: Start/Stop on or off for one cloud host. Resolves false when main could not take it. */
+  chooseCloud: (id: string, enabled: boolean) => Promise<boolean>;
 }
 
 function toSession(summary: TmuxSessionSummary): TmuxSession {
@@ -265,5 +268,17 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     }
   }, []);
 
-  return { hosts, setHosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts };
+  const chooseCloud = useCallback(async (id: string, enabled: boolean): Promise<boolean> => {
+    const request = (latestRequest.current += 1);
+    const list = await setCloudEnabled(id, enabled);
+    if (list === undefined) {
+      return false;
+    }
+    if (mounted.current && request === latestRequest.current) {
+      setHosts((previous) => merge(list, previous));
+    }
+    return true;
+  }, []);
+
+  return { hosts, setHosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud };
 }

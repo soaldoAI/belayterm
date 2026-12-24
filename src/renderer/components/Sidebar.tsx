@@ -24,6 +24,7 @@ import type { Host, TmuxSession } from '../types';
 import { groupByFolder } from '../hosts-folders';
 import { AgentStatusHint } from './AgentStatusHint';
 import { HostContextMenu } from './HostContextMenu';
+import { CLOUD_PROBLEM_TEXT, cloudStateText, type CloudControls } from '../api/useCloud';
 import { NewSessionForm } from './NewSessionForm';
 import { SessionNameEditor } from './SessionNameEditor';
 import './Sidebar.css';
@@ -61,6 +62,24 @@ interface SidebarProps {
   onTrustHost: (host: Host) => void;
   /** Per host id, what came of the last "Check identity" (when it could not ask). */
   trustNotes: ReadonlyMap<string, string>;
+  /** RTM F-65: cloud servers' state and Start/Stop. Optional so older harnesses need not pass it. */
+  cloud?: CloudControls;
+}
+
+/** A switched-on cloud host whose server EC2 last called stopped. */
+function canStartServer(cloud: CloudControls | undefined, host: Host): boolean {
+  const view = cloud?.views.get(host.id);
+  return host.cloud?.enabled === true && view !== undefined && view.busy === null && view.state === 'stopped';
+}
+
+function canStopServer(cloud: CloudControls | undefined, host: Host): boolean {
+  const view = cloud?.views.get(host.id);
+  return (
+    host.cloud?.enabled === true &&
+    view !== undefined &&
+    view.busy === null &&
+    (view.state === 'running' || view.state === 'pending')
+  );
 }
 
 /** A host with no live or pending connection: activating its row starts one. */
@@ -148,6 +167,7 @@ export function Sidebar({
   onShowAbout,
   onShowGuide,
   onShowSettings,
+  cloud,
 }: SidebarProps): JSX.Element {
   /** The host whose "New session" form is open; one at a time. */
   const [newSessionHostId, setNewSessionHostId] = useState<string | null>(null);
@@ -591,6 +611,33 @@ export function Sidebar({
                   ) : null}
                 </span>
               ) : null}
+              {host.cloud?.enabled === true && cloud !== undefined ? (
+                // RTM F-65. Said only while it is news: a connected host's server is plainly running.
+                <span className="bt-tree__cloud">
+                  {host.state !== 'connected' && cloudStateText(cloud.views.get(host.id)) !== null ? (
+                    <span className="bt-tree__reason" role="status">
+                      {cloudStateText(cloud.views.get(host.id))}
+                    </span>
+                  ) : null}
+                  {canStartServer(cloud, host) ? (
+                    <button
+                      type="button"
+                      className="bt-button bt-start-server"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        cloud.start(host);
+                      }}
+                    >
+                      Start server
+                    </button>
+                  ) : null}
+                  {cloud.views.get(host.id)?.problem != null && cloud.views.get(host.id)?.problem !== 'cancelled' ? (
+                    <span className="bt-tree__reason">
+                      {CLOUD_PROBLEM_TEXT[cloud.views.get(host.id)?.problem ?? 'failed']}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
               {host.skippedMatch ? (
                 <span className="bt-sr-only">
                   , a Match exec block in your config was not evaluated for this host
@@ -766,6 +813,17 @@ export function Sidebar({
                 onSelect: () => onRefreshSessions(host),
               },
               { label: 'Disconnect', enabled: canDisconnect(host), onSelect: () => onDisconnectHost(host) },
+              ...(host.cloud?.enabled === true && cloud !== undefined
+                ? [
+                    { label: 'Start server', enabled: canStartServer(cloud, host), onSelect: () => cloud.start(host) },
+                    { label: 'Stop server…', enabled: canStopServer(cloud, host), onSelect: () => cloud.stop(host) },
+                    {
+                      label: 'Check server status',
+                      enabled: cloud.views.get(host.id)?.busy == null,
+                      onSelect: () => cloud.check(host),
+                    },
+                  ]
+                : []),
             ]}
           />
         );

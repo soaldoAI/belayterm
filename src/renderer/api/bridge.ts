@@ -29,6 +29,7 @@ import type {
   AttachOpenResult,
   BelaytermApi,
   CloseResolution,
+  CloudResult,
   HostChoice,
   HostList,
   HostStateEvent,
@@ -474,4 +475,31 @@ export function removeHost(id: string): Promise<EditHostResult | null> {
   return hosts === undefined || !bridgeHasFunction(hosts, "remove")
     ? Promise.resolve(null)
     : hosts.remove(id).catch(() => null);
+}
+
+// RTM F-65: start and stop a host's cloud server. Each takes a listed host id only.
+function cloudApi(): BelaytermApi["cloud"] | undefined {
+  const cloud = (getBelaytermApi() as unknown as { cloud?: BelaytermApi["cloud"] } | undefined)?.cloud;
+  return cloud !== undefined && bridgeHasFunction(cloud, "status") ? cloud : undefined;
+}
+
+/** Undefined without a bridge, or when main refused the call. */
+export function setCloudEnabled(id: string, enabled: boolean): Promise<HostList | undefined> {
+  const cloud = cloudApi();
+  return cloud === undefined ? Promise.resolve(undefined) : cloud.setEnabled(id, enabled).catch(() => undefined);
+}
+
+const NO_CLOUD: CloudResult = { ok: false, problem: "not-enabled" };
+
+export function cloudStatus(id: string): Promise<CloudResult> {
+  return cloudApi()?.status(id).catch(() => NO_CLOUD) ?? Promise.resolve(NO_CLOUD);
+}
+
+export function cloudStart(id: string): Promise<CloudResult> {
+  return cloudApi()?.start(id).catch(() => NO_CLOUD) ?? Promise.resolve(NO_CLOUD);
+}
+
+/** Main asks the user first; `cancelled` when they said no. */
+export function cloudStop(id: string): Promise<CloudResult> {
+  return cloudApi()?.stop(id).catch(() => NO_CLOUD) ?? Promise.resolve(NO_CLOUD);
 }

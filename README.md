@@ -125,6 +125,17 @@ maintained, cross-platform, auditable one.
 - **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
   Dark, Light or Same as system, in Settings.
 
+### Cloud servers
+- **Start and stop your AWS servers from the sidebar**, without the AWS console. A stopped
+  server shows **Start server**; right-click for **Stop server…** and **Check server status**.
+- Uses the **AWS CLI you already have**, with its own sign-in. belayterm stores no cloud keys,
+  and can only start, stop and check a server: never create, delete or resize one.
+- **Off until you switch it on**, one host at a time, in Settings → Cloud servers. Stop always
+  asks first, because it ends the server's tmux sessions.
+- To limit it further, give your AWS sign-in only `ec2:DescribeInstances`,
+  `ec2:StartInstances` and `ec2:StopInstances`, for servers tagged `belayterm=yes`.
+  Google Cloud and Azure are next.
+
 ### For AI coding agents
 - **Agent status for every window**, shown in the sidebar:
 
@@ -441,7 +452,7 @@ Built with Electron, TypeScript, React, [ssh2](https://github.com/mscdex/ssh2) a
 | Search | Across scrollback and journals |
 | Session templates | A project folder and window layout, started in one click |
 | Per-host colours | Tell production from staging at a glance |
-| Start and stop cloud servers | Start a stopped AWS server from the sidebar, and stop it when you are done, using the AWS CLI you already have. Opt-in per host; belayterm never stores cloud credentials |
+| Google Cloud and Azure servers | Start and stop them the same way as AWS servers, with `gcloud` and `az` |
 | Agent context | A local, opt-in way for your AI agents (Claude Code and others) to see what is running and waiting across your hosts, read-only |
 | Optional AI help | Off by default, with your own provider or a local model: an inbox of agents waiting for you, "while you were away" summaries, and a connection doctor. Never sends keys or secrets, and shows what it sends |
 
