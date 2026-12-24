@@ -139,7 +139,11 @@ describe('the host choice, kept beside the other preferences', () => {
     saveHostChoice(dir, { all: true });
     expect(loadHostChoice(dir)).toEqual({ all: true });
     expect(loadAppearance(dir)).toBe('light');
-    expect(statSync(join(dir, 'preferences.json')).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX mode bits (Node reports 0o666 there; the profile's ACL guards it),
+    // as host-files.test.ts's expectMode notes. First public CI run, 2026-12-24.
+    if (process.platform !== 'win32') {
+      expect(statSync(join(dir, 'preferences.json')).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('counts a hand-edited value it cannot read as unanswered, so the question is asked again', () => {
