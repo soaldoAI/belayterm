@@ -166,7 +166,11 @@ function realKeys(...keys) {
   execFileSync('xdotool', ['key', '--clearmodifiers', ...keys]);
 }
 
-export const api = { js, until, shot, check, click, rightClick, typeText, key, tag, hostRow, hostState, sessionNames, send, realKeys };
+// Real key presses go through X, so only the Linux run (desktop.sh) has them.
+export const api = {
+  js, until, shot, check, click, rightClick, typeText, key, tag, hostRow, hostState, sessionNames, send,
+  realKeys: process.platform === 'linux' ? realKeys : null,
+};
 
 try {
   const scenario = await import(SCENARIO);

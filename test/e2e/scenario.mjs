@@ -169,53 +169,59 @@ export default async function scenario(ui) {
 
   // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
   // program in the terminal on Windows and Linux: the Edit menu's Copy must not take it.
-  console.log('Ctrl+C stops the running program; it is not taken by the menu');
-  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
-  // The program in the foreground catches the signal; the interactive shell never sees it.
-  await typeText(`sh -c 'trap "echo caught-\\$((6*7)); exit" INT; sleep 30 & wait'`);
-  await key('Enter', 'Enter', 13);
-  await new Promise((resolve) => setTimeout(resolve, 800));
-  realKeys('ctrl+c');
-  await until('the program got Ctrl+C', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim().endsWith('caught-42'))`, 10_000);
-  check('Ctrl+C reached the program in the terminal', true);
+  // Pressing real keys needs X, so on the macOS and Windows runs (native.mjs) these steps wait
+  // for the Linux run, which tests the same shortcut code.
+  if (realKeys === null) {
+    console.log('  - real key presses (Ctrl+C, Ctrl+Shift+C/V/R): tested by the Linux run only');
+  } else {
+    console.log('Ctrl+C stops the running program; it is not taken by the menu');
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    // The program in the foreground catches the signal; the interactive shell never sees it.
+    await typeText(`sh -c 'trap "echo caught-\\$((6*7)); exit" INT; sleep 30 & wait'`);
+    await key('Enter', 'Enter', 13);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    realKeys('ctrl+c');
+    await until('the program got Ctrl+C', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim().endsWith('caught-42'))`, 10_000);
+    check('Ctrl+C reached the program in the terminal', true);
 
-  console.log('Ctrl+Shift+C copies the selection and Ctrl+Shift+V pastes it, with real keys');
-  await typeText(`echo "copyme-$((6*7))"`);
-  await key('Enter', 'Enter', 13);
-  await until('the line to copy', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'copyme-42')`);
-  const caught = await js(`(() => {
-    const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'copyme-42');
-    const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('copyme-42')) ?? row;
-    const r = row.getBoundingClientRect();
-    return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
-  })()`);
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: caught.left, y: caught.top, button: 'left', clickCount: 1 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: caught.right, y: caught.top, button: 'left', buttons: 1 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: caught.right, y: caught.top, button: 'left', clickCount: 1 });
-  await until('a selection', `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`);
-  realKeys('ctrl+shift+c');
-  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
-  await typeText('echo again-');
-  realKeys('ctrl+shift+v');
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  await key('Enter', 'Enter', 13);
-  await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
-  check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
+    console.log('Ctrl+Shift+C copies the selection and Ctrl+Shift+V pastes it, with real keys');
+    await typeText(`echo "copyme-$((6*7))"`);
+    await key('Enter', 'Enter', 13);
+    await until('the line to copy', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'copyme-42')`);
+    const caught = await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'copyme-42');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('copyme-42')) ?? row;
+      const r = row.getBoundingClientRect();
+      return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: caught.left, y: caught.top, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: caught.right, y: caught.top, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: caught.right, y: caught.top, button: 'left', clickCount: 1 });
+    await until('a selection', `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`);
+    realKeys('ctrl+shift+c');
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    await typeText('echo again-');
+    realKeys('ctrl+shift+v');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await key('Enter', 'Enter', 13);
+    await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
+    check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
 
-  // 0.1.8: a Session menu shortcut pressed in the terminal reaches the menu, not the program
-  // (xterm.js used to send Ctrl+Shift+<letter> on as Ctrl+<letter>: Ctrl+Shift+D as Ctrl+D).
-  console.log('Ctrl+Shift+R in the terminal opens Rename Session from the Session menu');
-  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
-  realKeys('ctrl+shift+r');
-  await until('the session name field, from the menu shortcut', `document.querySelector('.bt-session-rename__input') !== null`, 10_000);
-  check('Ctrl+Shift+R reached the Session menu and opened the rename field', true);
-  await key('Escape', 'Escape', 27);
-  await until('the field closed, nothing renamed', `document.querySelector('.bt-session-rename__input') === null`);
-  // xterm.js saw that shortcut's key go down but not up (the field had focus by then), and until
-  // it sees one come up it drops inserted text, which is how this driver types. A real keyboard
-  // sends a key-up with every key, so only the driver needs this one.
-  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
-  await key('Shift', 'ShiftLeft', 16);
+    // 0.1.8: a Session menu shortcut pressed in the terminal reaches the menu, not the program
+    // (xterm.js used to send Ctrl+Shift+<letter> on as Ctrl+<letter>: Ctrl+Shift+D as Ctrl+D).
+    console.log('Ctrl+Shift+R in the terminal opens Rename Session from the Session menu');
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    realKeys('ctrl+shift+r');
+    await until('the session name field, from the menu shortcut', `document.querySelector('.bt-session-rename__input') !== null`, 10_000);
+    check('Ctrl+Shift+R reached the Session menu and opened the rename field', true);
+    await key('Escape', 'Escape', 27);
+    await until('the field closed, nothing renamed', `document.querySelector('.bt-session-rename__input') === null`);
+    // xterm.js saw that shortcut's key go down but not up (the field had focus by then), and until
+    // it sees one come up it drops inserted text, which is how this driver types. A real keyboard
+    // sends a key-up with every key, so only the driver needs this one.
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    await key('Shift', 'ShiftLeft', 16);
+  }
 
   console.log('Reopening a session brings its history back, to scroll through');
   await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
@@ -359,10 +365,11 @@ export default async function scenario(ui) {
   await click('.bt-settings__segment[data-value="dark"]');
   await until('the window is dark again', `${brightness} < 150`);
 
-  // RTM F-65: Start/Stop for an AWS server, off until switched on here. The `aws` in this
-  // container is a stand-in (desktop.sh) that logs what it was asked.
+  // RTM F-65: Start/Stop for an AWS server, off until switched on here. The `aws` here is a
+  // stand-in (desktop.sh, native.mjs) that logs what it was asked.
   console.log('Settings → Cloud servers switches Start/Stop on for the AWS host');
-  const awsCalls = () => (existsSync('/tmp/aws-calls') ? readFileSync('/tmp/aws-calls', 'utf8').trim().split('\n') : []);
+  const awsLog = process.env.BT_AWS_LOG ?? '/tmp/aws-calls';
+  const awsCalls = () => (existsSync(awsLog) ? readFileSync(awsLog, 'utf8').trim().split(/\r?\n/) : []);
   check('listing hosts asked AWS nothing, only whether aws is installed', awsCalls().every((line) => line === '--version'));
   check('only the AWS host is offered', (await js(`document.querySelectorAll('.bt-settings__cloud-switch').length`)) === 1);
   check('and it is off', (await js(`document.querySelector('.bt-settings__cloud-switch').checked`)) === false);

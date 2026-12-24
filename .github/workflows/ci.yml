@@ -98,6 +98,65 @@ jobs:
       - name: Integration test
         run: npm run test:integration
 
+  # The UI test: the built app in a real window, driven like a user would drive it, against a
+  # real sshd and tmux, on all three systems. Linux uses the containers of `npm run test:e2e`;
+  # GitHub's macOS and Windows runners cannot run those, so there native.mjs builds the same
+  # test server on the runner (Windows: under WSL 1). The owner asked for this on 2026-12-24
+  # so that a release is tested on Windows and macOS without a person at either. Screenshots
+  # of every step are kept with the run.
+  ui:
+    name: UI test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            test: npm run test:e2e
+          - os: macos-latest
+            test: node test/e2e/native.mjs
+          - os: windows-latest
+            test: node test/e2e/native.mjs
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Cache the Electron download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~\AppData\Local\electron\Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: UI test
+        run: ${{ matrix.test }}
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots-${{ runner.os }}
+          path: test/e2e/out/
+          if-no-files-found: ignore
+          retention-days: 14
+
   audit:
     name: npm audit
     runs-on: ubuntu-latest
