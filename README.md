@@ -62,6 +62,7 @@ and *reaching* that work.
 - [What's coming](#whats-coming)
 - [Contributing](#contributing)
 - [Support the project](#support-the-project)
+- [About the author](#about-the-author)
 - [Licence](#licence)
 
 ---
@@ -463,6 +464,10 @@ model — and [`CLAUDE.md`](CLAUDE.md), the project's working agreement. In shor
 belayterm is free and always will be — no paid tiers, no accounts. If it saves you time, a
 donation helps keep it maintained. A donation link is coming soon; until then, a star on
 GitHub and a bug report are the best support.
+
+## About the author
+
+belayterm is built and maintained by **Sohan Domingo** ([@soaldoAI](https://github.com/soaldoAI)), a founder and software engineer building tools for AI-assisted software development.
 
 ## Licence
 
