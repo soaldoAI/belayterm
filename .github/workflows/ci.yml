@@ -145,6 +145,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Electron 45 fetches its runtime on first use rather than at install, and the UI test
+      # starts that runtime directly. Fetched here, checked against Electron's checksums.
+      - name: Fetch the Electron runtime
+        run: node node_modules/electron/install.js
+
       - name: UI test
         run: ${{ matrix.test }}
 

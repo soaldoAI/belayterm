@@ -41,7 +41,7 @@ const ALIASES = ['box.example.com', 'changed.example.com', 'unknown.example.com'
 
 /** Runs a program and returns its output; stderr goes to the log, so a failure says why. */
 const run = (program, args, options = {}) =>
-  execFileSync(program, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], ...options }).trim();
+  (execFileSync(program, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], ...options }) ?? '').trim();
 const step = (text) => console.log(`\n== ${text}`);
 const children = [];
 
@@ -132,7 +132,10 @@ async function macServer(clientPublic) {
     writeFileSync(config, `${lines.slice(0, -1).join('\n')}\n`);
     run('sudo', ['/usr/sbin/sshd', '-t', '-f', config]);
   }
-  children.push(spawn('sudo', ['/usr/sbin/sshd', '-D', '-e', '-f', config], { stdio: ['ignore', 'inherit', 'inherit'] }));
+  // Its output goes to a file, not this step's: a root process this script cannot signal
+  // would hold the step's output open, and GitHub waits for that until the job times out.
+  const sshdLog = openSync(join(out, 'sshd.log'), 'w');
+  children.push(spawn('sudo', ['/usr/sbin/sshd', '-D', '-e', '-f', config], { stdio: ['ignore', sshdLog, sshdLog] }));
   await waitForPort(PORT);
 
   step('box.example.com and its aliases at 127.0.0.1');
@@ -190,7 +193,7 @@ async function windowsServer(clientPublic) {
   step(`sshd on port ${PORT}`);
   children.push(
     spawn('wsl.exe', ['-d', DISTRO, '-u', 'root', '--', '/usr/sbin/sshd', '-D', '-e', '-p', String(PORT), '-o', 'PasswordAuthentication=no', '-o', 'PerSourcePenalties=no'], {
-      stdio: ['ignore', 'inherit', 'inherit'],
+      stdio: ['ignore', openSync(join(out, 'sshd.log'), 'w'), 'pipe'],
     }),
   );
   await waitForPort(PORT);
@@ -298,8 +301,10 @@ try {
   }
 
   step('the app, and the driver');
+  if (!existsSync(electron)) throw new Error(`no Electron at ${electron}: run node node_modules/electron/install.js first`);
   const log = openSync(join(out, 'electron.log'), 'w');
   const app = spawn(electron, [repo, '--remote-debugging-port=9222', '--remote-allow-origins=*'], { env, stdio: ['ignore', log, log] });
+  app.on('error', (error) => console.log(`the app did not start: ${error.message}`));
   children.push(app);
   status = spawnSync(process.execPath, [join(here, 'driver.mjs')], { env, stdio: 'inherit' }).status ?? 1;
 
@@ -327,9 +332,13 @@ try {
   for (const child of children.reverse()) child.kill();
   if (mac) {
     spawnSync('sudo', ['pkill', '-F', join(work, 'sshd.pid')], { stdio: 'ignore' });
+    for (const child of children) if (child.pid !== undefined) spawnSync('sudo', ['kill', String(child.pid)], { stdio: 'ignore' });
   } else {
     spawnSync('wsl.exe', ['--unregister', DISTRO], { stdio: 'ignore' });
   }
 }
 console.log(status === 0 ? '\nUI test passed. Screenshots in test/e2e/out/' : '\nUI test FAILED');
-process.exit(status);
+// On macOS output to a pipe is written asynchronously: let it drain before exiting, or the
+// end of the log (the part that says why) is lost.
+process.exitCode = status;
+setTimeout(() => process.exit(status), 2_000);
