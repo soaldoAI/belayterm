@@ -44,8 +44,9 @@ export default async function scenario(ui) {
   await click('[data-e2e="row"] .bt-tree__connect');
   await until('box connected', `${hostState('box')} === 'connected'`);
   await until('box sessions listed', `${hostRow('box')}.textContent.includes('no tmux sessions yet')`);
+  const dot = await js(`(() => { const d = ${hostRow('box')}.querySelector('.bt-tree__state'); return { color: getComputedStyle(d).color, theme: document.documentElement.dataset.theme ?? '(none)', text: d.textContent }; })()`);
   check(
-    'the connected dot is green',
+    `the connected dot is green (${JSON.stringify(dot)})`,
     await js(`(() => { const [r, g, b] = getComputedStyle(${hostRow('box')}.querySelector('.bt-tree__state')).color.match(/\\d+/g).map(Number); return g > 150 && g > r + 50 && g > b; })()`),
   );
   check('the count says 0, because tmux said so', (await js(`${hostRow('box')}.querySelector('.bt-tree__count').textContent`)) === '0');
