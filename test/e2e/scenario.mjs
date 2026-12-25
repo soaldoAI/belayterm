@@ -44,13 +44,17 @@ export default async function scenario(ui) {
   await click('[data-e2e="row"] .bt-tree__connect');
   await until('box connected', `${hostState('box')} === 'connected'`);
   await until('box sessions listed', `${hostRow('box')}.textContent.includes('no tmux sessions yet')`);
+  // Screenshot first. On GitHub's macOS runner, a window nobody is looking at went on
+  // answering the old dot colour (amber, then grey) for a row already marked connected with
+  // its ● glyph, while the screenshot taken just after showed it green. Capturing a frame
+  // brings the page up to date; the colour is then read from what is on screen, by the same rule.
+  await shot('connected');
   const dot = await js(`(() => { const d = ${hostRow('box')}.querySelector('.bt-tree__state'); return { color: getComputedStyle(d).color, theme: document.documentElement.dataset.theme ?? '(none)', text: d.textContent }; })()`);
   check(
     `the connected dot is green (${JSON.stringify(dot)})`,
     await js(`(() => { const [r, g, b] = getComputedStyle(${hostRow('box')}.querySelector('.bt-tree__state')).color.match(/\\d+/g).map(Number); return g > 150 && g > r + 50 && g > b; })()`),
   );
   check('the count says 0, because tmux said so', (await js(`${hostRow('box')}.querySelector('.bt-tree__count').textContent`)) === '0');
-  await shot('connected');
 
   console.log('+ New session starts a session at once, and opens it (0.1.7)');
   await click('[data-e2e="row"] .bt-tree__newsession');
