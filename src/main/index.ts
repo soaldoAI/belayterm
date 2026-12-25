@@ -24,6 +24,8 @@ import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
 import {
   loadAppearance,
   loadHostChoice,
+  loadCloudHosts,
+  saveCloudHosts,
   loadUpdateCheck,
   saveAppearance,
   saveHostChoice,
@@ -150,6 +152,11 @@ const hostService = createHostService({
   hostChoice: {
     get: () => loadHostChoice(app.getPath("userData")),
     set: (choice) => saveHostChoice(app.getPath("userData"), choice),
+  },
+  // RTM F-65: hosts whose cloud server may be started and stopped. Off until switched on.
+  cloudHosts: {
+    get: () => loadCloudHosts(app.getPath("userData")),
+    set: (aliases) => saveCloudHosts(app.getPath("userData"), aliases),
   },
 });
 
@@ -402,7 +409,24 @@ async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
                 "A backup copy of the file is saved first. Nothing changes on the server: its tmux sessions keep running, and you can add the host again any time.",
               ].join("\n"),
             }
-          : {
+          : request.kind === "stop-server"
+            ? {
+                type: "warning",
+                title: "Stop server",
+                buttons: ["Cancel", "Stop server"],
+                defaultId: 0,
+                cancelId: 0,
+                message: `Stop the server "${request.alias}"?`,
+                detail: [
+                  "belayterm will ask AWS to stop this EC2 instance, as Stop in the AWS console does.",
+                  "",
+                  "Everything running on it ends: its tmux sessions and any agents in them. tmux sessions do not come back when it starts again.",
+                  ...(request.connected ? ["", "belayterm disconnects from it first."] : []),
+                  "",
+                  "Its disk is kept, and you can start it again from belayterm.",
+                ].join("\n"),
+              }
+            : {
               type: "warning",
               title: "Trust a new server",
               buttons: ["Cancel", "Trust and connect"],

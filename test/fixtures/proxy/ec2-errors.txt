@@ -1,0 +1,29 @@
+=== no-aws exit=127
+sh: 1: aws: not found
+=== no-profile exit=255
+
+aws: [ERROR]: The config profile (belayterm-does-not-exist) could not be found
+=== no-credentials exit=253
+
+aws: [ERROR]: An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running "aws login".
+=== no-region exit=253
+
+aws: [ERROR]: An error occurred (NoRegion): You must specify a region. You can also configure your region by running "aws configure".
+=== bad-keys exit=254
+
+aws: [ERROR]: An error occurred (AuthFailure) when calling the DescribeInstances operation: AWS was not able to validate the provided access credentials
+=== malformed exit=254
+
+aws: [ERROR]: An error occurred (InvalidInstanceID.Malformed) when calling the DescribeInstances operation: Invalid id: "i-0123456789abcdef0"
+=== not-found exit=254
+
+aws: [ERROR]: An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation: The instance ID 'i-12345678' does not exist
+=== start-not-found exit=254
+
+aws: [ERROR]: An error occurred (InvalidInstanceID.Malformed) when calling the StartInstances operation: Invalid id: "i-0123456789abcdef0"
+=== stop-not-found exit=254
+
+aws: [ERROR]: An error occurred (InvalidInstanceID.Malformed) when calling the StopInstances operation: The instance ID 'i-0123456789abcdef0' is malformed
+=== no-endpoint exit=255
+
+aws: [ERROR]: Could not connect to the endpoint URL: "https://127.0.0.1:9/"

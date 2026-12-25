@@ -13,6 +13,7 @@ import { userInfo, homedir } from 'node:os';
 import nodePath from 'node:path';
 import type {
   AddHostResult,
+  CloudResult,
   EditHostResult,
   HostList,
   HostStateEvent,
@@ -63,6 +64,7 @@ import { proxyCommandEnvironment, startProxyCommand } from './proxy-command.js';
 import { derivePublicKey, type KeyLoader } from './key-loader.js';
 import { readPublicKeyFor } from './public-keys.js';
 import { planRoute } from './route.js';
+import { awsCliCheck, awsRunner, awsTargetOf, runAws, type AwsRunner, type AwsTarget } from '../cloud/aws-instance.js';
 import {
   ConnectFailure,
   openRoute,
@@ -127,6 +129,11 @@ export interface HostService {
   trustHostKey(id: string, fingerprint: string): Promise<boolean>;
   /** The computer woke from sleep: dropped connections being retried are tried now. */
   wake(): void;
+  /** RTM F-65: per-host opt-in, then status, start and stop of its cloud server. */
+  setCloudEnabled(id: string, enabled: boolean): Promise<HostList>;
+  cloudStatus(id: string): Promise<CloudResult>;
+  cloudStart(id: string): Promise<CloudResult>;
+  cloudStop(id: string): Promise<CloudResult>;
   /** Closes every connection. Called on quit. */
   shutdown(): void;
 }
@@ -139,7 +146,9 @@ export type WriteConfirmation =
   | { kind: 'add-host'; alias: string; text: string; addsInclude: boolean }
   | { kind: 'edit-host'; alias: string; before: string; text: string }
   | { kind: 'remove-host'; alias: string; before: string }
-  | { kind: 'trust-key'; alias: string; server: string; keyType: string; fingerprint: string };
+  | { kind: 'trust-key'; alias: string; server: string; keyType: string; fingerprint: string }
+  /** Not a file write, but the same rule: only after the user's yes in main's own dialog. */
+  | { kind: 'stop-server'; alias: string; connected: boolean };
 
 export interface HostServiceOptions {
   /** Asks the user. Without one, nothing is ever written. */
@@ -164,6 +173,25 @@ export interface HostServiceOptions {
    * Without one, the choice lives in memory and starts unanswered.
    */
   hostChoice?: HostChoiceStore;
+  /** Hosts with cloud Start/Stop switched on (RTM F-65). Without one, kept in memory, all off. */
+  cloudHosts?: CloudHostsStore;
+  /** Runs the `aws` CLI. Replaced in tests; never a shell. */
+  awsRunner?: AwsRunner;
+}
+
+export interface CloudHostsStore {
+  get(): string[];
+  set(aliases: string[]): void;
+}
+
+function memoryCloudHosts(): CloudHostsStore {
+  let aliases: string[] = [];
+  return {
+    get: () => aliases,
+    set: (next) => {
+      aliases = next;
+    },
+  };
 }
 
 /** Where the host choice is kept. Main backs it with preferences.json. */
@@ -359,6 +387,20 @@ export function createHostService(options: HostServiceOptions = {}): HostService
   const unknownKeys = new Map<string, UnknownHostKey>();
   const paths = sshPaths(environment.homeDir);
   const confirmWrite = options.confirmWrite ?? ((): Promise<boolean> => Promise.resolve(false));
+  const cloudHosts = options.cloudHosts ?? memoryCloudHosts();
+  const runAwsCli = options.awsRunner ?? awsRunner(() => proxyCommandEnvironment());
+  const awsCliFound = awsCliCheck(runAwsCli);
+  /** The instance a listed host reaches, from its config as of the last list(). */
+  const awsTarget = (id: string): AwsTarget | null => {
+    if (!known.has(id)) {
+      return null;
+    }
+    const host = resolveHost(tree, id, environment);
+    return awsTargetOf(host.proxyCommand, host.hostName);
+  };
+  /** Only a cloud host the user switched on; anything else is refused before `aws` runs. */
+  const enabledTarget = (id: string): AwsTarget | null =>
+    cloudHosts.get().includes(id) ? awsTarget(id) : null;
 
   /** A host in use: renaming or removing it would leave a connection to a name that is gone. */
   const inUse = (id: string): boolean => {
@@ -431,6 +473,10 @@ export function createHostService(options: HostServiceOptions = {}): HostService
 
       const choice = hostChoice.get();
       const editable = await editableHosts(paths).catch(() => new Map<string, NewHost>());
+      const cloudOn = new Set(cloudHosts.get());
+      const targets = new Map(hosts.map((host) => [host.alias, awsTargetOf(host.proxyCommand, host.hostName)]));
+      // Only asked when there is a cloud host: nobody else's list should start a program.
+      const cliFound = [...targets.values()].some((target) => target !== null) ? await awsCliFound() : false;
       return {
         configProblem: loaded.problem,
         choice: choiceKind(choice),
@@ -448,6 +494,10 @@ export function createHostService(options: HostServiceOptions = {}): HostService
           keyFiles: keyFileNames(host),
           shown: isShown(choice, host.alias),
           editable: editable.has(host.alias),
+          cloud:
+            targets.get(host.alias) == null
+              ? null
+              : { provider: 'aws' as const, enabled: cloudOn.has(host.alias), cliFound },
           ...manager.status(host.alias),
         })),
       };
@@ -654,6 +704,36 @@ export function createHostService(options: HostServiceOptions = {}): HostService
     },
     wake() {
       manager.wake();
+    },
+    async setCloudEnabled(id, enabled) {
+      // Only a host that is a cloud server can be switched on; switching off always works.
+      const others = cloudHosts.get().filter((alias) => alias !== id);
+      cloudHosts.set(enabled && awsTarget(id) !== null ? [...others, id] : others);
+      return this.list();
+    },
+    async cloudStatus(id) {
+      const target = enabledTarget(id);
+      return target === null ? { ok: false, problem: 'not-enabled' } : runAws(runAwsCli, 'status', target);
+    },
+    async cloudStart(id) {
+      const target = enabledTarget(id);
+      return target === null ? { ok: false, problem: 'not-enabled' } : runAws(runAwsCli, 'start', target);
+    },
+    async cloudStop(id): Promise<CloudResult> {
+      const target = enabledTarget(id);
+      if (target === null) {
+        return { ok: false, problem: 'not-enabled' };
+      }
+      const connected = manager.status(id).state !== 'idle';
+      if (!(await confirmWrite({ kind: 'stop-server', alias: id, connected }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      // Dropped first, by the user's choice: otherwise the stop looks like a lost connection
+      // and belayterm spends fifteen minutes trying to reconnect to a server that is off.
+      if (connected) {
+        manager.disconnect(id);
+      }
+      return runAws(runAwsCli, 'stop', target);
     },
     shutdown() {
       manager.disconnectAll();

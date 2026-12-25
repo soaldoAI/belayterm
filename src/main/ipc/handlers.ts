@@ -24,6 +24,7 @@ import {
   type AppInfo,
   type Appearance,
   type CloseResolution,
+  type CloudResult,
   type HostList,
   type AttachOpenResult,
   type IpcChannel,
@@ -345,6 +346,33 @@ function handleLookUpHostKey(event: IpcMainInvokeEvent, ...args: unknown[]): Pro
   return hostService().lookUpHostKey(listedHostId('hosts:lookUpHostKey', args));
 }
 
+/** RTM F-65. A listed host id and a boolean; main decides whether the host is a cloud server. */
+function handleSetCloudEnabled(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+  assertTrustedSender(event);
+  assertArgumentCount('cloud:setEnabled', args, 2);
+  const id = listedHostId('cloud:setEnabled', [args[0]]);
+  if (typeof args[1] !== 'boolean') {
+    throw new Error('IPC rejected: cloud:setEnabled expects a boolean');
+  }
+  return hostService().setCloudEnabled(id, args[1]);
+}
+
+function handleCloudStatus(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CloudResult> {
+  assertTrustedSender(event);
+  return hostService().cloudStatus(listedHostId('cloud:status', args));
+}
+
+function handleCloudStart(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CloudResult> {
+  assertTrustedSender(event);
+  return hostService().cloudStart(listedHostId('cloud:start', args));
+}
+
+/** Main asks the user in its own dialog before anything is stopped. */
+function handleCloudStop(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CloudResult> {
+  assertTrustedSender(event);
+  return hostService().cloudStop(listedHostId('cloud:stop', args));
+}
+
 /** `ssh`'s SHA256 fingerprint: 43 base64 characters, unpadded. */
 const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 
@@ -632,6 +660,10 @@ const INVOKE_HANDLERS = {
   'hosts:remove': handleRemoveHost,
   'hosts:lookUpHostKey': handleLookUpHostKey,
   'hosts:trustHostKey': handleTrustHostKey,
+  'cloud:setEnabled': handleSetCloudEnabled,
+  'cloud:status': handleCloudStatus,
+  'cloud:start': handleCloudStart,
+  'cloud:stop': handleCloudStop,
   'sessions:list': handleListSessions,
   'sessions:create': handleCreateSession,
   'sessions:rename': handleRenameSession,

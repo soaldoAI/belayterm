@@ -18,6 +18,7 @@ import {
   EXPECTED_API_KEYS,
   EXPECTED_BRIDGE_KEY,
   EXPECTED_HOSTS_KEYS,
+  EXPECTED_CLOUD_KEYS,
   EXPECTED_SESSIONS_KEYS,
   EXPECTED_WINDOW_KEYS,
 } from '../fixtures/ipc-surface';
@@ -222,6 +223,14 @@ describe('the preload bridge', () => {
       hostsIndex === -1 ? null : objectLiteralAfter(literal, literal.indexOf(':', hostsIndex) + 1);
     expect(nested, 'BelaytermApi.hosts should be an inline object literal').not.toBeNull();
     expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_HOSTS_KEYS].sort());
+  });
+
+  it('exposes exactly the cloud sub-surface (RTM F-65)', () => {
+    const literal = exposedSurface() ?? '';
+    const index = literal.search(/\bcloud\s*:/);
+    const nested = index === -1 ? null : objectLiteralAfter(literal, literal.indexOf(':', index) + 1);
+    expect(nested, 'BelaytermApi.cloud should be an inline object literal').not.toBeNull();
+    expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_CLOUD_KEYS].sort());
   });
 
   it('exposes exactly the sessions sub-surface', () => {

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+
 /**
  * What a user does, in order. Each block is one thing they would try; each check is one thing
  * they would see. See driver.mjs for the helpers.
@@ -6,19 +8,19 @@ export default async function scenario(ui) {
   const { js, until, shot, check, click, rightClick, typeText, key, tag, hostRow, hostState, sessionNames, send, realKeys } = ui;
 
   console.log('The window opens and lists the hosts from ~/.ssh/config');
-  await until('the host list', `document.querySelectorAll('.bt-tree__host').length === 4`);
+  await until('the host list', `document.querySelectorAll('.bt-tree__host').length === 5`);
 
   // RTM F-12 (owner, 2026-12-23): a first start asks which hosts to show.
   console.log('First start asks which hosts to show; Show all keeps them all');
-  await until('the first-start question', `document.querySelector('.bt-dialog')?.textContent.includes('found 4 hosts')`);
+  await until('the first-start question', `document.querySelector('.bt-dialog')?.textContent.includes('found 5 hosts')`);
   await shot('host-choice');
-  check('the safe answer, Show all, has the keyboard focus', await js(`document.activeElement?.textContent === 'Show all 4'`));
-  await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Show all 4').click()`);
+  check('the safe answer, Show all, has the keyboard focus', await js(`document.activeElement?.textContent === 'Show all 5'`));
+  await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Show all 5').click()`);
   await until('the question answered', `document.querySelector('.bt-dialog') === null`);
   check(
     'hosts are in config order',
     JSON.stringify(await js(`[...document.querySelectorAll('.bt-tree__host .bt-tree__name')].map((n) => n.textContent)`)) ===
-      JSON.stringify(['box', 'refused', 'changed', 'never-trusted']),
+      JSON.stringify(['box', 'refused', 'changed', 'never-trusted', 'cloud-box']),
   );
   check('every host starts "not connected"', await js(`[...document.querySelectorAll('.bt-tree__host')].every((r) => r.dataset.state === 'idle')`));
   check(
@@ -312,11 +314,11 @@ export default async function scenario(ui) {
   console.log('Settings lists every connection, and switches the theme');
   const brightness = `(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return r + g + b; })()`;
   await click('.bt-settings-button');
-  await until('the settings page', `document.querySelectorAll('.bt-settings__table tbody tr').length === 4`);
+  await until('the settings page', `document.querySelectorAll('.bt-settings__table tbody tr').length === 5`);
   check(
     'one row per host, in config order',
     JSON.stringify(await js(`[...document.querySelectorAll('.bt-settings__table tbody tr')].map((r) => r.dataset.host)`)) ===
-      JSON.stringify(['box', 'refused', 'changed', 'never-trusted']),
+      JSON.stringify(['box', 'refused', 'changed', 'never-trusted', 'cloud-box']),
   );
   check(
     'the details come from the config',
@@ -336,16 +338,16 @@ export default async function scenario(ui) {
   const refusedText = await js(`document.querySelector('tr[data-host="refused"] .bt-settings__status').textContent`);
   check(`Test says why refused fails: ${refusedText}`, /refused|accepting|port|answer/i.test(refusedText));
   await shot('settings-test');
-  // RTM F-12b: these four live in the user's own ~/.ssh/config, so none is belayterm's to edit.
+  // RTM F-12b: these five live in the user's own ~/.ssh/config, so none is belayterm's to edit.
   check("no Edit on the user's own hosts", (await js(`document.querySelectorAll('.bt-settings__edit').length`)) === 0);
   check('the table fits: no sideways scroll', await js(`(() => { const w = document.querySelector('.bt-settings__tablewrap'); return w.scrollWidth <= w.clientWidth; })()`));
 
   // RTM F-12: untick Show and the host leaves the sidebar; Show all brings it back.
   await js(`document.querySelector('tr[data-host="never-trusted"] input[type="checkbox"]').click()`);
   await until('never-trusted hidden', `![...document.querySelectorAll('.bt-tree__host .bt-tree__name')].some((n) => n.textContent === 'never-trusted')`);
-  check('the rest stay in the sidebar', (await js(`document.querySelectorAll('.bt-tree__host').length`)) === 3);
+  check('the rest stay in the sidebar', (await js(`document.querySelectorAll('.bt-tree__host').length`)) === 4);
   await js(`[...document.querySelectorAll('.bt-settings__toolbar button')].find((b) => b.textContent === 'Show all').click()`);
-  await until('all four back', `document.querySelectorAll('.bt-tree__host').length === 4`);
+  await until('all five back', `document.querySelectorAll('.bt-tree__host').length === 5`);
   await until('dark is chosen', `document.querySelector('.bt-settings__segment[data-value="dark"]').getAttribute('aria-checked') === 'true'`);
   await shot('settings-dark');
   await click('.bt-settings__segment[data-value="light"]');
@@ -356,8 +358,45 @@ export default async function scenario(ui) {
   await shot('settings-light');
   await click('.bt-settings__segment[data-value="dark"]');
   await until('the window is dark again', `${brightness} < 150`);
+
+  // RTM F-65: Start/Stop for an AWS server, off until switched on here. The `aws` in this
+  // container is a stand-in (desktop.sh) that logs what it was asked.
+  console.log('Settings → Cloud servers switches Start/Stop on for the AWS host');
+  const awsCalls = () => (existsSync('/tmp/aws-calls') ? readFileSync('/tmp/aws-calls', 'utf8').trim().split('\n') : []);
+  check('listing hosts asked AWS nothing, only whether aws is installed', awsCalls().every((line) => line === '--version'));
+  check('only the AWS host is offered', (await js(`document.querySelectorAll('.bt-settings__cloud-switch').length`)) === 1);
+  check('and it is off', (await js(`document.querySelector('.bt-settings__cloud-switch').checked`)) === false);
+  await js(`document.querySelector('.bt-settings__cloud-switch').click()`);
+  await until('switched on', `document.querySelector('.bt-settings__cloud-switch').checked`);
+  await js(`document.querySelector('#bt-settings-cloud').scrollIntoView({ block: 'start' })`);
+  await shot('settings-cloud');
   await js(`[...document.querySelectorAll('.bt-dialog--wide button')].find((b) => b.textContent === 'Done').click()`);
   await until('settings closed', `document.querySelector('.bt-dialog--wide') === null`);
+
+  console.log('The sidebar shows the server stopped; Start server starts it');
+  await tag('cloud-box');
+  await until('server stopped', `${hostRow('cloud-box')}.closest('li').textContent.includes('server stopped')`);
+  check('nothing was started by switching it on', !awsCalls().some((line) => line.startsWith('ec2 start-instances')));
+  await shot('cloud-stopped');
+  await click('[data-e2e="row"] .bt-start-server');
+  await until('server starting', `${hostRow('cloud-box')}.closest('li').textContent.includes('server starting')`);
+  await until('server running', `${hostRow('cloud-box')}.closest('li').textContent.includes('server running')`, 20_000);
+  check(
+    'aws was asked for that instance in that region, and nothing else',
+    awsCalls()
+      .filter((line) => line !== '--version')
+      .every((line) => /^ec2 (describe|start)-instances --instance-ids i-12345678 --query \S+ --output text --region ap-southeast-2$/.test(line)),
+  );
+  check('it started the server once', awsCalls().filter((line) => line.startsWith('ec2 start-instances')).length === 1);
+  await shot('cloud-started');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('.bt-contextmenu') !== null`);
+  check(
+    'the menu offers Stop server… now it runs',
+    await js(`[...document.querySelectorAll('.bt-contextmenu__item')].some((b) => b.textContent === 'Stop server…' && !b.disabled)`),
+  );
+  await key('Escape', 'Escape', 27);
+  await until('menu closed', `document.querySelector('.bt-contextmenu') === null`);
 
   // RTM F-57: the guide, from the sidebar's link; searching it finds the journal page.
   console.log('The guide opens, and its search finds what journal does');

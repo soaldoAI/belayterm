@@ -16,6 +16,7 @@
  */
 import type {
   AppInfo,
+  CloudInfo,
   AttachedWindow,
   AttachEventChannel,
   AttachOpenResult,
@@ -60,6 +61,11 @@ export const EXPECTED_CHANNELS = [
   'hosts:remove',
   'hosts:lookUpHostKey',
   'hosts:trustHostKey',
+  // RTM F-65. A listed host id (and for setEnabled a boolean). Never an instance id, region or command.
+  'cloud:setEnabled',
+  'cloud:status',
+  'cloud:start',
+  'cloud:stop',
   // Phase 3. A host id, and for create one name held to [A-Za-z0-9_-]. No command, no path.
   'sessions:list',
   'sessions:create',
@@ -143,7 +149,10 @@ export const EXPECTED_API_KEYS = [
   'sessions',
   'settings',
   'attach',
+  'cloud',
 ] as const;
+
+export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 
 export const EXPECTED_ATTACH_KEYS = [
   'open',
@@ -217,6 +226,8 @@ export const EXPECTED_HOST_SUMMARY_KEYS = [
   // Whether the user's host choice includes it (RTM F-12). A boolean, nothing about the host.
   'shown',
   'editable',
+  // RTM F-65: provider, the user's opt-in and whether `aws` is there. No instance id or region.
+  'cloud',
   'state',
   'reason',
   'failedHop',
@@ -277,6 +288,14 @@ export type AssertSettingsKeysMatch = Expect<
 export type AssertHostsKeysMatch = Expect<
   Equals<keyof BelaytermApi['hosts'], (typeof EXPECTED_HOSTS_KEYS)[number]>
 >;
+export type AssertCloudKeysMatch = Expect<
+  Equals<keyof BelaytermApi['cloud'], (typeof EXPECTED_CLOUD_KEYS)[number]>
+>;
+/** A cloud server is named by its host id alone: where it runs is main's to read from the config. */
+export type AssertCloudStatusTakesAnId = Expect<Equals<Parameters<BelaytermApi['cloud']['status']>, [id: string]>>;
+export type AssertCloudStartTakesAnId = Expect<Equals<Parameters<BelaytermApi['cloud']['start']>, [id: string]>>;
+export type AssertCloudStopTakesAnId = Expect<Equals<Parameters<BelaytermApi['cloud']['stop']>, [id: string]>>;
+export type AssertCloudInfoKeys = Expect<Equals<keyof CloudInfo, 'provider' | 'enabled' | 'cliFound'>>;
 export type AssertHostSummaryKeysMatch = Expect<
   Equals<keyof HostSummary, (typeof EXPECTED_HOST_SUMMARY_KEYS)[number]>
 >;

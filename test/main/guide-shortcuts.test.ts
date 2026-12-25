@@ -90,7 +90,7 @@ describe('the guide', () => {
     const ids = GUIDE_SECTIONS.map((section) => section.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const section of GUIDE_SECTIONS) expect(section.blocks.length, section.id).toBeGreaterThan(0);
-    for (const feature of ['journal', 'detach', 'agents', 'add', 'edit', 'test', 'choose', 'trust', 'privacy', 'trouble']) {
+    for (const feature of ['journal', 'detach', 'agents', 'add', 'edit', 'test', 'choose', 'trust', 'privacy', 'trouble', 'cloud']) {
       expect(ids).toContain(feature);
     }
   });
@@ -98,6 +98,8 @@ describe('the guide', () => {
   it('finds pages by the words people use', () => {
     const ids = (query: string): string[] => searchGuide(query).map((section) => section.id);
     expect(ids('journal')[0]).toBe('journal');
+    expect(ids('stop server')[0]).toBe('cloud');
+    expect(ids('ec2')).toContain('cloud');
     expect(ids('detach kill')).toContain('detach');
     expect(ids('ssh-add')).toContain('trouble');
     expect(ids('Claude Code')).toContain('agents');

@@ -393,3 +393,16 @@
 .bt-tree__folder .bt-tree__session > .bt-tree__row {
   padding-left: 1.6rem;
 }
+
+/* RTM F-65: the server's state and Start, under a switched-on cloud host. */
+.bt-tree__cloud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding-left: 1.6rem;
+}
+
+.bt-tree__cloud .bt-tree__reason {
+  padding-left: 0;
+}

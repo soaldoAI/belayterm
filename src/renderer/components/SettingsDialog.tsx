@@ -39,7 +39,55 @@ interface SettingsDialogProps {
   onDisconnectHost: (host: Host) => void;
   /** RTM F-12b: only for hosts main says belayterm can edit. */
   onEditHost: (host: Host) => void;
+  /** RTM F-65: switch Start/Stop on or off for one cloud host. Optional for older harnesses. */
+  onSetCloudEnabled?: (host: Host, enabled: boolean) => void;
   onClose: () => void;
+}
+
+/**
+ * RTM F-65. Only hosts main recognised as an EC2 instance behind `aws ssm start-session`, each
+ * off until switched on here. Without the AWS CLI the switch is replaced by what to install.
+ */
+function CloudServers({
+  hosts,
+  onSetCloudEnabled,
+}: {
+  hosts: readonly Host[];
+  onSetCloudEnabled: (host: Host, enabled: boolean) => void;
+}): JSX.Element {
+  return (
+    <>
+      <p className="bt-settings__note">
+        Start and stop these AWS servers from the sidebar, with the AWS CLI already on this
+        computer and its own sign-in. belayterm stores no cloud keys, and can only start, stop and
+        check them: never create, delete or resize. Stopping a server ends its tmux sessions, so
+        belayterm always asks first.
+      </p>
+      <ul className="bt-settings__cloud">
+        {hosts.map((host) => (
+          <li key={host.id}>
+            {host.cloud?.cliFound === true ? (
+              <label className="bt-settings__check">
+                <input
+                  type="checkbox"
+                  className="bt-settings__cloud-switch"
+                  checked={host.cloud.enabled}
+                  onChange={(event) => onSetCloudEnabled(host, event.currentTarget.checked)}
+                  aria-label={`Start and stop ${host.alias} from belayterm`}
+                />{' '}
+                <strong>{host.alias}</strong>: start and stop from belayterm
+              </label>
+            ) : (
+              <span className="bt-settings__cloud-missing">
+                <strong>{host.alias}</strong>: install the AWS CLI (aws.amazon.com/cli) to start and
+                stop this server from belayterm.
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 const APPEARANCE_CHOICES: readonly { value: Appearance; label: string }[] = [
@@ -241,7 +289,7 @@ function ConnectionsTable({
                   <td>{host.address}</td>
                   <td>{host.user}</td>
                   <td>{host.port}</td>
-                  <td>{routeText(host)}</td>
+                  <td className="bt-settings__route">{routeText(host)}</td>
                   <td>{host.keyFiles.length > 0 ? host.keyFiles.join(', ') : 'Any key in the agent'}</td>
                   <td
                     className="bt-settings__status"
@@ -311,8 +359,10 @@ export function SettingsDialog({
   onConnectHost,
   onDisconnectHost,
   onEditHost,
+  onSetCloudEnabled,
   onClose,
 }: SettingsDialogProps): JSX.Element {
+  const cloudHosts = hosts.filter((host) => host.cloud !== null);
   return (
     <Dialog
       title="Settings"
@@ -369,6 +419,15 @@ export function SettingsDialog({
           onEditHost={onEditHost}
         />
       </section>
+
+      {cloudHosts.length > 0 && onSetCloudEnabled !== undefined ? (
+        <section className="bt-settings__section" aria-labelledby="bt-settings-cloud">
+          <h3 id="bt-settings-cloud" className="bt-settings__heading">
+            Cloud servers
+          </h3>
+          <CloudServers hosts={cloudHosts} onSetCloudEnabled={onSetCloudEnabled} />
+        </section>
+      ) : null}
     </Dialog>
   );
 }

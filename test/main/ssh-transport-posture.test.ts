@@ -256,7 +256,31 @@ describe('nothing is executed', () => {
       .filter((file) => /child_process|\bexecFile\b|\bspawn\b|\bexecSync\b|\bfork\(|(?<!\.)\bexec\(/.test(file.code))
       .map((file) => file.rel);
     // Two since the macOS key loader (DESIGN §6 "Keys"); the next one is a design decision too.
-    expect(spawners).toEqual(['src/main/ssh/key-loader.ts', 'src/main/ssh/proxy-command.ts']);
+    // Three since cloud Start/Stop (RTM F-65, the owner's request of 2026-12-24): the user's
+    // own `aws` CLI, held to the rule below.
+    expect(spawners).toEqual([
+      'src/main/cloud/aws-instance.ts',
+      'src/main/ssh/key-loader.ts',
+      'src/main/ssh/proxy-command.ts',
+    ]);
+  });
+
+  it('lets the cloud module run `aws` and nothing else, never through a shell, with fixed argument lists', () => {
+    const cloud = allSources.find((file) => file.rel === 'src/main/cloud/aws-instance.ts')?.code ?? '';
+    // One call that starts a process, naming the program as a literal...
+    expect(cloud.match(/\bexecFile\(/g)).toHaveLength(1);
+    expect(cloud).toMatch(/\bexecFile\(\s*'aws',/);
+    // ...with an argument list, never a shell.
+    expect(cloud).not.toMatch(/\bshell\s*:/);
+    expect(cloud).not.toMatch(/\bspawn\b|\bexecSync\b|(?<![.\w])exec\(/);
+    // The EC2 commands it can name: status, start, stop. Never terminate, run, modify or create.
+    const ec2Commands = [...cloud.matchAll(/'([a-z]+-instances?)'/g)].map((match) => match[1]).sort();
+    expect(ec2Commands).toEqual(['describe-instances', 'start-instances', 'stop-instances']);
+    // (`'terminated'` is a state it can be TOLD, so the check is on commands, not the word.)
+    expect(cloud).not.toMatch(/'(?:terminate|run|modify|create|delete|reboot)-[a-z-]*'/);
+    // And the only places a run happens: those argument lists, and `aws --version`.
+    const runs = cloud.match(/\brun\(\s*[^)]*\)/g) ?? [];
+    expect(runs.sort()).toEqual(["run(['--version'])", 'run(awsArguments(action, target)']);
   });
 
   it('lets the key loader run /usr/bin/ssh-add and /usr/bin/ssh-keygen and nothing else, never through a shell', () => {
