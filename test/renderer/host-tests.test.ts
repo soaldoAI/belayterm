@@ -50,6 +50,19 @@ describe('a host test', () => {
     expect(done.phase === 'done' ? done.text : '').not.toBe('');
   });
 
+  // Regression: Test on a host refused at once (nothing listening on its port) said nothing
+  // for 45 seconds, because "connecting" and "offline" arrived in the same render and the
+  // test waited to see the first. Failed the UI test on Linux, run 51601905128.
+  it('answers at once when the attempt started and ended between two renders', () => {
+    const before = { ...host('offline', 'refused'), attempts: 1 };
+    const test = startTest(before, 0);
+    const done = advanceTest(test, { ...host('offline', 'refused'), attempts: 2 }, 10);
+    expect(done.phase).toBe('done');
+    expect(done.phase === 'done' && done.ok).toBe(false);
+    // The count still guards the old answer: no new attempt, no answer.
+    expect(advanceTest(test, { ...host('offline', 'refused'), attempts: 1 }, 10).phase).toBe('running');
+  });
+
   // Regression: a new object on every pass while connecting re-rendered Settings forever.
   it('stays the same object while nothing changes', () => {
     const seen = advanceTest(startTest(host('idle'), 0), host('connecting'), 5);

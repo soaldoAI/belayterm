@@ -50,7 +50,10 @@ export function advanceTest(test: HostTest, host: Host, now: number): HostTest {
     return { phase: 'done', ok: true, text: OK_TEXT };
   }
   const settled = host.state === 'failed' || host.state === 'offline';
-  if ((settled && test.sawConnecting) || now - test.startedAt > TEST_GIVE_UP_MS) {
+  // A refusal on the same machine can start and end between two renders: the count says an
+  // attempt happened even when "connecting" was never on screen.
+  const attempted = test.sawConnecting || (host.attempts ?? 0) > (test.before.attempts ?? 0);
+  if ((settled && attempted) || now - test.startedAt > TEST_GIVE_UP_MS) {
     return { phase: 'done', ok: false, text: describeReason(host) ?? HOST_STATE_LABEL[host.state] };
   }
   return test;

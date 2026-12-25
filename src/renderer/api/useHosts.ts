@@ -74,6 +74,7 @@ function merge(list: HostList, previous: readonly Host[]): Host[] {
       ...summary,
       sessions: keep ? before.sessions : [],
       sessionsStatus: keep ? before.sessionsStatus : 'not-asked',
+      attempts: before?.attempts ?? 0,
     };
   });
 }
@@ -212,7 +213,8 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
           if (host.id !== event.id) {
             return host;
           }
-          const status = { state: event.state, reason: event.reason, failedHop: event.failedHop };
+          const attempts = (host.attempts ?? 0) + (event.state === 'connecting' ? 1 : 0);
+          const status = { state: event.state, reason: event.reason, failedHop: event.failedHop, attempts };
           return event.state === 'connected'
             ? { ...host, ...status }
             : { ...host, ...status, sessions: [], sessionsStatus: 'not-asked' satisfies SessionsStatus };
