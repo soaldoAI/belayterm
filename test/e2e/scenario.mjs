@@ -289,6 +289,12 @@ export default async function scenario(ui) {
   const folders = await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].map((f) => f.querySelector('.bt-tree__name').textContent + '=' + [...f.querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent).join(','))`);
   check(`grouped by folder: ${JSON.stringify(folders)}`, folders.some((f) => f === 'elsewhere=away') && folders.some((f) => f.startsWith('~=') && f.includes('dev')));
   await shot('folders');
+  // Owner 2026-12-26: a folder's + starts a session in THAT folder, over the real connection.
+  const before = await js(`${sessionNames('box')}.length`);
+  await js(`(() => { const f = [...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere'); f.querySelector('.bt-tree__folder-new').click(); })()`);
+  await until('a new session under elsewhere', `[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere')?.querySelectorAll('.bt-tree__session').length === 2`, 20_000);
+  check('the folder + started a session in that folder', (await js(`${sessionNames('box')}.length`)) === before + 1);
+  await shot('folder-new-session');
 
   console.log('Detach leaves the session on the server');
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);

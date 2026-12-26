@@ -33,7 +33,7 @@ import { createHostService, readKnownHosts, type HostService, type WriteConfirma
 import { parseKnownHosts, type KnownHostEntry } from '../../src/main/ssh/known-hosts';
 import type { KeyLoader } from '../../src/main/ssh/key-loader';
 import { parsePublicKeyLine } from '../../src/main/ssh/public-keys';
-import type { SessionName } from '../../src/main/tmux/commands';
+import type { SessionFolder, SessionName } from '../../src/main/tmux/commands';
 
 const run = promisify(execFile);
 
@@ -730,6 +730,28 @@ describe('tmux sessions (phase 3), on the real server', () => {
       expect(dev).toMatchObject({ name: 'dev', windows: 1, attachedClients: 0 });
       expect(dev?.id).toMatch(/^\$\d+$/);
       expect(await tmuxOnServer('list-sessions', '-F', '#{session_name}')).toContain('dev');
+    } finally {
+      ssh.service.shutdown();
+    }
+  });
+
+  // Owner 2026-12-26: a session started in a folder, over real ssh into a real tmux. The
+  // folder's name holds a space, a quote, $( ) and #( ): only bytes on stdin, never syntax.
+  it('starts a session in the folder given, and refuses one that is not there', async () => {
+    const folder = "proj it's $(id) #(id)";
+    await run('docker', ['exec', '-u', 'alice', container, 'mkdir', '-p', `/home/alice/${folder}`]);
+    const ssh = await connected();
+    try {
+      const made = await ssh.service.createSession('box', 'infolder' as SessionName, `~/${folder}` as SessionFolder);
+      expect(made.ok).toBe(true);
+      expect(made.ok && made.sessions.find((listed) => listed.name === 'infolder')?.folder).toBe(`~/${folder}`);
+      expect((await tmuxOnServer('display', '-p', '-t', 'infolder', '#{pane_current_path}')).trim()).toBe(`/home/alice/${folder}`);
+      expect(await ssh.service.createSession('box', 'nowhere' as SessionName, '~/no such folder' as SessionFolder)).toEqual({
+        ok: false,
+        problem: 'no-such-folder',
+      });
+      expect(await tmuxOnServer('list-sessions', '-F', '#{session_name}')).not.toContain('nowhere');
+      await tmuxOnServer('kill-session', '-t', 'infolder');
     } finally {
       ssh.service.shutdown();
     }

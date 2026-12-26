@@ -95,7 +95,8 @@ Two mechanisms, deliberately:
   Each command is a fixed template in `src/main/tmux/commands.ts`, handed to the remote
   login shell as `sh -c '<script>'` so bash, zsh, fish and tcsh all pass it to `sh`
   unchanged. The only variable part is a **new session's name**, which main holds to
-  `[A-Za-z0-9_-]`, 1–64 characters, before it is used. Sessions are addressed by tmux's
+  `[A-Za-z0-9_-]`, 1–64 characters, before it is used. A folder to start a session in (0.1.11)
+  is never part of the command: it goes on stdin, as a pasted picture's bytes do. Sessions are addressed by tmux's
   `$id`, never by name: tmux escapes odd names, so a printed name is display text.
 - **Attachment** — **tmux control mode**. The server then emits a structured protocol
   describing windows and output, which we map onto native tabs. This is the same mechanism
@@ -200,9 +201,21 @@ was started in: host, then folder, then sessions. The folder is tmux's `session_
 3.1c always prints that empty, so there it is the folder of the session's current pane. Both
 are asked for in the same call as the session list. A home folder is shown as `~`, so the
 remote username stays off screen. The row shows the folder's last part (`belayterm`) and its
-tooltip the whole path. A host whose sessions all share one folder stays flat, because a
-level holding every session is one more click for nothing. Sessions tmux gave no usable
-folder for (one with a newline in its path, say) go under **Other**, last.
+tooltip the whole path. Since 0.1.11 (owner 2026-12-26) the folder level is always shown, even for
+one folder, so the tree reads the same on every host; it stays flat only when tmux named no
+folder at all. Sessions tmux gave no usable folder for (one with a newline in its path, say) go
+under **Other**, last.
+
+**A new session in a folder (0.1.11, owner 2026-12-26).** Each folder row has a **+** that starts
+a session in that folder at once and opens it, as the host's **+ New session** does in the home
+folder. **New session with a name…** has a **Folder** box, offering the host's known folders and
+taking any `~`, `~/…` or absolute path. The folder crosses IPC as a third argument to
+`sessions:create`. Main checks it (`parseSessionFolder`: that shape, ≤ 1024, no control
+character, no U+FFFD, no line separator) and sends it to the host on **stdin**, never inside the
+command. The fixed script reads one line, expands a leading `~`, enters it with `cd`, and runs
+`new-session` there. It does not use `new-session -c`, because tmux expands formats in `-c`, and
+`#(…)` in a folder's name would run as a command. A folder that is not there gives
+`no-such-folder`, and nothing is started.
 
 ### 4.2 Add host
 

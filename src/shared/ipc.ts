@@ -630,6 +630,8 @@ export type SessionProblem =
   | 'tmux-failed'
   /** Starting a session: one with that name exists already. */
   | 'session-exists'
+  /** Starting a session in a folder: there is no such folder on the host, or it cannot be entered. */
+  | 'no-such-folder'
   /** No answer in time. */
   | 'timed-out'
   /** The connection dropped while waiting. */
@@ -779,7 +781,8 @@ export interface BelaytermApi {
     /** Rejects only if `hostId` is not a listed host; every other outcome is in the result. */
     list(hostId: string): Promise<SessionListResult>;
     /** Rejects if `hostId` is not listed or `name` is not a valid session name. */
-    create(hostId: string, name: string): Promise<SessionListResult>;
+    /** `folder`: `~`, `~/…` or an absolute path on the host to start it in; home when left out. */
+    create(hostId: string, name: string, folder?: string): Promise<SessionListResult>;
     /** Rejects if `hostId` is not listed, `sessionId` is not a tmux id, or `name` is not valid. */
     rename(hostId: string, sessionId: string, name: string): Promise<SessionListResult>;
   };

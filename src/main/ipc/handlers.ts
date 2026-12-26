@@ -56,7 +56,7 @@ import { APP_ORIGIN } from '../app-protocol.js';
 import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
-import { parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
 import { randomBytes } from 'node:crypto';
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -439,15 +439,22 @@ function handleListSessions(event: IpcMainInvokeEvent, ...args: unknown[]): Prom
  */
 function handleCreateSession(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {
   assertTrustedSender(event);
-  if (args.length !== 2) {
-    throw new Error('IPC rejected: sessions:create takes exactly two arguments');
+  if (args.length !== 2 && args.length !== 3) {
+    throw new Error('IPC rejected: sessions:create takes a host, a name and, optionally, a folder');
   }
   const id = listedHostId('sessions:create', args.slice(0, 1));
   const name = parseSessionName(args[1]);
   if (name === null) {
     throw new Error('IPC rejected: sessions:create expects a name of letters, digits, _ and -');
   }
-  return hostService().createSession(id, name);
+  if (args.length === 2) {
+    return hostService().createSession(id, name);
+  }
+  const folder = parseSessionFolder(args[2]);
+  if (folder === null) {
+    throw new Error('IPC rejected: sessions:create expects a folder that is ~, ~/… or absolute, on one line');
+  }
+  return hostService().createSession(id, name, folder);
 }
 
 function handleRenameSession(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {

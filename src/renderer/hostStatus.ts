@@ -84,6 +84,7 @@ export const SESSION_PROBLEM_TEXT: Readonly<Record<SessionProblem, string>> = {
     'tmux answered with something belayterm cannot read — often a shell startup file that prints',
   'tmux-failed': 'tmux reported an error',
   'session-exists': 'a session with that name already exists',
+  'no-such-folder': 'there is no such folder on this host, or it cannot be opened',
   'timed-out': 'tmux did not answer in time',
   'connection-lost': 'the connection dropped while asking tmux',
 };

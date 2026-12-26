@@ -47,9 +47,10 @@ interface SidebarProps {
   /** Ask a connected host for its tmux sessions again. */
   onRefreshSessions: (host: Host) => void;
   /** Start a detached tmux session on a connected host (phase 3). */
-  onCreateSession: (host: Host, name: string) => Promise<SessionListResult>;
+  /** `folder`: where on the host to start it (owner 2026-12-26); home when left out. */
+  onCreateSession: (host: Host, name: string, folder?: string) => Promise<SessionListResult>;
   /** "+ New session": start one at once with a free name, and open it. Named later, if at all. */
-  onQuickSession: (host: Host) => void;
+  onQuickSession: (host: Host, folder?: string) => void;
   onRenameSession: (host: Host, session: TmuxSession, name: string) => Promise<SessionListResult>;
   /** Shown in place of the tree when there is nothing to list, saying why. */
   emptyNote: string | null;
@@ -142,6 +143,15 @@ function hostTitle(host: Host): string {
 /** A session row's id: tmux ids end in `$<digits>`, so the split is never ambiguous. */
 function sessionRowId(hostId: string, sessionId: string): string {
   return `${hostId}:${sessionId}`;
+}
+
+/** The folders a host's sessions were started in, home first, for the New session form. */
+function knownFolders(host: Host): string[] {
+  const folders = new Set<string>();
+  for (const session of host.sessions) {
+    if (session.folder !== null) folders.add(session.folder);
+  }
+  return [...folders].sort((a, b) => (a === '~' ? -1 : b === '~' ? 1 : a.localeCompare(b)));
 }
 
 /** A folder row's id. The NUL cannot occur in a host id or a path, so it never collides. */
@@ -787,6 +797,23 @@ export function Sidebar({
                             <span className="bt-tree__count" aria-hidden="true">
                               {group.sessions.length}
                             </span>
+                            {group.folder !== null && host.state === 'connected' ? (
+                              /* Owner 2026-12-26: a new session in THIS folder, at once, as the
+                                 host's "+ New session" does in the home folder. */
+                              <button
+                                type="button"
+                                tabIndex={-1}
+                                className="bt-tree__folder-new"
+                                title={`Start a new tmux session in ${group.folder} and open it`}
+                                aria-label={`New session in ${group.label}`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onQuickSession(host, group.folder ?? undefined);
+                                }}
+                              >
+                                +
+                              </button>
+                            ) : null}
                             <span className="bt-sr-only">
                               {group.folder === null ? '' : `, folder ${group.folder}`}
                               {group.sessions.length === 1 ? ', 1 session' : `, ${String(group.sessions.length)} sessions`}
@@ -818,7 +845,8 @@ export function Sidebar({
                   <NewSessionForm
                     hostAlias={host.alias}
                     existingNames={host.sessions.map((session) => session.name)}
-                    onCreate={(name) => onCreateSession(host, name)}
+                    folders={knownFolders(host)}
+                    onCreate={(name, folder) => onCreateSession(host, name, folder)}
                     onDone={() => {
                       setNewSessionHostId(null);
                       focusRow(host.id);

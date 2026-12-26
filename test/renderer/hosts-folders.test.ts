@@ -16,11 +16,13 @@ const at = (name: string, folder: string | null): TmuxSession => ({
 });
 
 describe('groupByFolder', () => {
-  it('does not group none, one, or sessions all in one folder', () => {
+  // Owner 2026-12-26: always host, folder, sessions, so a folder's "+" is always there. Before
+  // 0.1.11 one folder stayed flat; now flat only when tmux named no folder at all.
+  it('groups even one folder, and stays flat only when no folder is known', () => {
     expect(groupByFolder([])).toBeNull();
-    expect(groupByFolder([at('a', '~/x')])).toBeNull();
-    expect(groupByFolder([at('a', '~/x'), at('b', '~/x')])).toBeNull();
     expect(groupByFolder([at('a', null), at('b', null)])).toBeNull();
+    expect(groupByFolder([at('a', '~/x')])?.map((group) => [group.label, group.sessions.length])).toEqual([['x', 1]]);
+    expect(groupByFolder([at('a', '~/x'), at('b', '~/x')])?.map((group) => [group.label, group.sessions.length])).toEqual([['x', 2]]);
   });
 
   it('groups as soon as there are two folders, unknown counting as one', () => {

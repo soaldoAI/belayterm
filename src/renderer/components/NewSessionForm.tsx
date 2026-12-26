@@ -19,12 +19,27 @@ interface NewSessionFormProps {
   hostAlias: string;
   /** Names already on the host, so a clash is caught before the round trip. */
   existingNames: readonly string[];
-  onCreate: (name: string) => Promise<SessionListResult>;
+  /** Folders its sessions are in, offered as choices (owner 2026-12-26). */
+  folders?: readonly string[];
+  /** `folder` is left out for the home folder. */
+  onCreate: (name: string, folder?: string) => Promise<SessionListResult>;
   onDone: () => void;
 }
 
-export function NewSessionForm({ hostAlias, existingNames, onCreate, onDone }: NewSessionFormProps): JSX.Element {
+/** What main accepts as a folder: `~`, `~/…` or absolute, on one line. Checked again in main. */
+export function isValidFolder(folder: string): boolean {
+  if (!(folder === '~' || folder.startsWith('~/') || folder.startsWith('/')) || folder.length > 1024) {
+    return false;
+  }
+  return [...folder].every((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code >= 0x20 && !(code >= 0x7f && code <= 0x9f) && code !== 0xfffd && code !== 0x2028 && code !== 0x2029;
+  });
+}
+
+export function NewSessionForm({ hostAlias, existingNames, folders = [], onCreate, onDone }: NewSessionFormProps): JSX.Element {
   const [name, setName] = useState('');
+  const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -45,9 +60,15 @@ export function NewSessionForm({ hostAlias, existingNames, onCreate, onDone }: N
       setError(SESSION_PROBLEM_TEXT['session-exists']);
       return;
     }
+    // Trailing slashes trimmed, as the sidebar shows folders; empty or `~` is the home folder.
+    const where = folder.trim().replace(/(.)\/+$/, '$1');
+    if (where !== '' && !isValidFolder(where)) {
+      setError('Give the folder as ~/… or a full path starting with /.');
+      return;
+    }
     setBusy(true);
     setError(null);
-    const result = await onCreate(trimmed);
+    const result = await (where === '' || where === '~' ? onCreate(trimmed) : onCreate(trimmed, where));
     setBusy(false);
     if (result.ok) {
       onDone();
@@ -90,6 +111,31 @@ export function NewSessionForm({ hostAlias, existingNames, onCreate, onDone }: N
           setError(null);
         }}
       />
+      <label className="bt-sr-only" htmlFor={`${inputId}-folder`}>
+        Folder on {hostAlias} to start it in; empty for your home folder
+      </label>
+      <input
+        id={`${inputId}-folder`}
+        className="bt-newsession__input bt-newsession__folder"
+        value={folder}
+        placeholder="folder (~ if empty)"
+        list={folders.length > 0 ? `${inputId}-folders` : undefined}
+        maxLength={1024}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={busy}
+        onChange={(event) => {
+          setFolder(event.target.value);
+          setError(null);
+        }}
+      />
+      {folders.length > 0 ? (
+        <datalist id={`${inputId}-folders`}>
+          {folders.map((known) => (
+            <option key={known} value={known} />
+          ))}
+        </datalist>
+      ) : null}
       <div className="bt-newsession__actions">
         <button type="submit" className="bt-button bt-button--primary bt-newsession__button" disabled={busy}>
           {busy ? 'Creating…' : 'Create'}

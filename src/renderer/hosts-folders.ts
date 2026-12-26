@@ -24,8 +24,7 @@ export function folderLabel(folder: string): string {
 }
 
 /**
- * Null when grouping would add nothing: fewer than two folders between the sessions. A level
- * that holds every session is just one more click. Otherwise the groups, by label then path,
+ * Null only when no session has a known folder. Otherwise the groups, by label then path,
  * with the unknown folder last, and each group's sessions in the order tmux listed them.
  */
 export function groupByFolder(sessions: readonly TmuxSession[]): FolderGroup[] | null {
@@ -35,7 +34,9 @@ export function groupByFolder(sessions: readonly TmuxSession[]): FolderGroup[] |
     list.push(session);
     byFolder.set(session.folder, list);
   }
-  if (byFolder.size < 2) {
+  // Owner 2026-12-26: always host, then folder, then sessions, so the tree looks the same on
+  // every host and a folder's "+" is always there. Flat only when tmux named no folder at all.
+  if (byFolder.size === 0 || (byFolder.size === 1 && byFolder.has(null))) {
     return null;
   }
   const groups = [...byFolder.entries()].map(([folder, list]) => ({
