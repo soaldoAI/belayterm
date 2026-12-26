@@ -78,7 +78,7 @@ import {
 } from "./ssh/host-service.js";
 import { proxyCommandEnvironment } from "./ssh/proxy-command.js";
 import { macKeyLoader } from "./ssh/key-loader.js";
-import type { MainEvent, SessionMenuState } from "../shared/ipc.js";
+import type { MainEvent, OpenLinkResult, SessionMenuState } from "../shared/ipc.js";
 
 /*
  * Forces `sandbox: true` on every renderer this app will ever create, including any future
@@ -529,6 +529,39 @@ async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
   return response === 1;
 }
 
+/**
+ * A link ⌘/Ctrl-clicked in a session (attach:openLink), already through parseExternalUrl.
+ * `seen`: the session's panes printed exactly this link, so it opens at once; otherwise this
+ * dialog shows the address and waits for a yes (seen-links.ts says why). `activate` brings the
+ * browser to the front on macOS, which is what the owner asked for.
+ */
+async function openLinkInBrowser(url: URL, seen: boolean): Promise<OpenLinkResult> {
+  if (!seen) {
+    const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      title: "Open link",
+      buttons: ["Cancel", "Open in browser"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "Open this link in your browser?",
+      detail: [
+        url.toString(),
+        "",
+        "belayterm did not see this exact address printed in the session (a program may have split it across lines), so it asks first.",
+      ].join("\n"),
+    };
+    const { response } = await (parent !== undefined
+      ? dialog.showMessageBox(parent, options)
+      : dialog.showMessageBox(options));
+    if (response !== 1) {
+      return "cancelled";
+    }
+  }
+  await shell.openExternal(url.toString(), { activate: true }).catch(() => undefined);
+  return "opened";
+}
+
 let updateChecker: UpdateChecker | null = null;
 
 /** Help → Check for Updates…: a newer version shows in the window's bar; otherwise say so here. */
@@ -703,6 +736,7 @@ void app.whenReady().then(() => {
     setSessionMenu,
     // A pasted picture is read here, in main, and only when the user pasted one (attach:pasteImage).
     readClipboardPng,
+    openLinkInBrowser,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

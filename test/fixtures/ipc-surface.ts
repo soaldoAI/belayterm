@@ -99,6 +99,7 @@ export const EXPECTED_CHANNELS = [
   'attach:renameWindow',
   'attach:setJournal',
   'attach:pasteImage',
+  'attach:openLink',
 ] as const;
 
 /** Main → renderer. */
@@ -171,6 +172,7 @@ export const EXPECTED_ATTACH_KEYS = [
   'renameWindow',
   'setJournal',
   'pasteImage',
+  'openLink',
   'onEvent',
 ] as const;
 

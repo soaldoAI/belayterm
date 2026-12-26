@@ -12,6 +12,7 @@ import type { AttachEvent, AttachOpenResult } from '../shared/ipc.js';
 import type { HostService } from './ssh/host-service.js';
 import { Attachment } from './tmux/attachment.js';
 import { isSessionId } from './tmux/control.js';
+import { SeenLinks } from './seen-links.js';
 
 /** Far more than one person works in at once; a cap so a looping renderer cannot open channels without end. */
 export const MAX_ATTACHMENTS = 32;
@@ -23,6 +24,8 @@ interface Entry {
 
 export class AttachmentRegistry {
   private readonly entries = new Map<string, Entry>();
+  /** What each attachment's panes printed, for attach:openLink. */
+  private readonly links = new SeenLinks();
 
   constructor(
     private readonly hosts: HostService,
@@ -71,6 +74,7 @@ export class AttachmentRegistry {
       (event) => {
         if (event.kind === 'ended') {
           this.entries.delete(attachId);
+          this.links.forget(attachId);
           opened.channel.close();
           this.notify({ attachId, kind: 'ended', reason: event.reason });
         } else if (event.kind === 'windows') {
@@ -78,6 +82,7 @@ export class AttachmentRegistry {
         } else if (event.kind === 'journal') {
           this.notify({ attachId, kind: 'journal', journal: { ...event.journal } });
         } else {
+          this.links.record(attachId, event.windowId, event.data);
           this.notify({ attachId, kind: event.kind, windowId: event.windowId, data: new Uint8Array(event.data) });
         }
       },
@@ -100,6 +105,11 @@ export class AttachmentRegistry {
   /** The host an attachment is on, for a pasted picture (attach:pasteImage). */
   hostOf(attachId: string): string | undefined {
     return this.entries.get(attachId)?.hostId;
+  }
+
+  /** Whether this attachment's panes printed exactly `url` (attach:openLink). */
+  sawLink(attachId: string, url: string): boolean {
+    return this.links.saw(attachId, url);
   }
 
   get(attachId: string): Attachment | undefined {

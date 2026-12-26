@@ -35,6 +35,7 @@ type HostEvent = import('../shared/ipc.js').HostEvent;
 type HostList = import('../shared/ipc.js').HostList;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
 type PasteImageResult = import('../shared/ipc.js').PasteImageResult;
+type OpenLinkResult = import('../shared/ipc.js').OpenLinkResult;
 type IpcChannel = import('../shared/ipc.js').IpcChannel;
 type MainEvent = import('../shared/ipc.js').MainEvent;
 type SessionListResult = import('../shared/ipc.js').SessionListResult;
@@ -243,6 +244,7 @@ const api: BelaytermApi = {
       invoke('attach:renameWindow', attachId, windowId, name) as Promise<void>,
     setJournal: (attachId: string, on: boolean) => invoke('attach:setJournal', attachId, on) as Promise<void>,
     pasteImage: (attachId: string) => invoke('attach:pasteImage', attachId) as Promise<PasteImageResult>,
+    openLink: (attachId: string, url: string) => invoke('attach:openLink', attachId, url) as Promise<OpenLinkResult>,
     onEvent: (handler: (event: AttachEvent) => void) => {
       const listener = (_event: unknown, payload: AttachEvent): void => {
         handler(payload);

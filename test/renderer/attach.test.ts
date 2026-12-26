@@ -25,6 +25,15 @@ interface FakeTerminalShape {
   options: Record<string, unknown>;
   type(data: string): void;
   pasted: string[];
+  /** Rows of the screen, for link tests; a row ending in `\u0000` is wrapped onto the next. */
+  screen: string[];
+  linkProviders: { provideLinks(line: number, callback: (links: FakeLink[] | undefined) => void): void }[];
+}
+
+interface FakeLink {
+  range: { start: { x: number; y: number }; end: { x: number; y: number } };
+  text: string;
+  activate(event: MouseEvent, text: string): void;
 }
 
 vi.mock('@xterm/xterm', () => {
@@ -42,6 +51,30 @@ vi.mock('@xterm/xterm', () => {
       this.cols = options['cols'] as number;
       this.rows = options['rows'] as number;
       terminals.push(this);
+    }
+    screen: string[] = [];
+    linkProviders: FakeTerminalShape['linkProviders'] = [];
+    registerLinkProvider(provider: FakeTerminalShape['linkProviders'][number]) {
+      this.linkProviders.push(provider);
+      return { dispose: () => undefined };
+    }
+    get buffer() {
+      const rows = this.screen;
+      return {
+        active: {
+          getLine: (at: number) =>
+            at < 0 || at >= rows.length
+              ? undefined
+              : {
+                  isWrapped: at > 0 && (rows[at - 1] ?? '').endsWith('\u0000'),
+                  translateToString: (trim?: boolean) => {
+                    const row = rows[at] ?? '';
+                    const text = row.endsWith('\u0000') ? row.slice(0, -1) : row;
+                    return trim === true ? text.trimEnd() : text.padEnd(this.cols);
+                  },
+                },
+        },
+      };
     }
     loadAddon(): void {}
     open(): void {}
@@ -270,6 +303,10 @@ function install(): Harness {
       pasteImage: (...args: unknown[]) => {
         h.calls.push({ method: 'attach.pasteImage', args });
         return Promise.resolve(structuredClone(pasteAnswer));
+      },
+      openLink: (...args: unknown[]) => {
+        h.calls.push({ method: 'attach.openLink', args });
+        return Promise.resolve('opened' as const);
       },
       onEvent: (handler) => {
         attachHandlers.add(handler);
@@ -726,6 +763,61 @@ describe('checking a text paste first (owner 2026-12-26)', () => {
     expect(box()).toBeNull();
     expect(pasteText('line one\nline two').defaultPrevented).toBe(true);
     expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 2 lines?');
+  });
+});
+
+describe('links in a session open in the browser (owner 2026-12-26)', () => {
+  function linksOn(line: number): FakeLink[] {
+    let found: FakeLink[] | undefined;
+    terminals[0]!.linkProviders[0]!.provideLinks(line, (links) => (found = links));
+    return found ?? [];
+  }
+  const click = (link: FakeLink, init: MouseEventInit = {}): void =>
+    act(() => link.activate(new MouseEvent('click', init), link.text));
+  const opened = (): unknown[][] => attachCalls().filter((call) => call.method === 'attach.openLink').map((call) => call.args);
+
+  it('underlines a link where it is on the line, without the full stop after it', async () => {
+    await openWork();
+    terminals[0]!.cols = 80;
+    terminals[0]!.screen = ['Open http://localhost:3000/login. Then wait'];
+    const [link] = linksOn(1);
+    expect(link?.text).toBe('http://localhost:3000/login');
+    expect(link?.range).toEqual({ start: { x: 6, y: 1 }, end: { x: 32, y: 1 } });
+  });
+
+  it('finds a link the terminal wrapped onto the next row, from either row', async () => {
+    await openWork();
+    terminals[0]!.cols = 23;
+    terminals[0]!.screen = ['go https://example.com/\u0000', 'a/b now'];
+    expect(linksOn(1).map((link) => link.text)).toEqual(['https://example.com/a/b']);
+    expect(linksOn(2)[0]?.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 3, y: 2 } });
+  });
+
+  it('opens it through main only with Ctrl held (⌘ on a Mac); a plain click just says how', async () => {
+    await openWork();
+    terminals[0]!.cols = 80;
+    terminals[0]!.screen = ['see https://example.com/docs'];
+    const [link] = linksOn(1);
+    click(link!);
+    expect(opened()).toEqual([]);
+    expect(document.querySelector('.bt-terminal__paste')?.textContent).toBe('Ctrl-click a link to open it in your browser');
+    click(link!, { ctrlKey: true });
+    expect(opened()).toEqual([['A1', 'https://example.com/docs']]);
+  });
+
+  it('treats an OSC 8 hyperlink the same way, and offers no other kind of link', async () => {
+    await openWork();
+    const handler = terminals[0]!.options['linkHandler'] as { allowNonHttpProtocols: boolean; activate(event: MouseEvent, uri: string): void };
+    expect(handler.allowNonHttpProtocols).toBe(false);
+    act(() => handler.activate(new MouseEvent('click', { ctrlKey: true }), 'https://example.com/x'));
+    expect(opened()).toEqual([['A1', 'https://example.com/x']]);
+  });
+
+  it('sees no link in text that is not one', async () => {
+    await openWork();
+    terminals[0]!.cols = 80;
+    terminals[0]!.screen = ['file:///etc/passwd and https:// and ftp://example.com'];
+    expect(linksOn(1)).toEqual([]);
   });
 });
 

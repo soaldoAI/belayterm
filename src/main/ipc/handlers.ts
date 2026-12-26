@@ -38,6 +38,7 @@ import {
   type ParsedHostResult,
   type UpdateLink,
   type UpdateCheckResult,
+  type OpenLinkResult,
   type PasteImageResult,
   type SessionMenuState,
   SESSION_MENU_KEYS,
@@ -57,6 +58,7 @@ import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
 import { parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { parseExternalUrl } from '../external-url.js';
 import { randomBytes } from 'node:crypto';
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -548,6 +550,9 @@ export const MAX_PASTED_IMAGE_BYTES = 25 * 1024 * 1024;
 /** The system clipboard's picture as PNG, or null. Main's own read: the renderer sends no bytes. */
 let readClipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null);
 
+/** Set by registerIpcHandlers: main's dialog and the system browser, in index.ts. */
+let openLinkInBrowser: (url: URL, seen: boolean) => Promise<OpenLinkResult> = () => Promise.resolve('cancelled');
+
 async function handleAttachPasteImage(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PasteImageResult> {
   assertTrustedSender(event);
   assertArgumentCount('attach:pasteImage', args, 1);
@@ -564,6 +569,23 @@ async function handleAttachPasteImage(event: IpcMainInvokeEvent, ...args: unknow
     return { ok: false, problem: 'too-large' };
   }
   return hostService().savePastedImage(hostId, png, pastedImageName(new Date(), randomBytes(4).toString('hex')));
+}
+
+/**
+ * A link from a session (owner 2026-12-26). Only an open attachment's id and an http(s) link
+ * main's one validator accepts. Whether it was seen decides only whether main asks first.
+ */
+async function handleAttachOpenLink(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<OpenLinkResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:openLink', args, 2);
+  knownAttachment('attach:openLink', args[0]);
+  const url = parseExternalUrl(args[1]);
+  if (url === null) {
+    return 'refused';
+  }
+  // Compared as the page sent it: what the pane printed, byte for byte, not a normalised form.
+  const seen = typeof args[1] === 'string' && attachmentRegistry().sawLink(args[0] as string, args[1]);
+  return openLinkInBrowser(url, seen);
 }
 
 function handleAttachResize(event: IpcMainInvokeEvent, ...args: unknown[]): void {
@@ -758,6 +780,7 @@ const INVOKE_HANDLERS = {
   'attach:renameWindow': handleAttachRenameWindow,
   'attach:setJournal': handleAttachSetJournal,
   'attach:pasteImage': handleAttachPasteImage,
+  'attach:openLink': handleAttachOpenLink,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -791,9 +814,11 @@ export function registerIpcHandlers(
   updates: UpdateControl = memoryUpdates(),
   onSessionMenu: (state: SessionMenuState) => void = () => undefined,
   clipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null),
+  openLink: (url: URL, seen: boolean) => Promise<OpenLinkResult> = () => Promise.resolve('cancelled'),
 ): void {
   sessionMenu = onSessionMenu;
   readClipboardPng = clipboardPng;
+  openLinkInBrowser = openLink;
   hosts = service;
   appearanceControl = appearance;
   updateControl = updates;
