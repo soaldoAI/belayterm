@@ -19,6 +19,7 @@ import type { JSX, RefObject } from 'react';
 import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
 import { clipboardKey, isAppShortcut, runningOnMac } from '../terminal/clipboard-keys';
 import type { TerminalFeed } from '../terminal/feed';
+import type { PasteImageProblem, PasteImageResult } from '../../shared/ipc';
 import './TerminalPane.css';
 
 export interface TerminalWindow {
@@ -48,6 +49,31 @@ interface TerminalPaneProps {
   onInput: (windowId: string, data: string) => void;
   /** The size, in cells, that fits the space the active terminal has. */
   onFit: (columns: number, rows: number) => void;
+  /**
+   * A picture was pasted (owner 2026-12-26): main saves the clipboard's picture on the host
+   * and answers its path there, which is then pasted as text. Optional for older harnesses.
+   */
+  onPasteImage?: () => Promise<PasteImageResult>;
+}
+
+/** What the terminal says when a pasted picture did not arrive. */
+export const PASTE_PROBLEM_TEXT: Record<PasteImageProblem, string> = {
+  'no-image': 'There was no picture on the clipboard to paste.',
+  'too-large': 'That picture is over 25 MB, too large to paste.',
+  'not-connected': 'The picture was not pasted: this session is no longer connected.',
+  failed: 'The picture could not be saved on the server.',
+};
+
+/**
+ * A paste that is a picture and nothing else. Text wins when both are there: copying from a
+ * web page often carries an image too, and the user meant the words.
+ */
+export function isPictureOnly(data: DataTransfer | null): boolean {
+  if (data === null) {
+    return false;
+  }
+  const hasImage = [...data.items].some((item) => item.kind === 'file' && item.type.startsWith('image/'));
+  return hasImage && !data.types.includes('text/plain');
 }
 
 /** Read once from the token, so the terminal and the rest of the UI name the same faces. */
@@ -84,16 +110,17 @@ interface XtermViewProps {
   theme: ITheme;
   onInput: (windowId: string, data: string) => void;
   onFit: (columns: number, rows: number) => void;
+  onPicture: ((paste: (text: string) => void) => void) | undefined;
 }
 
-function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit }: XtermViewProps): JSX.Element {
+function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [ready, setReady] = useState(false);
   // Latest callbacks, without re-creating the terminal when the parent re-renders.
-  const handlers = useRef({ onInput, onFit });
-  handlers.current = { onInput, onFit };
+  const handlers = useRef({ onInput, onFit, onPicture });
+  handlers.current = { onInput, onFit, onPicture };
   const initial = useRef({ columns: tmuxWindow.columns, rows: tmuxWindow.rows, theme });
 
   const windowId = tmuxWindow.id;
@@ -137,6 +164,19 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit }: 
       const input = created.onData((data) => {
         handlers.current.onInput(windowId, data);
       });
+      // Before xterm sees it (capture): a picture-only paste would otherwise paste nothing.
+      const onPaste = (event: ClipboardEvent): void => {
+        const picture = handlers.current.onPicture;
+        if (picture === undefined || !isPictureOnly(event.clipboardData)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        // Pasted, not typed: with bracketed paste on, the program (an AI agent most of all)
+        // sees a pasted path and can attach the picture it names.
+        picture((text) => created.paste(text));
+      };
+      element.addEventListener('paste', onPaste, true);
       const disconnect = feed.connect(windowId, {
         write: (data) => {
           created.write(data);
@@ -150,6 +190,7 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit }: 
       fit.current = fitter;
       setReady(true);
       cleanup = () => {
+        element.removeEventListener('paste', onPaste, true);
         disconnect();
         input.dispose();
         created.dispose();
@@ -239,7 +280,32 @@ export function TerminalPane({
   theme,
   onInput,
   onFit,
+  onPasteImage,
 }: TerminalPaneProps): JSX.Element {
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
+  const say = (text: string | null, forMs = 0): void => {
+    clearTimeout(noteTimer.current);
+    setPasteNote(text);
+    if (text !== null && forMs > 0) {
+      noteTimer.current = setTimeout(() => setPasteNote(null), forMs);
+    }
+  };
+  const onPicture =
+    onPasteImage === undefined
+      ? undefined
+      : (paste: (text: string) => void): void => {
+          say('Saving the picture on the server…');
+          void onPasteImage().then((result) => {
+            if (result.ok) {
+              say(null);
+              paste(`${result.path} `);
+            } else {
+              say(PASTE_PROBLEM_TEXT[result.problem], 6000);
+            }
+          });
+        };
   if (emptyMessage !== undefined || windows.length === 0) {
     return (
       <section
@@ -281,9 +347,15 @@ export function TerminalPane({
             theme={theme}
             onInput={onInput}
             onFit={onFit}
+            onPicture={onPicture}
           />
         ))}
       </div>
+      {pasteNote !== null ? (
+        <p className="bt-terminal__paste" role="status">
+          {pasteNote}
+        </p>
+      ) : null}
     </section>
   );
 }

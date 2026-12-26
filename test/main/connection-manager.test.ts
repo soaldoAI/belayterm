@@ -96,6 +96,7 @@ function harness(clock: Clock = fakeClock()): {
               },
               run: () => Promise.reject(new Error('not used here')),
               openChannel: () => Promise.reject(new Error('not used here')),
+              runWithInput: () => Promise.reject(new Error('not used here')),
             };
             resolve(connection);
             return connection;

@@ -89,6 +89,7 @@ beforeAll(async () => {
           },
           // Attaching is tested in attach-ipc.test.ts.
           openChannel: () => Promise.reject(new Error('not used here')),
+          runWithInput: () => Promise.reject(new Error('not used here')),
         });
       },
     }),

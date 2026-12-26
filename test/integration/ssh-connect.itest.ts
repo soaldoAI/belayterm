@@ -15,6 +15,7 @@
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer, connect as tcpConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
@@ -837,6 +838,31 @@ describe('tmux sessions (phase 3), on the real server', () => {
     } finally {
       ssh.service.shutdown();
       await run('docker', ['exec', container, 'mv', '/usr/bin/tmux.away', '/usr/bin/tmux']);
+    }
+  });
+});
+
+describe('pasting a picture (owner 2026-12-26), over real sshd', () => {
+  it('saves the bytes in ~/.belayterm/pastes, private to alice, and answers the path there', async () => {
+    const ssh = session({ knownHosts: scanned, agent: goodAgent.socket });
+    expect(await ssh.outcome('box')).toEqual({ state: 'connected', reason: null, failedHop: null });
+    try {
+      // Every byte value, twice: nothing on the way may treat the picture as text.
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from([...Array(256).keys()]), Buffer.from([...Array(256).keys()])]);
+      const name = 'paste-20261226-090507-0a1b2c3d';
+      const result = await ssh.service.savePastedImage('box', png, name);
+      expect(result).toEqual({ ok: true, path: `${HOME}/.belayterm/pastes/${name}.png` });
+      // Checked inside the container: an observation the app did not make.
+      const sum = await run('docker', ['exec', container, 'sh', '-c', `sha256sum ${HOME}/.belayterm/pastes/${name}.png; stat -c %a ${HOME}/.belayterm/pastes ${HOME}/.belayterm/pastes/${name}.png`]);
+      const [line = '', dirMode = '', fileMode = ''] = sum.stdout.trim().split('\n');
+      expect(line.split(' ')[0]).toBe(createHash('sha256').update(png).digest('hex'));
+      // Who may read and write: owner only. The leading setgid digit (2700) is inherited from
+      // the server's home folder and gives no one access, so only the last three are compared.
+      expect([dirMode.slice(-3), fileMode.slice(-3)]).toEqual(['700', '600']);
+      // The same name again is refused, never written over.
+      expect(await ssh.service.savePastedImage('box', Buffer.from('other'), name)).toEqual({ ok: false, problem: 'failed' });
+    } finally {
+      ssh.service.shutdown();
     }
   });
 });

@@ -12,7 +12,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AttachedWindow, AttachEvent, AttachOpenResult, BelaytermApi, HostList, HostStateEvent, MainEvent, TmuxSessionSummary } from '@shared/ipc';
+import type { AttachedWindow, AttachEvent, AttachOpenResult, BelaytermApi, HostList, HostStateEvent, MainEvent, PasteImageResult, TmuxSessionSummary } from '@shared/ipc';
 
 const terminals = vi.hoisted(() => [] as FakeTerminalShape[]);
 interface FakeTerminalShape {
@@ -24,6 +24,7 @@ interface FakeTerminalShape {
   disposed: boolean;
   options: Record<string, unknown>;
   type(data: string): void;
+  pasted: string[];
 }
 
 vi.mock('@xterm/xterm', () => {
@@ -71,6 +72,10 @@ vi.mock('@xterm/xterm', () => {
     }
     type(data: string): void {
       for (const listener of this.listeners) listener(data);
+    }
+    pasted: string[] = [];
+    paste(text: string): void {
+      this.pasted.push(text);
     }
   }
   return { Terminal };
@@ -152,6 +157,7 @@ const WINDOWS: AttachedWindow[] = [
 ];
 
 let harness: Harness;
+let pasteAnswer: PasteImageResult = { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261226-090507-0a1b2c3d.png' };
 
 function install(): Harness {
   const hostHandlers = new Set<(event: HostStateEvent) => void>();
@@ -254,6 +260,10 @@ function install(): Harness {
       killSession: record('attach.killSession'),
       renameWindow: record('attach.renameWindow'),
       setJournal: record('attach.setJournal'),
+      pasteImage: (...args: unknown[]) => {
+        h.calls.push({ method: 'attach.pasteImage', args });
+        return Promise.resolve(structuredClone(pasteAnswer));
+      },
       onEvent: (handler) => {
         attachHandlers.add(handler);
         return () => attachHandlers.delete(handler);
@@ -566,6 +576,52 @@ describe('the terminals', () => {
       windows: WINDOWS.map((window) => ({ ...window, active: window.id === '@1' })),
     });
     expect(container.querySelector('.bt-terminal__note')?.textContent).toContain('split into 2 panes');
+  });
+});
+
+describe('pasting a picture (owner 2026-12-26)', () => {
+  /** A paste event as Chromium sends one: what is on the clipboard, by kind and type. */
+  function paste(target: Element, items: { kind: string; type: string }[], types: string[]): Event {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { items, types } });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+    return event;
+  }
+  const screen = (): Element => document.querySelector('.bt-xterm[data-window="@0"]')!;
+  const picture = [{ kind: 'file', type: 'image/png' }];
+
+  it('saves a pasted picture on the server, then pastes its path where the user is typing', async () => {
+    pasteAnswer = { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261226-090507-0a1b2c3d.png' };
+    await openWork();
+    const event = paste(screen(), picture, ['Files']);
+    expect(event.defaultPrevented).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(attachCalls().filter((call) => call.method === 'attach.pasteImage')).toEqual([{ method: 'attach.pasteImage', args: ['A1'] }]);
+    expect(terminals[0]?.pasted).toEqual(['/home/alice/.belayterm/pastes/paste-20261226-090507-0a1b2c3d.png ']);
+  });
+
+  it('leaves a paste with text in it to the terminal, as before', async () => {
+    await openWork();
+    const event = paste(screen(), [...picture, { kind: 'string', type: 'text/plain' }], ['text/plain', 'Files']);
+    expect(event.defaultPrevented).toBe(false);
+    expect(attachCalls().some((call) => call.method === 'attach.pasteImage')).toBe(false);
+  });
+
+  it('says why when the picture could not be saved, and types nothing', async () => {
+    pasteAnswer = { ok: false, problem: 'failed' };
+    await openWork();
+    paste(screen(), picture, ['Files']);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.bt-terminal__paste')?.textContent).toBe('The picture could not be saved on the server.');
+    expect(terminals[0]?.pasted).toEqual([]);
   });
 });
 

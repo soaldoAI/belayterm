@@ -16,6 +16,7 @@ import type {
   CloudResult,
   EditHostResult,
   HostList,
+  PasteImageResult,
   HostStateEvent,
   HostStatus,
   NewHost,
@@ -46,6 +47,8 @@ import {
   attachControlCommand,
   listSessionsCommand,
   newSessionCommand,
+  PASTED_IMAGE_NAME,
+  savePastedImageCommand,
   sessionRenameCommand,
   type SessionName,
 } from '../tmux/commands.js';
@@ -98,6 +101,8 @@ export interface HostService {
    * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
    * `attachControlCommand`'s fixed template.
    */
+  /** Saves a pasted PNG on a connected host (savePastedImageCommand); answers its path there. */
+  savePastedImage(id: string, png: Buffer, name: string): Promise<PasteImageResult>;
   openControl(
     id: string,
     sessionId: string,
@@ -339,6 +344,23 @@ async function listOn(connection: OpenConnection): Promise<SessionListResult> {
   return { ok: true, sessions: withAgentStatus(listed.sessions, report) };
 }
 
+/** Long enough for a large screenshot over a slow link; a picture that takes longer is not coming. */
+const PASTE_TIMEOUT_MS = 120_000;
+
+/**
+ * The path the host printed for a pasted picture: absolute, ending in the name main made, and
+ * free of control characters, since it is typed into a terminal next.
+ */
+export function isPastedImagePath(path: string, name: string): boolean {
+  return (
+    path.startsWith('/') &&
+    path.length <= 4096 &&
+    path.endsWith(`/.belayterm/pastes/${name}.png`) &&
+    // Control characters, C0 and C1, and DEL: none may reach a terminal from a host.
+    ![...path].some((char) => { const code = char.charCodeAt(0); return code < 0x20 || (code >= 0x7f && code <= 0x9f); })
+  );
+}
+
 export function createHostService(options: HostServiceOptions = {}): HostService {
   const hostChoice = options.hostChoice ?? memoryHostChoice();
   const files = options.files ?? diskConfigFiles;
@@ -554,6 +576,23 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return { ok: false, problem: problemOf(error) };
       }
       return listed(id, listOn(connection));
+    },
+    async savePastedImage(id, png, name) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      if (!PASTED_IMAGE_NAME.test(name)) {
+        return { ok: false, problem: 'failed' };
+      }
+      try {
+        const result = await connection.runWithInput(savePastedImageCommand(name), png, PASTE_TIMEOUT_MS);
+        const path = result.stdout;
+        // Only a path that ends in the name main made, with nothing a terminal would act on.
+        return result.code === 0 && isPastedImagePath(path, name) ? { ok: true, path } : { ok: false, problem: 'failed' };
+      } catch {
+        return { ok: false, problem: 'failed' };
+      }
     },
     async openControl(id, sessionId, handlers) {
       const connection = known.has(id) ? manager.connection(id) : null;

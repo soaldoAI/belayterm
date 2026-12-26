@@ -97,6 +97,11 @@ export class AttachmentRegistry {
     return { ok: true, attachId };
   }
 
+  /** The host an attachment is on, for a pasted picture (attach:pasteImage). */
+  hostOf(attachId: string): string | undefined {
+    return this.entries.get(attachId)?.hostId;
+  }
+
   get(attachId: string): Attachment | undefined {
     return this.entries.get(attachId)?.attachment;
   }

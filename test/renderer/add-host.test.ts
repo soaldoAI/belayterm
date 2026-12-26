@@ -111,6 +111,7 @@ function install(): void {
       killSession: () => Promise.resolve(),
       renameWindow: () => Promise.resolve(),
       setJournal: () => Promise.resolve(),
+      pasteImage: () => Promise.resolve({ ok: false as const, problem: 'no-image' as const }),
       onEvent: () => () => undefined,
     },
   };
