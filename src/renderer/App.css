@@ -15,9 +15,14 @@
   display: grid;
   /* `auto auto 1fr` and `minmax(0, …)` on the row that scrolls: without the minmax the
      terminal's content would push the grid taller than the window instead of scrolling. */
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-width: 0;
   background: var(--bt-bg);
+}
+
+/* The terminal panel, under the session, at its own height (LocalPanel). */
+.bt-main > .bt-local {
+  grid-row: 4;
 }
 
 /*

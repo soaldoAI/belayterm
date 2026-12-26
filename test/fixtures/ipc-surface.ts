@@ -27,6 +27,7 @@ import type {
   HostStateEvent,
   HostSummary,
   IpcChannel,
+  LocalEventChannel,
   MainEvent,
   SessionListResult,
   TmuxSessionSummary,
@@ -100,6 +101,10 @@ export const EXPECTED_CHANNELS = [
   'attach:setJournal',
   'attach:pasteImage',
   'attach:openLink',
+  'local:open',
+  'local:input',
+  'local:resize',
+  'local:close',
 ] as const;
 
 /** Main → renderer. */
@@ -120,6 +125,7 @@ export const EXPECTED_MAIN_EVENTS = [
   'menu:showGuide',
   'menu:showShortcuts',
   'menu:addHost',
+  'menu:toggleTerminalPanel',
 ] as const;
 
 /** Main → renderer, with a payload. Separate from the menu commands, which carry none. */
@@ -128,12 +134,16 @@ export const EXPECTED_HOST_EVENTS = ['hosts:state'] as const;
 /** Main → renderer: what an attached session did. One channel, a tagged payload. */
 export const EXPECTED_ATTACH_EVENTS = ['attach:event'] as const;
 
+/** Main → renderer: what a local shell in the terminal panel printed, and its end. */
+export const EXPECTED_LOCAL_EVENTS = ['local:event'] as const;
+
 /** Everything `src/shared/` is allowed to export at runtime. Types erase; these do not. */
 export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'IPC_CHANNELS',
   'MAIN_EVENTS',
   'HOST_EVENTS',
   'ATTACH_EVENTS',
+  'LOCAL_EVENTS',
   // The three appearance words, so main validates against the same list the type is made of.
   'APPEARANCES',
   // The two update-notice words ('notes', 'download'), for the same reason.
@@ -155,8 +165,12 @@ export const EXPECTED_API_KEYS = [
   'sessions',
   'settings',
   'attach',
+  'local',
   'cloud',
 ] as const;
+
+/** The terminal panel. No program, folder or environment: main chooses those. */
+export const EXPECTED_LOCAL_KEYS = ['open', 'input', 'resize', 'close', 'onEvent'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 
@@ -300,6 +314,16 @@ export type AssertSettingsKeysMatch = Expect<
 >;
 export type AssertHostsKeysMatch = Expect<
   Equals<keyof BelaytermApi['hosts'], (typeof EXPECTED_HOSTS_KEYS)[number]>
+>;
+export type AssertLocalKeysMatch = Expect<
+  Equals<keyof BelaytermApi['local'], (typeof EXPECTED_LOCAL_KEYS)[number]>
+>;
+/** A local shell is asked for by size alone: what runs, and where, is main's choice. */
+export type AssertLocalOpenTakesASize = Expect<
+  Equals<Parameters<BelaytermApi['local']['open']>, [columns: number, rows: number]>
+>;
+export type AssertLocalEventChannelMatches = Expect<
+  Equals<LocalEventChannel, (typeof EXPECTED_LOCAL_EVENTS)[number]>
 >;
 export type AssertCloudKeysMatch = Expect<
   Equals<keyof BelaytermApi['cloud'], (typeof EXPECTED_CLOUD_KEYS)[number]>

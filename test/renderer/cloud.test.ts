@@ -87,6 +87,13 @@ function install(hosts: HostSummary[]): Harness {
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
     },
+    local: {
+      open: () => new Promise<never>(() => undefined),
+      input: () => Promise.resolve(),
+      resize: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      onEvent: () => () => undefined,
+    },
     cloud: {
       setEnabled: (...args: unknown[]) => {
         record('setEnabled', args);

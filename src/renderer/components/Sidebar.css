@@ -365,8 +365,14 @@
 
 .bt-sidebar__links {
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
   align-items: center;
+}
+
+/* Each link on one line: with four of them, a squeezed one broke as "⚙ / Settings". */
+.bt-sidebar__links > .bt-textbutton {
+  white-space: nowrap;
 }
 
 /* RTM F-27: a project folder between a host and its sessions. Quieter than a host row. */

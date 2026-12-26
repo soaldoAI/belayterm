@@ -196,6 +196,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'terminal-panel',
+    title: 'Terminal panel (this computer)',
+    keywords: ['local', 'shell', 'terminal', 'panel', 'my computer', 'mac', 'cursor', 'full screen', 'ctrl `'],
+    blocks: [
+      p('Under the session there is room for terminals on this computer, like the terminal in Cursor or VS Code. Press Ctrl+` (on a Mac too), choose View → Terminal Panel, or click Terminal at the bottom of the host list. It opens your own shell in your home folder.'),
+      p('+ opens another terminal, and × closes one, which ends that shell: it runs on your computer, not in tmux, so nothing keeps it. Typing exit closes its tab too. Drag the panel\'s top edge to make it taller or shorter; double-click it for the usual height.'),
+      p('Hide the panel with ⌄, or Ctrl+` again, and the session has the whole window. Your terminals keep running while hidden and are there as you left them when you show the panel again. They end when you quit belayterm.'),
+    ],
+  },
+  {
     id: 'copy',
     title: 'Copy, paste and scrolling',
     keywords: ['clipboard', 'select', 'scrollback', 'history', 'ctrl c', 'picture', 'image', 'screenshot', 'check paste', 'password', 'link', 'url', 'browser', 'open link'],

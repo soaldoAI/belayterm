@@ -317,6 +317,22 @@ async function main() {
         `window.belayterm.hosts.previewNew({ template: 'plain', alias: 'smoke-new', hostName: '10.0.0.42', user: 'alice', port: null, identityFile: null, jumpHost: null, region: null, profile: null, project: null, zone: null })`,
       );
       check(`main previews a new host (${JSON.stringify(preview)})`, preview?.ok === true && preview.text.startsWith('Host smoke-new\n'));
+      // The terminal panel (2026-12-26): node-pty's native part loads from the INSTALLED app
+      // (outside app.asar), starts the user's shell, runs a command and prints its answer.
+      const local = await evaluate(`(async () => {
+        const api = window.belayterm.local;
+        const out = [];
+        const stop = api.onEvent((e) => { if (e.kind === 'output') out.push(new TextDecoder().decode(e.data)); });
+        const opened = await api.open(80, 24);
+        if (!opened.ok) { stop(); return 'open: ' + opened.problem; }
+        const windows = navigator.userAgent.includes('Windows');
+        await api.input(opened.termId, windows ? 'echo "smoke-$(6*7)"\\r' : 'echo "smoke-$((6*7))"\\r');
+        for (let i = 0; i < 300 && !out.join('').includes('smoke-42'); i++) await new Promise((r) => setTimeout(r, 100));
+        await api.close(opened.termId);
+        stop();
+        return out.join('').includes('smoke-42') ? 'ok' : 'no answer: ' + JSON.stringify(out.join('').slice(-300));
+      })()`);
+      check(`a terminal on this computer starts its shell and runs a command (${local})`, local === 'ok');
       const shot = await tools.send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(outDir, `installed-${process.platform}-${process.arch}.png`), Buffer.from(shot.result.data, 'base64'));
       // Settings, changed the way the Settings page changes them.

@@ -97,6 +97,13 @@ function install(): void {
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
+    local: {
+      open: () => new Promise<never>(() => undefined),
+      input: () => Promise.resolve(),
+      resize: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      onEvent: () => () => undefined,
+    },
     cloud: {
       setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),

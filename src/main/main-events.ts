@@ -8,10 +8,11 @@
  * The electron import is type-only, which keeps this module loadable outside Electron.
  */
 import type { BrowserWindow } from 'electron';
-import type { AttachEvent, AttachEventChannel, HostEvent, HostStateEvent, MainEvent } from '../shared/ipc.js';
+import type { AttachEvent, AttachEventChannel, HostEvent, HostStateEvent, LocalEvent, LocalEventChannel, MainEvent } from '../shared/ipc.js';
 
 const HOST_STATE: HostEvent = 'hosts:state';
 const ATTACH_EVENT: AttachEventChannel = 'attach:event';
+const LOCAL_EVENT: LocalEventChannel = 'local:event';
 
 export function sendMenuCommand(window: BrowserWindow, command: MainEvent): void {
   // A menu accelerator can fire in the gap between a window starting to close and its
@@ -83,4 +84,16 @@ export function sendAttachEvent(window: BrowserWindow, event: AttachEvent): void
       break;
   }
   window.webContents.send(ATTACH_EVENT, payload);
+}
+
+/** The terminal panel's shells. Rebuilt field by field, like the others, so nothing extra crosses. */
+export function sendLocalEvent(window: BrowserWindow, event: LocalEvent): void {
+  if (window.isDestroyed()) {
+    return;
+  }
+  const payload: LocalEvent =
+    event.kind === 'output'
+      ? { termId: event.termId, kind: 'output', data: event.data }
+      : { termId: event.termId, kind: 'exit', code: event.code };
+  window.webContents.send(LOCAL_EVENT, payload);
 }

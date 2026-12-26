@@ -18,7 +18,8 @@
  * forty lines of DevTools protocol over Node's built-in WebSocket already do.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +34,27 @@ const server = `belayterm-e2e-server-${suffix}`;
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
 
+// node-pty's native part, compiled for the desktop container's Debian 12. One compiled on a
+// newer system (GitHub's Ubuntu 24.04, or a developer's machine) needs a newer glibc than the
+// container has, so the terminal panel cannot start there ("GLIBC_2.39 not found", first CI
+// run of the panel, 2026-12-26). Built in a throwaway copy; the repo's own copy is untouched.
+const pty = mkdtempSync(join(tmpdir(), 'belayterm-e2e-pty-'));
+
+function buildPtyForTheContainer() {
+  for (const name of ['node-pty', 'node-addon-api']) {
+    cpSync(join(repo, 'node_modules', name), join(pty, 'node_modules', name), { recursive: true });
+  }
+  rmSync(join(pty, 'node_modules', 'node-pty', 'build'), { recursive: true, force: true });
+  const uid = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : '0:0';
+  execFileSync(
+    'docker',
+    ['run', '--rm', '-u', uid, '-e', 'HOME=/tmp', '-v', `${join(pty, 'node_modules')}:/x/node_modules`, '-w', '/x/node_modules/node-pty', 'node:22-bookworm', 'sh', '-c', 'npx --yes node-gyp@11 rebuild >/dev/null'],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+}
+
 function cleanup() {
+  rmSync(pty, { recursive: true, force: true });
   spawnSync('docker', ['rm', '-f', server], { stdio: 'ignore' });
   spawnSync('docker', ['network', 'rm', network], { stdio: 'ignore' });
 }
@@ -49,6 +70,7 @@ const publicKey = pair.public.trim().split(/\s+/).slice(0, 2).join(' ');
 let status = 1;
 try {
   docker('build', '-q', '-t', 'belayterm-e2e', here);
+  buildPtyForTheContainer();
   docker('network', 'create', network);
   docker(
     'run', '-d', '--rm', '--name', server, '--network', network, '--network-alias', 'box.example.com',
@@ -72,6 +94,7 @@ try {
     [
       'run', '--rm', '-i', '--network', network,
       '-v', `${repo}:/src:ro`,
+      '-v', `${join(pty, 'node_modules', 'node-pty', 'build')}:/src/node_modules/node-pty/build:ro`,
       '-v', `${out}:/out`,
       '-e', 'PRIVATE_KEY',
       '--shm-size', '512m',

@@ -38,6 +38,7 @@ import {
   type ParsedHostResult,
   type UpdateLink,
   type UpdateCheckResult,
+  type LocalOpenResult,
   type OpenLinkResult,
   type PasteImageResult,
   type SessionMenuState,
@@ -59,6 +60,7 @@ import { createHostService, parseHostId, type HostService } from '../ssh/host-se
 import { asNewHost } from '../host-files.js';
 import { parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
 import { parseExternalUrl } from '../external-url.js';
+import { LocalTerminals } from '../local-terminals.js';
 import { randomBytes } from 'node:crypto';
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -588,6 +590,52 @@ async function handleAttachOpenLink(event: IpcMainInvokeEvent, ...args: unknown[
   return openLinkInBrowser(url, seen);
 }
 
+let localTerminals: LocalTerminals = new LocalTerminals(() => undefined, () => null);
+
+function knownLocal(channel: IpcChannel, value: unknown): string {
+  if (typeof value !== 'string' || value.length > 64 || !localTerminals.has(value)) {
+    throw new Error(`IPC rejected: ${channel} expects the id of an open local terminal`);
+  }
+  return value;
+}
+
+/** The terminal panel. A size and nothing else: the shell, its folder and environment are main's. */
+function handleLocalOpen(event: IpcMainInvokeEvent, ...args: unknown[]): LocalOpenResult {
+  assertTrustedSender(event);
+  assertArgumentCount('local:open', args, 2);
+  if (!isTerminalSize(args[0], args[1])) {
+    throw new Error('IPC rejected: local:open expects whole-number columns and rows in range');
+  }
+  return localTerminals.open(args[0] as number, args[1] as number);
+}
+
+function handleLocalInput(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('local:input', args, 2);
+  const termId = knownLocal('local:input', args[0]);
+  const data = args[1];
+  if (typeof data !== 'string' || data.length === 0 || data.length > MAX_INPUT_BYTES || Buffer.byteLength(data) > MAX_INPUT_BYTES) {
+    throw new Error('IPC rejected: local:input expects between 1 byte and 64 KiB of text');
+  }
+  localTerminals.input(termId, data);
+}
+
+function handleLocalResize(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('local:resize', args, 3);
+  const termId = knownLocal('local:resize', args[0]);
+  if (!isTerminalSize(args[1], args[2])) {
+    throw new Error('IPC rejected: local:resize expects whole-number columns and rows in range');
+  }
+  localTerminals.resize(termId, args[1] as number, args[2] as number);
+}
+
+function handleLocalClose(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('local:close', args, 1);
+  localTerminals.close(knownLocal('local:close', args[0]));
+}
+
 function handleAttachResize(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
   assertArgumentCount('attach:resize', args, 3);
@@ -781,6 +829,10 @@ const INVOKE_HANDLERS = {
   'attach:setJournal': handleAttachSetJournal,
   'attach:pasteImage': handleAttachPasteImage,
   'attach:openLink': handleAttachOpenLink,
+  'local:open': handleLocalOpen,
+  'local:input': handleLocalInput,
+  'local:resize': handleLocalResize,
+  'local:close': handleLocalClose,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -815,7 +867,9 @@ export function registerIpcHandlers(
   onSessionMenu: (state: SessionMenuState) => void = () => undefined,
   clipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null),
   openLink: (url: URL, seen: boolean) => Promise<OpenLinkResult> = () => Promise.resolve('cancelled'),
+  locals: LocalTerminals = new LocalTerminals(() => undefined, () => null),
 ): void {
+  localTerminals = locals;
   sessionMenu = onSessionMenu;
   readClipboardPng = clipboardPng;
   openLinkInBrowser = openLink;

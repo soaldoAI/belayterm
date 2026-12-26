@@ -67,6 +67,8 @@ import { TerminalFeed } from './terminal/feed';
 import { documentTokenReader, terminalTheme } from './terminal/theme';
 import type { CloseChoice, CloseResolution, CloseTarget, Host, TmuxSession, TmuxWindow } from './types';
 import { loadSidebarWidth, saveSidebarWidth, SidebarResizer } from './components/SidebarResizer';
+import { LocalPanel, loadPanelHeight, loadPanelOpen, savePanelHeight, savePanelOpen } from './components/LocalPanel';
+import { useLocalTerminals } from './api/useLocalTerminals';
 import './App.css';
 import { loadPasteCheck, savePasteCheck, type PasteCheck } from './paste-check';
 
@@ -271,6 +273,28 @@ export function App(): JSX.Element {
   const [sidebarVisible, setSidebarVisible] = useState(true);
   /** RTM F-12c: the Hosts column's width as the user dragged it; null is the usual width. */
   const [sidebarWidth, setSidebarWidth] = useState<number | null>(loadSidebarWidth);
+  // The terminal panel (owner 2026-12-26): hidden means the session has the whole height.
+  const local = useLocalTerminals();
+  const [panelOpen, setPanelOpen] = useState<boolean>(loadPanelOpen);
+  const [panelHeight, setPanelHeight] = useState<number | null>(loadPanelHeight);
+  const togglePanel = useCallback((): void => {
+    setPanelOpen((open) => {
+      savePanelOpen(!open);
+      if (open) {
+        // Focus would otherwise be left in a terminal that is about to be hidden.
+        terminalRef.current?.focus();
+      }
+      return !open;
+    });
+  }, []);
+  // Opened with nothing in it: start a shell, as Cursor does. Once, not again after the last closes.
+  const startedLocal = useRef(false);
+  useEffect(() => {
+    if (panelOpen && !startedLocal.current && local.tabs.length === 0) {
+      startedLocal.current = true;
+      void local.open();
+    }
+  }, [panelOpen, local]);
   const [pasteCheck, setPasteCheck] = useState<PasteCheck>(loadPasteCheck);
   const resizeSidebar = useCallback((px: number | null): void => {
     setSidebarWidth(px);
@@ -743,6 +767,9 @@ export function App(): JSX.Element {
       case 'menu:closeRequest':
         handleCloseRequest();
         break;
+      case 'menu:toggleTerminalPanel':
+        togglePanel();
+        break;
       case 'menu:toggleSidebar':
         setSidebarVisible((visible) => {
           if (visible) {
@@ -938,6 +965,8 @@ export function App(): JSX.Element {
         onTrustHost={trustHost}
         trustNotes={trustNotes}
         cloud={cloud}
+        onToggleTerminalPanel={togglePanel}
+        terminalPanelOpen={panelOpen}
         onAllowCloud={(host) => void chooseCloud(host.id, true)}
         connectedFirst={connectedFirst}
         onSetConnectedFirst={(on) => void chooseConnectedFirst(on)}
@@ -1026,6 +1055,22 @@ export function App(): JSX.Element {
             }
           }}
         />
+
+        {panelOpen || local.tabs.length > 0 ? (
+          <LocalPanel
+            visible={panelOpen}
+            terminals={local}
+            theme={theme}
+            pasteCheck={pasteCheck}
+            height={panelHeight}
+            onResize={(px) => {
+              setPanelHeight(px);
+              savePanelHeight(px);
+            }}
+            onHide={togglePanel}
+            shortcut="Ctrl+`"
+          />
+        ) : null}
       </main>
 
       {updates?.available != null && noticeKey(updates) !== updateDismissed ? (

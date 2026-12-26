@@ -295,12 +295,30 @@ describe('nothing is executed', () => {
       .map((file) => file.rel);
     // Two since the macOS key loader (DESIGN §6 "Keys"); the next one is a design decision too.
     // Three since cloud Start/Stop (RTM F-65, the owner's request of 2026-12-24): the user's
-    // own `aws` CLI, held to the rule below.
+    // own `aws` CLI, held to the rule below. Four since the terminal panel (the owner's request
+    // of 2026-12-23, confirmed 2026-12-26): the user's own shell on this computer, held to the
+    // rule below it.
     expect(spawners).toEqual([
       'src/main/cloud/aws-instance.ts',
+      'src/main/local-terminals.ts',
       'src/main/ssh/key-loader.ts',
       'src/main/ssh/proxy-command.ts',
     ]);
+  });
+
+  it('lets the terminal panel start the user\'s own shell and nothing the page names', () => {
+    const local = allSources.find((file) => file.rel === 'src/main/local-terminals.ts')?.code ?? '';
+    // No child_process at all: one pseudo-terminal spawn, of the shell chooseShell picked.
+    expect(local).not.toMatch(/child_process|\bexecFile\b|\bexecSync\b|(?<![.\w])exec\(|\bfork\(/);
+    expect(local.match(/this\.spawn\(/g)).toHaveLength(1);
+    expect(local).toMatch(/const shell = chooseShell\(this\.platform, this\.env\);\s*let pty: Pty;\s*try \{\s*pty = this\.spawn\(shell\.file, shell\.args, \{/);
+    // Its folder is home and its environment main's own, never an argument.
+    expect(local).toMatch(/cwd: this\.home\(\),\s*env: shellEnvironment\(this\.env\),/);
+    // And `open` takes a size and nothing else, from a handler that checks it is one.
+    expect(local).toMatch(/\bopen\(columns: number, rows: number\): LocalOpenResult/);
+    const handlers = allSources.find((file) => file.rel === 'src/main/ipc/handlers.ts')?.code ?? '';
+    expect(handlers).toMatch(/assertArgumentCount\('local:open', args, 2\);\s*if \(!isTerminalSize\(args\[0\], args\[1\]\)\)/);
+    expect(handlers.match(/localTerminals\.open\(/g)).toHaveLength(1);
   });
 
   it('lets the cloud module run `aws` and nothing else, never through a shell, with fixed argument lists', () => {

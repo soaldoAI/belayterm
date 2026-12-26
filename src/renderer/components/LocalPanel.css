@@ -1,0 +1,134 @@
+/*
+ * The terminal panel: under the session, its own height (App sets it), its own tab bar, and a
+ * strip along its top edge to drag. Same colours as the session's tab strip.
+ */
+.bt-local {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 0;
+  border-top: 1px solid var(--bt-border);
+  background: var(--bt-bg);
+}
+
+.bt-local[hidden] {
+  display: none;
+}
+
+.bt-local > .bt-terminal {
+  grid-row: 3;
+}
+
+.bt-local__resizer {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.bt-local__resizer:hover,
+.bt-local__resizer:focus-visible {
+  background: var(--bt-accent, var(--bt-border));
+  opacity: 0.6;
+  outline: none;
+}
+
+.bt-local__bar {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem 0 0.6rem;
+  background: var(--bt-bg-sunken);
+  border-bottom: 1px solid var(--bt-border);
+  font-size: 12px;
+}
+
+.bt-local__title {
+  color: var(--bt-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  margin-right: 0.4rem;
+}
+
+.bt-local__tabs {
+  display: flex;
+  gap: 1px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.bt-local__tab {
+  display: flex;
+  align-items: center;
+  border-top: 2px solid transparent;
+}
+
+.bt-local__tab:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-local__tab[data-active='true'] {
+  background: var(--bt-bg);
+  border-top-color: var(--bt-accent);
+}
+
+.bt-local__tab-name,
+.bt-local__tab-close,
+.bt-local__new,
+.bt-local__hide {
+  background: transparent;
+  border: 0;
+  color: var(--bt-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bt-local__tab-name {
+  padding: 0.35rem 0.3rem 0.35rem 0.6rem;
+  white-space: nowrap;
+}
+
+.bt-local__tab[data-active='true'] .bt-local__tab-name {
+  color: var(--bt-text);
+}
+
+.bt-local__tab-close {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: 0.3rem;
+  padding: 0;
+  border-radius: 3px;
+}
+
+.bt-local__tab-close:hover,
+.bt-local__new:hover,
+.bt-local__hide:hover {
+  background: var(--bt-bg-hover);
+  color: var(--bt-text);
+}
+
+.bt-local__new,
+.bt-local__hide {
+  min-width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.bt-local__hide {
+  margin-left: auto;
+}
+
+.bt-local__problem {
+  grid-row: 2;
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}

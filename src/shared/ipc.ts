@@ -182,6 +182,16 @@ export const IPC_CHANNELS = [
    * panes printed it; otherwise main asks first, showing the address (seen-links.ts says why).
    */
   'attach:openLink',
+  /**
+   * The terminal panel (owner 2026-12-26): shells on THIS computer. `open` takes a size and
+   * nothing else: main starts the user's own shell in their home folder, and answers an opaque
+   * `termId`. The others take that id first. Input is text, at most 64 KiB a call. `close`
+   * ends the shell: it is local, so there is no detaching from it (local-terminals.ts).
+   */
+  'local:open',
+  'local:input',
+  'local:resize',
+  'local:close',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -241,6 +251,8 @@ export const MAIN_EVENTS = [
   'menu:showShortcuts',
   /** File → New Host…: the Add host form the sidebar's + opens (DESIGN §4.2). */
   'menu:addHost',
+  /** View → Terminal Panel (Ctrl+`): shows or hides the panel of local terminals. */
+  'menu:toggleTerminalPanel',
 ] as const;
 
 export type MainEvent = (typeof MAIN_EVENTS)[number];
@@ -260,6 +272,11 @@ export type HostEvent = (typeof HOST_EVENTS)[number];
 export const ATTACH_EVENTS = ['attach:event'] as const;
 
 export type AttachEventChannel = (typeof ATTACH_EVENTS)[number];
+
+/** The terminal panel: what a local shell printed, and that it ended. */
+export const LOCAL_EVENTS = ['local:event'] as const;
+
+export type LocalEventChannel = (typeof LOCAL_EVENTS)[number];
 
 /* ------------------------------------------------------------------ *
  * Shapes
@@ -697,6 +714,19 @@ export type AttachOpenResult =
   | { ok: true; attachId: string }
   | { ok: false; problem: 'not-connected' | 'connection-lost' | 'too-many' };
 
+/** The payload of `local:event`. `code` is the shell's exit code. */
+export type LocalEvent =
+  | { termId: string; kind: 'output'; data: Uint8Array }
+  | { termId: string; kind: 'exit'; code: number | null };
+
+/**
+ * `local:open`. `unavailable`: the pseudo-terminal part could not load on this computer.
+ * `failed`: the shell would not start. `too-many`: eight are open already.
+ */
+export type LocalOpenResult =
+  | { ok: true; termId: string; name: string }
+  | { ok: false; problem: 'too-many' | 'unavailable' | 'failed' };
+
 /** The payload of `attach:event`. Every event names the attachment it belongs to. */
 export type AttachEvent =
   | { attachId: string; kind: 'windows'; windows: AttachedWindow[] }
@@ -781,6 +811,16 @@ export interface BelaytermApi {
     lookUpHostKey(id: string): Promise<NewHostKey | null>;
     /** Resolves true once recorded and reconnecting; false if the fingerprint no longer matches. */
     trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+  };
+  /** The terminal panel. Every function but `open` and `onEvent` takes the `termId` `open` returned. */
+  local: {
+    /** Rejects unless `columns` and `rows` are a terminal size. */
+    open(columns: number, rows: number): Promise<LocalOpenResult>;
+    input(termId: string, data: string): Promise<void>;
+    resize(termId: string, columns: number, rows: number): Promise<void>;
+    /** Ends the shell. */
+    close(termId: string): Promise<void>;
+    onEvent(handler: (event: LocalEvent) => void): () => void;
   };
   /** RTM F-65. Every function takes a listed host id; `setEnabled` also a boolean. */
   cloud: {

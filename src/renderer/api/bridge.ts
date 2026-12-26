@@ -32,6 +32,8 @@ import type {
   CloudResult,
   HostChoice,
   HostList,
+  LocalEvent,
+  LocalOpenResult,
   OpenLinkResult,
   PasteImageResult,
   HostStateEvent,
@@ -545,4 +547,35 @@ export function cloudStart(id: string): Promise<CloudResult> {
 /** Main asks the user first; `cancelled` when they said no. */
 export function cloudStop(id: string): Promise<CloudResult> {
   return cloudApi()?.stop(id).catch(() => NO_CLOUD) ?? Promise.resolve(NO_CLOUD);
+}
+
+/** The terminal panel's part of the bridge, or undefined when this build's preload predates it. */
+function localApi(): BelaytermApi["local"] | undefined {
+  const local = (getBelaytermApi() as unknown as { local?: BelaytermApi["local"] } | undefined)?.local;
+  return local !== undefined && bridgeHasFunction(local, "open") && bridgeHasFunction(local, "onEvent") ? local : undefined;
+}
+
+/** Starts a shell on this computer for the terminal panel. Never rejects. */
+export function localOpen(columns: number, rows: number): Promise<LocalOpenResult> {
+  const local = localApi();
+  return local === undefined
+    ? Promise.resolve({ ok: false, problem: "unavailable" })
+    : local.open(columns, rows).catch((): LocalOpenResult => ({ ok: false, problem: "failed" }));
+}
+
+/** Typing, a new size and closing. A shell that ended meanwhile is no error worth showing. */
+export function localInput(termId: string, data: string): void {
+  void localApi()?.input(termId, data).catch(() => undefined);
+}
+
+export function localResize(termId: string, columns: number, rows: number): void {
+  void localApi()?.resize(termId, columns, rows).catch(() => undefined);
+}
+
+export function localClose(termId: string): void {
+  void localApi()?.close(termId).catch(() => undefined);
+}
+
+export function onLocalEvent(handler: (event: LocalEvent) => void): () => void {
+  return localApi()?.onEvent(handler) ?? (() => undefined);
 }

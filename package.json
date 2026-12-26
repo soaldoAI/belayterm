@@ -7,6 +7,7 @@
   "main": "dist/main/index.js",
   "type": "module",
   "scripts": {
+    "postinstall": "node scripts/node-pty-helper.mjs",
     "dev": "concurrently -k \"npm:dev:*\"",
     "dev:renderer": "vite",
     "dev:main": "tsc -p tsconfig.main.json --watch",
@@ -64,7 +65,17 @@
       "!node_modules/cpu-features/**",
       "!node_modules/buildcheck/**",
       "!node_modules/nan/**",
+      "!node_modules/node-pty/{src,deps,third_party,scripts,typings}/**",
+      "!node_modules/node-pty/binding.gyp",
+      "!node_modules/node-pty/build/{Makefile,config.gypi,*.mk}",
+      "!node_modules/node-pty/build/{Release,Debug}/obj*/**",
+      "!node_modules/node-addon-api/**",
+      "!node_modules/node-pty/**/*.pdb",
+      "!node_modules/node-pty/lib/**/*.{map,test.js}",
       "!dist/**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/node-pty/**"
     ],
     "npmRebuild": false,
     "mac": {
@@ -133,6 +144,7 @@
     "url": "https://github.com/soaldoAI/belayterm/issues"
   },
   "dependencies": {
+    "node-pty": "1.1.0",
     "ssh2": "2.0.0"
   }
 }
