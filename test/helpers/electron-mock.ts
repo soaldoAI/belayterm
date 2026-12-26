@@ -129,6 +129,13 @@ export function electronMock(): Record<string, unknown> {
     powerMonitor: { on: returnsSelf },
     nativeImage: { createFromPath: (): unknown => ({ isEmpty: () => true }) },
     clipboard: { writeText: noop, readText: (): string => '' },
+    // No keychain in a test: the agent bridge keeps its token in memory only.
+    safeStorage: {
+      isEncryptionAvailable: (): boolean => false,
+      getSelectedStorageBackend: (): string => 'basic_text',
+      encryptString: (): Buffer => Buffer.alloc(0),
+      decryptString: (): string => '',
+    },
     protocol: { handle: noop, registerSchemesAsPrivileged: noop },
     screen: { getPrimaryDisplay: (): unknown => ({ workAreaSize: { width: 1440, height: 900 } }) },
   };

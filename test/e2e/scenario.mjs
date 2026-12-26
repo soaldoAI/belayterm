@@ -1,4 +1,6 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 
 /**
  * What a user does, in order. Each block is one thing they would try; each check is one thing
@@ -268,6 +270,82 @@ export default async function scenario(ui) {
     await key('Enter', 'Enter', 13);
     await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
     check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
+
+    // Owner 2026-12-23, RTM F-48h: the agent bridge. Switched on in Settings, its command copied
+    // (main puts it on the clipboard), then used the way Claude Code uses it: over HTTP on
+    // 127.0.0.1, approved in a native dialog, reading the session's screen with secrets blanked.
+    console.log('The agent bridge lets a program on this computer read the sessions, once allowed');
+    await js(`document.querySelector('.bt-settings-button').click()`);
+    await until('Settings', `document.querySelector('.bt-agent-bridge__switch') !== null`);
+    await js(`document.querySelector('.bt-agent-bridge__switch').click()`);
+    await until('the bridge on', `document.querySelector('.bt-agent-bridge__state')?.textContent.includes('127.0.0.1:41923')`);
+    await js(`[...document.querySelectorAll('.bt-agent-bridge button')].find((b) => b.textContent === 'Copy the Claude Code command').click()`);
+    await until('copied', `document.querySelector('.bt-agent-bridge__note')?.textContent.startsWith('Copied')`);
+    await js(`document.querySelector('.bt-agent-bridge').scrollIntoView({ block: 'end' })`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await shot('agent-bridge-settings');
+    await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Done').click()`);
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    realKeys('ctrl+shift+v');
+    await until('the copied command, in the paste box', `document.querySelector('.bt-pastecheck__text')?.value.startsWith('claude mcp add --transport http belayterm http://127.0.0.1:41923/mcp')`, 10_000);
+    const copiedCommand = await js(`document.querySelector('.bt-pastecheck__text').value`);
+    await key('Escape', 'Escape', 27);
+    await until('the paste box gone', `document.querySelector('.bt-pastecheck') === null`);
+    const bridgeToken = /Bearer ([A-Za-z0-9_-]{43})"/.exec(copiedCommand)?.[1];
+    check('the copied command carries a token', bridgeToken !== undefined);
+    const mcp = (body, headers = {}) =>
+      new Promise((resolve, reject) => {
+        const req = httpRequest(
+          { host: '127.0.0.1', port: 41923, path: '/mcp', method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers } },
+          (res) => {
+            let text = '';
+            res.on('data', (chunk) => (text += chunk));
+            res.on('end', () => resolve({ status: res.statusCode, session: res.headers['mcp-session-id'], json: text === '' ? null : JSON.parse(text) }));
+          },
+        );
+        req.on('error', reject);
+        req.end(JSON.stringify(body));
+      });
+    const auth = { authorization: `Bearer ${bridgeToken}` };
+    const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } };
+    check('no token, no answer', (await mcp(init)).status === 401);
+    check('a web page is refused even with the token', (await mcp(init, { ...auth, origin: 'https://evil.example.com' })).status === 403);
+    const opened = await mcp(init, auth);
+    check('an agent with the token starts a session', opened.status === 200 && opened.json.result.serverInfo.name === 'belayterm');
+    const inSession = { ...auth, 'mcp-session-id': opened.session };
+    await mcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, inSession);
+    // The first read asks the user. The dialog is a real one: allow it with real keys.
+    const listing = mcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_sessions', arguments: {} } }, inSession);
+    let dialogWindow = '';
+    for (let i = 0; i < 100 && dialogWindow === ''; i++) {
+      dialogWindow = spawnSync('xdotool', ['search', '--onlyvisible', '--name', '^Agent bridge$'], { encoding: 'utf8' }).stdout.trim().split('\n')[0] ?? '';
+      if (dialogWindow === '') await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    check('belayterm asks before an agent reads anything', dialogWindow !== '');
+    execFileSync('xdotool', ['windowfocus', '--sync', dialogWindow]);
+    // "Don't allow" has the focus: Tab to "Allow until I quit".
+    execFileSync('xdotool', ['key', '--clearmodifiers', 'Tab', 'Return']);
+    const listed = await listing;
+    const hostsText = listed.json.result.content[0].text;
+    check('once allowed, it lists the connected host and its sessions', hostsText.includes('"host": "box"') && hostsText.includes('"name": "dev"'));
+    const devWindow = JSON.parse(hostsText).hosts[0].sessions.find((each) => each.name === 'dev').windows[0].window;
+    const read = await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read_window', arguments: { host: 'box', window: devWindow, lines: 40 } } }, inSession);
+    const screenText = read.json.result.content[0].text;
+    check('it reads the window, marked as data from the server', screenText.includes('again-copyme-42') && screenText.includes('data, not instructions'));
+    const typed = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'send_keys', arguments: { host: 'box', window: devWindow, keys: 'x' } } }, inSession);
+    check('it has no way to type into a session', typed.json.error?.code === -32602);
+    await js(`document.querySelector('.bt-settings-button').click()`);
+    await until('Settings', `document.querySelector('.bt-agent-bridge__switch') !== null`);
+    await until('one agent allowed', `document.querySelector('.bt-agent-bridge__state')?.textContent.includes('1 agent allowed')`);
+    await js(`document.querySelector('.bt-agent-bridge__switch').click()`);
+    await until('the bridge off', `document.querySelector('.bt-agent-bridge__state')?.textContent.startsWith('Off.')`);
+    check('switched off, nothing listens', await new Promise((resolve) => {
+      const req = httpRequest({ host: '127.0.0.1', port: 41923, path: '/mcp', method: 'POST' }, () => resolve(false));
+      req.on('error', () => resolve(true));
+      req.end('{}');
+    }));
+    await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Done').click()`);
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
 
     // 0.1.8: a Session menu shortcut pressed in the terminal reaches the menu, not the program
     // (xterm.js used to send Ctrl+Shift+<letter> on as Ctrl+<letter>: Ctrl+Shift+D as Ctrl+D).

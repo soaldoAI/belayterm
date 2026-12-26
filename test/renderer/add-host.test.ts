@@ -97,6 +97,12 @@ function install(): void {
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
+    bridge: {
+      get: () => new Promise<never>(() => undefined),
+      set: () => new Promise<never>(() => undefined),
+      copy: () => Promise.resolve(),
+      newToken: () => new Promise<never>(() => undefined),
+    },
     local: {
       open: () => new Promise<never>(() => undefined),
       input: () => Promise.resolve(),

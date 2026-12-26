@@ -25,6 +25,8 @@
 
 import type {
   Appearance,
+  BridgeCopy,
+  BridgeState,
   AttachEvent,
   AttachOpenResult,
   BelaytermApi,
@@ -259,6 +261,35 @@ export function renameSession(
   return sessions
     .rename(hostId, sessionId, name)
     .catch((): SessionListResult => ({ ok: false, problem: "tmux-failed" }));
+}
+
+/** The agent bridge's controls, or undefined when this build's preload predates them. */
+function agentBridgeApi(): BelaytermApi["bridge"] | undefined {
+  const api = getBelaytermApi() as unknown as { bridge?: BelaytermApi["bridge"] } | undefined;
+  return api?.bridge !== undefined && bridgeHasFunction(api.bridge, "get") ? api.bridge : undefined;
+}
+
+/** Null when there is no bridge to ask, or main refused. */
+export function getAgentBridge(): Promise<BridgeState | null> {
+  return agentBridgeApi()?.get().catch(() => null) ?? Promise.resolve(null);
+}
+
+export function setAgentBridge(enabled: boolean): Promise<BridgeState | null> {
+  return agentBridgeApi()?.set(enabled).catch(() => null) ?? Promise.resolve(null);
+}
+
+/** Main puts the command or config, token included, on the clipboard. True once it has. */
+export function copyAgentBridge(which: BridgeCopy): Promise<boolean> {
+  return (
+    agentBridgeApi()?.copy(which).then(
+      () => true,
+      () => false,
+    ) ?? Promise.resolve(false)
+  );
+}
+
+export function renewAgentBridgeToken(): Promise<BridgeState | null> {
+  return agentBridgeApi()?.newToken().catch(() => null) ?? Promise.resolve(null);
 }
 
 /** The `settings` part of the bridge, or undefined when this build's preload predates it. */
