@@ -28,7 +28,7 @@ import { groupByFolder } from '../hosts-folders';
 import { displayOrder, isLive, movedOrder } from '../host-order';
 import { AgentStatusHint } from './AgentStatusHint';
 import { HostContextMenu } from './HostContextMenu';
-import { CLOUD_PROBLEM_TEXT, cloudStateText, type CloudControls } from '../api/useCloud';
+import { CLOUD_PROBLEM_TEXT, cloudStateText, mayBeStopped, type CloudControls } from '../api/useCloud';
 import { NewSessionForm } from './NewSessionForm';
 import { SessionNameEditor } from './SessionNameEditor';
 import './Sidebar.css';
@@ -69,6 +69,11 @@ interface SidebarProps {
   trustNotes: ReadonlyMap<string, string>;
   /** RTM F-65: cloud servers' state and Start/Stop. Optional so older harnesses need not pass it. */
   cloud?: CloudControls;
+  /**
+   * Switches Start/Stop on for one cloud host from its row or menu (owner 2026-12-26), as the
+   * Settings switch does. Optional so older harnesses need not pass it.
+   */
+  onAllowCloud?: (host: Host) => void;
   /** RTM F-12c: connected hosts above the others. Optional so older harnesses need not pass it. */
   connectedFirst?: boolean;
   onSetConnectedFirst?: (on: boolean) => void;
@@ -84,6 +89,11 @@ interface SidebarProps {
 function canStartServer(cloud: CloudControls | undefined, host: Host): boolean {
   const view = cloud?.views.get(host.id);
   return host.cloud?.enabled === true && view !== undefined && view.busy === null && view.state === 'stopped';
+}
+
+/** Start/Stop could be switched on here: an AWS host, off, and the `aws` program present. */
+function canAllowCloud(host: Host): boolean {
+  return host.cloud !== null && !host.cloud.enabled && host.cloud.cliFound;
 }
 
 function canStopServer(cloud: CloudControls | undefined, host: Host): boolean {
@@ -191,6 +201,7 @@ export function Sidebar({
   onShowGuide,
   onShowSettings,
   cloud,
+  onAllowCloud,
   connectedFirst = false,
   onSetConnectedFirst,
   onSaveOrder,
@@ -723,6 +734,22 @@ export function Sidebar({
                   ) : null}
                 </span>
               ) : null}
+              {onAllowCloud !== undefined && canAllowCloud(host) && mayBeStopped(host) ? (
+                // Owner 2026-12-26: the offer where the failure is, not only in Settings.
+                <span className="bt-tree__cloud">
+                  <span className="bt-tree__reason">If this server is stopped, belayterm can start it.</span>
+                  <button
+                    type="button"
+                    className="bt-button bt-allow-cloud"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAllowCloud(host);
+                    }}
+                  >
+                    Allow Start/Stop
+                  </button>
+                </span>
+              ) : null}
               {host.cloud?.enabled === true && cloud !== undefined ? (
                 // RTM F-65. Said only while it is news: a connected host's server is plainly running.
                 <span className="bt-tree__cloud">
@@ -963,6 +990,9 @@ export function Sidebar({
                       onSelect: () => cloud.check(host),
                     },
                   ]
+                : []),
+              ...(onAllowCloud !== undefined && canAllowCloud(host)
+                ? [{ label: 'Allow Start/Stop for this server', enabled: true, onSelect: () => onAllowCloud(host) }]
                 : []),
             ]}
           />

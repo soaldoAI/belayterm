@@ -938,6 +938,7 @@ export function App(): JSX.Element {
         onTrustHost={trustHost}
         trustNotes={trustNotes}
         cloud={cloud}
+        onAllowCloud={(host) => void chooseCloud(host.id, true)}
         connectedFirst={connectedFirst}
         onSetConnectedFirst={(on) => void chooseConnectedFirst(on)}
         onSaveOrder={(ids) => void chooseOrder(ids)}

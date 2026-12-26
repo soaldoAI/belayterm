@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { CloudProblem, CloudResult, CloudServerState } from '../../shared/ipc';
+import type { CloudProblem, CloudResult, CloudServerState, HostStateReason } from '../../shared/ipc';
 import type { Host } from '../types';
 import { cloudStart, cloudStatus, cloudStop } from './bridge';
 
@@ -25,6 +25,29 @@ export interface CloudControls {
   start: (host: Host) => void;
   stop: (host: Host) => void;
   check: (host: Host) => void;
+}
+
+/**
+ * How a connection to a stopped cloud server fails: SSM says its agent is offline, the
+ * ProxyCommand gives up, or the address does not answer. Owner 2026-12-26: offer Start there,
+ * not only in Settings. A host-key or sign-in failure is never one of these.
+ */
+const STOPPED_LOOKING: ReadonlySet<HostStateReason> = new Set<HostStateReason>([
+  'proxy-aws-target-offline',
+  'proxy-command-failed',
+  'unreachable',
+  'timed-out',
+  'connection-lost',
+]);
+
+/** A cloud host whose last connection failed the way a stopped server makes it fail. */
+export function mayBeStopped(host: Host): boolean {
+  return (
+    host.cloud !== null &&
+    (host.state === 'failed' || host.state === 'offline') &&
+    host.reason !== null &&
+    STOPPED_LOOKING.has(host.reason)
+  );
 }
 
 /** How often to ask while a server starts or stops, and for how long at most (10 minutes). */
@@ -115,6 +138,25 @@ export function useCloud(hosts: readonly Host[]): CloudControls {
     }
     // `views` is read for "asked before?" only; listing it would ask again on every answer.
   }, [enabledIds, answer, update]);
+
+  // A switched-on host whose connection just failed as a stopped server's does is asked again,
+  // so Start server shows where the user is looking. Once per failure, not on every render.
+  const failedIds = hosts.filter((host) => host.cloud?.enabled === true && mayBeStopped(host)).map((host) => host.id).join('\n');
+  const askedForFailure = useRef(new Set<string>());
+  useEffect(() => {
+    const failed = new Set(failedIds === '' ? [] : failedIds.split('\n'));
+    for (const id of askedForFailure.current) {
+      if (!failed.has(id)) askedForFailure.current.delete(id);
+    }
+    for (const id of failed) {
+      if (!askedForFailure.current.has(id) && views.has(id) && views.get(id)?.busy === null) {
+        askedForFailure.current.add(id);
+        update(id, { busy: 'checking' });
+        void cloudStatus(id).then((result) => answer(id, result));
+      }
+    }
+    // As above: `views` is read, not followed.
+  }, [failedIds, answer, update]);
 
   const start = useCallback(
     (host: Host): void => {
