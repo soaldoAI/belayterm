@@ -101,7 +101,7 @@ interface Harness {
 
 const LIST: HostList = {
   configProblem: null,
-  choice: 'all',
+  choice: 'all', connectedFirst: false,
   hosts: [
     {
       id: 'web',
@@ -204,6 +204,8 @@ function install(): Harness {
     },
     hosts: {
       list: () => Promise.resolve(structuredClone(LIST)),
+      setOrder: () => Promise.reject(new Error('not in this test')),
+      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
       setShown: () => Promise.resolve(structuredClone(LIST)),
       connect: record('hosts.connect'),
       disconnect: record('hosts.disconnect'),
@@ -235,7 +237,7 @@ function install(): Harness {
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),

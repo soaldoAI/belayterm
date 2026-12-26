@@ -43,6 +43,13 @@ export const IPC_CHANNELS = [
   /** Which hosts to show (0.1.10, RTM F-12): `{ all: true }` or `{ aliases }`. Writes only belayterm's preferences. */
   'hosts:setShown',
   /**
+   * The user's own order for the sidebar (RTM F-12c, owner 2026-12-26): every listed host id,
+   * in the order wanted. Writes only belayterm's preferences, never `~/.ssh/config`.
+   */
+  'hosts:setOrder',
+  /** "Connected first" on or off: one boolean, kept in belayterm's preferences. */
+  'hosts:setConnectedFirst',
+  /**
    * Start, or drop, the SSH connection to ONE LISTED HOST, named by the `id` that
    * `hosts:list` handed out. That is the whole input. There is deliberately no channel that
    * accepts a hostname, a port, a username or a command: where a connection goes is decided
@@ -516,6 +523,8 @@ export interface HostList {
   configProblem: HostConfigProblem | null;
   /** Whether the user has chosen which hosts to show, and how. */
   choice: HostChoiceKind;
+  /** The sidebar lists connected hosts above the others (RTM F-12c). Off until switched on. */
+  connectedFirst: boolean;
 }
 
 /**
@@ -673,6 +682,9 @@ export interface BelaytermApi {
     list(): Promise<HostList>;
     /** Which hosts to show; resolves with the fresh list. Writes only belayterm's preferences. */
     setShown(choice: HostChoice): Promise<HostList>;
+    /** Every listed host id, in the order wanted; resolves with the list in that order. */
+    setOrder(ids: string[]): Promise<HostList>;
+    setConnectedFirst(on: boolean): Promise<HostList>;
     /** Rejects if `id` is not a host `list()` returned. Resolves once accepted, not once connected. */
     connect(id: string): Promise<void>;
     disconnect(id: string): Promise<void>;

@@ -131,6 +131,9 @@ export interface HostService {
   wake(): void;
   /** RTM F-65: per-host opt-in, then status, start and stop of its cloud server. */
   setCloudEnabled(id: string, enabled: boolean): Promise<HostList>;
+  /** RTM F-12c: the user's own sidebar order, as listed ids. Unlisted ids are dropped. */
+  setOrder(ids: readonly string[]): Promise<HostList>;
+  setConnectedFirst(on: boolean): Promise<HostList>;
   cloudStatus(id: string): Promise<CloudResult>;
   cloudStart(id: string): Promise<CloudResult>;
   cloudStop(id: string): Promise<CloudResult>;
@@ -177,6 +180,22 @@ export interface HostServiceOptions {
   cloudHosts?: CloudHostsStore;
   /** Runs the `aws` CLI. Replaced in tests; never a shell. */
   awsRunner?: AwsRunner;
+  /** The user's own sidebar order, as aliases (RTM F-12c). Without one, kept in memory. */
+  hostOrder?: CloudHostsStore;
+  /** "Connected first" (RTM F-12c). Without one, kept in memory, off. */
+  connectedFirst?: { get(): boolean; set(on: boolean): void };
+}
+
+/**
+ * The hosts in the user's own order: those in `order` first, as placed there, then the rest
+ * in config order. A name in `order` that is no longer a host is passed over.
+ */
+export function inUserOrder<T extends { alias: string }>(hosts: readonly T[], order: readonly string[]): T[] {
+  const place = new Map(order.map((alias, index) => [alias, index]));
+  return hosts
+    .map((host, index) => ({ host, rank: place.get(host.alias) ?? order.length + index }))
+    .sort((a, b) => a.rank - b.rank)
+    .map((entry) => entry.host);
 }
 
 export interface CloudHostsStore {
@@ -388,6 +407,14 @@ export function createHostService(options: HostServiceOptions = {}): HostService
   const paths = sshPaths(environment.homeDir);
   const confirmWrite = options.confirmWrite ?? ((): Promise<boolean> => Promise.resolve(false));
   const cloudHosts = options.cloudHosts ?? memoryCloudHosts();
+  const hostOrder = options.hostOrder ?? memoryCloudHosts();
+  let connectedFirstInMemory = false;
+  const connectedFirst = options.connectedFirst ?? {
+    get: () => connectedFirstInMemory,
+    set: (on: boolean) => {
+      connectedFirstInMemory = on;
+    },
+  };
   const runAwsCli = options.awsRunner ?? awsRunner(() => proxyCommandEnvironment());
   const awsCliFound = awsCliCheck(runAwsCli);
   /** The instance a listed host reaches, from its config as of the last list(). */
@@ -418,6 +445,11 @@ export function createHostService(options: HostServiceOptions = {}): HostService
     if (choice !== null && 'aliases' in choice && choice.aliases.includes(from)) {
       const aliases = choice.aliases.filter((alias) => alias !== from);
       hostChoice.set({ aliases: to === null ? aliases : [...aliases, to] });
+    }
+    // A renamed host keeps its place in the user's order; a removed one leaves it.
+    const order = hostOrder.get();
+    if (order.includes(from)) {
+      hostOrder.set(to === null ? order.filter((alias) => alias !== from) : order.map((alias) => (alias === from ? to : alias)));
     }
   };
 
@@ -460,7 +492,7 @@ export function createHostService(options: HostServiceOptions = {}): HostService
     async list() {
       const loaded = await loadUserConfig(files, environment);
       tree = loaded.tree;
-      const hosts = listHosts(tree, environment);
+      const hosts = inUserOrder(listHosts(tree, environment), hostOrder.get());
       known = new Set(hosts.map((host) => host.alias));
 
       // A host edited out of the config must not keep a connection nobody can see or close.
@@ -480,6 +512,7 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       return {
         configProblem: loaded.problem,
         choice: choiceKind(choice),
+        connectedFirst: connectedFirst.get(),
         hosts: hosts.map((host) => ({
           // The alias is the id: it is what the user knows the host by, it is unique within
           // a config, and it survives a reload. It is still only ever LOOKED UP, never dialled.
@@ -709,6 +742,15 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       // Only a host that is a cloud server can be switched on; switching off always works.
       const others = cloudHosts.get().filter((alias) => alias !== id);
       cloudHosts.set(enabled && awsTarget(id) !== null ? [...others, id] : others);
+      return this.list();
+    },
+    async setOrder(ids) {
+      // Only names that are hosts now, each once: the stored order is never a list of guesses.
+      hostOrder.set([...new Set(ids)].filter((id) => known.has(id)));
+      return this.list();
+    },
+    async setConnectedFirst(on) {
+      connectedFirst.set(on);
       return this.list();
     },
     async cloudStatus(id) {

@@ -21,6 +21,8 @@ import {
   listHosts,
   setHostsShown,
   setCloudEnabled,
+  setHostOrder,
+  setConnectedFirst,
   listSessions,
   renameSession as renameSessionOnHost,
   subscribeToHostState,
@@ -48,6 +50,11 @@ interface UseHosts {
   chooseHosts: (choice: HostChoice) => Promise<boolean>;
   /** RTM F-65: Start/Stop on or off for one cloud host. Resolves false when main could not take it. */
   chooseCloud: (id: string, enabled: boolean) => Promise<boolean>;
+  /** RTM F-12c: list connected hosts above the others. As main last said. */
+  connectedFirst: boolean;
+  /** Save the user's own order: every listed host id. Resolves false when main could not take it. */
+  chooseOrder: (ids: string[]) => Promise<boolean>;
+  chooseConnectedFirst: (on: boolean) => Promise<boolean>;
 }
 
 function toSession(summary: TmuxSessionSummary): TmuxSession {
@@ -91,6 +98,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
   const hostsRef = useRef(hosts);
   hostsRef.current = hosts;
   const [listStatus, setListStatus] = useState<HostListStatus>({ status: 'loading' });
+  const [connectedFirst, setConnectedFirstState] = useState(false);
 
   // Fresh handler, stable subscription — the same reasoning as useMenuCommands.
   const handlerRef = useRef(onHostState);
@@ -186,6 +194,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
       (list) => {
         if (mounted.current && request === latestRequest.current) {
           setHosts((previous) => merge(list, previous));
+          setConnectedFirstState(list.connectedFirst === true);
           setListStatus({ status: 'ready', configProblem: list.configProblem, choice: list.choice });
           // Hosts already up: on first load (a reloaded window), and on every return to the
           // window, which is when sessions started from a terminal elsewhere should show up.
@@ -262,6 +271,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
       const list = await pending;
       if (mounted.current && request === latestRequest.current) {
         setHosts((previous) => merge(list, previous));
+          setConnectedFirstState(list.connectedFirst === true);
         setListStatus({ status: 'ready', configProblem: list.configProblem, choice: list.choice });
       }
       return true;
@@ -278,9 +288,52 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     }
     if (mounted.current && request === latestRequest.current) {
       setHosts((previous) => merge(list, previous));
+          setConnectedFirstState(list.connectedFirst === true);
     }
     return true;
   }, []);
 
-  return { hosts, setHosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud };
+  /** Applies a list main sent back after a change, as the newest list. */
+  const applyChange = useCallback(async (pending: Promise<HostList | undefined>): Promise<boolean> => {
+    const request = (latestRequest.current += 1);
+    const list = await pending;
+    if (list === undefined) {
+      return false;
+    }
+    if (mounted.current && request === latestRequest.current) {
+      setHosts((previous) => merge(list, previous));
+      setConnectedFirstState(list.connectedFirst === true);
+    }
+    return true;
+  }, []);
+
+  const chooseOrder = useCallback((ids: string[]) => {
+    // Drawn at once in the new order, so the row moves under the key press; main's answer
+    // (the same order, or the old one if it refused) then settles it.
+    setHosts((previous) => {
+      const place = new Map(ids.map((id, index) => [id, index]));
+      return [...previous].sort((a, b) => (place.get(a.id) ?? ids.length) - (place.get(b.id) ?? ids.length));
+    });
+    return applyChange(setHostOrder(ids));
+  }, [applyChange]);
+
+  const chooseConnectedFirst = useCallback((on: boolean) => {
+    setConnectedFirstState(on);
+    return applyChange(setConnectedFirst(on));
+  }, [applyChange]);
+
+  return {
+    hosts,
+    setHosts,
+    listStatus,
+    refreshSessions,
+    createSession,
+    renameSession,
+    reload,
+    chooseHosts,
+    chooseCloud,
+    connectedFirst,
+    chooseOrder,
+    chooseConnectedFirst,
+  };
 }

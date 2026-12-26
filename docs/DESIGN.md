@@ -284,6 +284,20 @@ keeps only aliases that are in the config, so a name typed in cannot show a host
 A host added in belayterm is shown. Settings → Connections has a **Show** box per host and
 **Show all**. With everything hidden, the sidebar says where to change it.
 
+**Order, "Connected first" and width (0.1.11, RTM F-12c, owner 2026-12-26).** The sidebar
+lists hosts in the config's order until the user moves one: **Move up** / **Move down** in the
+host's right-click menu, or Alt+↑ / Alt+↓ on its row. The order is a list of aliases in
+`preferences.json`, like the host choice, sent over `hosts:setOrder` as listed ids only (main
+refuses any other id, and duplicates); hosts not in it follow in config order, and a rename
+keeps its place. `~/.ssh/config` is never reordered. **Connected first** (a switch at the top
+of the list, also remembered) draws connected and connecting hosts above the rest, with a line
+between; it changes what is drawn, never the saved order, and Move then works within a group.
+This bends §4.1's "the list holds still" at the user's request, so it keeps the reason behind
+it: while the pointer is over the sidebar or focus is in it, every host stays in the group it
+was in, and the list regroups only once the user moves away. The column's right edge can be
+dragged wider or narrower (200–640 px; Left/Right on it from the keyboard, double-click or
+Home for the usual width); the width is a look, kept in the window's own storage.
+
 **Edit and remove (0.1.10, RTM F-12b).** A host gets **Edit** in Settings only when belayterm
 added it: one block of `~/.ssh/belayterm.conf`, named once, that reads back field for field
 under the same rules as a pasted host. The form is Add host's, filled from main's own reading,

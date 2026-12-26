@@ -146,6 +146,21 @@ export function listHosts(): Promise<HostList> | undefined {
 }
 
 /** Which hosts to show (RTM F-12). Undefined without a bridge, or an older one. */
+/** RTM F-12c. Undefined without a bridge, or when main refused the call. */
+export function setHostOrder(ids: string[]): Promise<HostList | undefined> {
+  const api = hostsApi();
+  return api !== undefined && bridgeHasFunction(api, "setOrder")
+    ? api.setOrder(ids).catch(() => undefined)
+    : Promise.resolve(undefined);
+}
+
+export function setConnectedFirst(on: boolean): Promise<HostList | undefined> {
+  const api = hostsApi();
+  return api !== undefined && bridgeHasFunction(api, "setConnectedFirst")
+    ? api.setConnectedFirst(on).catch(() => undefined)
+    : Promise.resolve(undefined);
+}
+
 export function setHostsShown(
   choice: HostChoice,
 ): Promise<HostList> | undefined {

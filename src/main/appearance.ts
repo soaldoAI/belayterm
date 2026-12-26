@@ -96,6 +96,27 @@ export function parseCloudHosts(value: unknown): string[] {
   return value.filter((alias): alias is string => typeof alias === 'string' && alias.length > 0 && alias.length <= 255);
 }
 
+/**
+ * The user's own sidebar order (RTM F-12c): aliases, as for the host choice. Hosts not in it
+ * keep their config order, after the ones that are. Anything malformed reads as "none".
+ */
+export function loadHostOrder(userDataDir: string): string[] {
+  return parseCloudHosts(readPreferences(userDataDir)['hostOrder']);
+}
+
+export function saveHostOrder(userDataDir: string, aliases: readonly string[]): void {
+  writePreference(userDataDir, 'hostOrder', [...aliases]);
+}
+
+/** "Connected first" in the sidebar: off unless switched on. */
+export function loadConnectedFirst(userDataDir: string): boolean {
+  return readPreferences(userDataDir)['connectedFirst'] === true;
+}
+
+export function saveConnectedFirst(userDataDir: string, on: boolean): void {
+  writePreference(userDataDir, 'connectedFirst', on);
+}
+
 export function loadCloudHosts(userDataDir: string): string[] {
   return parseCloudHosts(readPreferences(userDataDir)['cloudHosts']);
 }

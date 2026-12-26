@@ -51,7 +51,7 @@ function install(hosts: HostSummary[]): Harness {
     status: { ok: true, state: 'stopped' },
     start: { ok: true, state: 'pending' },
     stop: { ok: true, state: 'stopping' },
-    list: { configProblem: null, choice: 'all', hosts },
+    list: { configProblem: null, choice: 'all', connectedFirst: false, hosts },
   };
   const record = (method: string, args: unknown[]): void => {
     h.calls.push({ method, args });
@@ -62,6 +62,8 @@ function install(hosts: HostSummary[]): Harness {
     onMenuCommand: () => () => undefined,
     hosts: {
       list: () => Promise.resolve(structuredClone(h.list)),
+      setOrder: () => Promise.reject(new Error('not in this test')),
+      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
       setShown: () => Promise.resolve(structuredClone(h.list)),
       connect: () => Promise.resolve(),
       disconnect: () => Promise.resolve(),

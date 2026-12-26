@@ -84,6 +84,9 @@ maintained, cross-platform, auditable one.
 ### Hosts and connections
 - **Zero setup.** Every host in your `~/.ssh/config` appears in the sidebar, in the same order,
   with its jump hosts, proxy commands and port settings honoured.
+- **Your own order.** Move a host up or down from its right-click menu (or Alt+↑ / Alt+↓), and
+  switch on **Connected first** to see the hosts you are using at the top. Drag the edge of the
+  Hosts column to make it wider when names are cut off. Your `~/.ssh/config` is never touched.
 - **Add a host in a few clicks** — a plain server, a jump host, AWS Session Manager or Google
   Cloud IAP — or paste in what an AI assistant wrote for you. It is written as ordinary SSH
   config, so `ssh` and your other tools see it too. [More](#adding-a-host).

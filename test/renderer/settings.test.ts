@@ -48,7 +48,7 @@ const DB_FIELDS: NewHost = {
 
 const HOSTS: HostList = {
   configProblem: null,
-  choice: 'all',
+  choice: 'all', connectedFirst: false,
   hosts: [
     summary('web', { port: 2222, keyFiles: ['id_ed25519'], state: 'connected' }),
     summary('db', { address: '10.0.0.5', user: 'postgres', jumpHosts: ['bastion', 'inner'], editable: true }),
@@ -119,7 +119,7 @@ function install(): Harness {
       return () => menuHandlers.delete(handler);
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
@@ -139,6 +139,8 @@ function install(): Harness {
     },
     hosts: {
       list: () => Promise.resolve(structuredClone(list)),
+      setOrder: () => Promise.reject(new Error('not in this test')),
+      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
       setShown: (choice) => {
         h.hostCalls.push({ method: 'setShown', args: [choice] });
         list = applyChoice(list, choice);

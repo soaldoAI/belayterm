@@ -4,9 +4,12 @@
  *
  * Two rules shape this file:
  *
- *  1. The list holds still. Hosts stay in `~/.ssh/config` order whatever their state, and an
- *     offline host keeps its row rather than vanishing, because a list that re-sorts when a
- *     host drops moves rows out from under the cursor mid-keystroke.
+ *  1. The list holds still. Hosts stay in the user's order (their config's, until they move
+ *     one: RTM F-12c) whatever their state, and an offline host keeps its row rather than
+ *     vanishing, because a list that re-sorts when a host drops moves rows out from under the
+ *     cursor mid-keystroke. "Connected first", when the user asks for it, regroups only while
+ *     the pointer and the keyboard are elsewhere: a host that connects or drops under the
+ *     cursor keeps its place until the user moves away from the list.
  *  2. It is a real tree, not a list of buttons: arrow keys move, Left/Right collapse and
  *     expand, Enter connects a host or attaches a session, and exactly one row is in the tab
  *     order at a time (the roving tabindex pattern) so Tab still steps *past* the sidebar
@@ -22,6 +25,7 @@ import type { SessionListResult } from '../../shared/ipc';
 import { describeReason, HOST_STATE_GLYPH, HOST_STATE_LABEL, isHostKeyAlarm, SESSION_PROBLEM_TEXT } from '../hostStatus';
 import type { Host, TmuxSession } from '../types';
 import { groupByFolder } from '../hosts-folders';
+import { displayOrder, isLive, movedOrder } from '../host-order';
 import { AgentStatusHint } from './AgentStatusHint';
 import { HostContextMenu } from './HostContextMenu';
 import { CLOUD_PROBLEM_TEXT, cloudStateText, type CloudControls } from '../api/useCloud';
@@ -64,6 +68,15 @@ interface SidebarProps {
   trustNotes: ReadonlyMap<string, string>;
   /** RTM F-65: cloud servers' state and Start/Stop. Optional so older harnesses need not pass it. */
   cloud?: CloudControls;
+  /** RTM F-12c: connected hosts above the others. Optional so older harnesses need not pass it. */
+  connectedFirst?: boolean;
+  onSetConnectedFirst?: (on: boolean) => void;
+  /**
+   * Saves the user's own order. Called with every host id, hidden ones too (`allHostIds`), so
+   * moving a shown host never loses a hidden one's place.
+   */
+  onSaveOrder?: (ids: string[]) => void;
+  allHostIds?: readonly string[];
 }
 
 /** A switched-on cloud host whose server EC2 last called stopped. */
@@ -168,7 +181,59 @@ export function Sidebar({
   onShowGuide,
   onShowSettings,
   cloud,
+  connectedFirst = false,
+  onSetConnectedFirst,
+  onSaveOrder,
+  allHostIds,
 }: SidebarProps): JSX.Element {
+  /*
+   * "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
+   * in it, each host stays in the group it was in when the user arrived. Moves still show at
+   * once, since they change the order within a group, not the groups.
+   */
+  const [holding, setHolding] = useState(false);
+  const heldGroups = useRef(new Map<string, boolean>());
+  const drawn = useMemo(() => {
+    if (!connectedFirst) {
+      return hosts;
+    }
+    if (!holding) {
+      heldGroups.current = new Map(hosts.map((host) => [host.id, isLive(host)]));
+      return displayOrder(hosts, true);
+    }
+    // A host first seen while holding (or "Connected first" just switched on) is held as it is now.
+    for (const host of hosts) {
+      if (!heldGroups.current.has(host.id)) {
+        heldGroups.current.set(host.id, isLive(host));
+      }
+    }
+    const live = (host: Host): boolean => heldGroups.current.get(host.id) ?? isLive(host);
+    return [...hosts.filter(live), ...hosts.filter((host) => !live(host))];
+  }, [hosts, connectedFirst, holding]);
+  /** Which group each drawn host is in, as drawn: what Move up and Move down respect. */
+  const drawnGroups = useMemo(
+    () => drawn.map((host) => ({ id: host.id, state: (heldGroups.current.get(host.id) ?? isLive(host)) ? ('connected' as const) : ('idle' as const) })),
+    [drawn],
+  );
+  const firstNotLive = connectedFirst ? drawnGroups.findIndex((host) => host.state === 'idle') : -1;
+
+  function moveTarget(id: string, direction: 'up' | 'down'): string[] | null {
+    if (onSaveOrder === undefined) {
+      return null;
+    }
+    // The saved order holds every host; the drawn list only the shown ones, in their groups.
+    const saved = [...(allHostIds ?? hosts.map((host) => host.id))];
+    return movedOrder(saved, drawnGroups, id, direction, connectedFirst);
+  }
+
+  function moveHost(id: string, direction: 'up' | 'down'): boolean {
+    const next = moveTarget(id, direction);
+    if (next === null || onSaveOrder === undefined) {
+      return false;
+    }
+    onSaveOrder(next);
+    return true;
+  }
   /** The host whose "New session" form is open; one at a time. */
   const [newSessionHostId, setNewSessionHostId] = useState<string | null>(null);
   /** The session whose name is being edited in the list, as "hostId/sessionId". */
@@ -192,7 +257,7 @@ export function Sidebar({
 
   const rows = useMemo<Row[]>(() => {
     const flattened: Row[] = [];
-    for (const host of hosts) {
+    for (const host of drawn) {
       const hasChildren = host.sessions.length > 0;
       flattened.push({ id: host.id, kind: 'host', hostId: host.id, hasChildren });
       if (hasChildren && !collapsedHosts.has(host.id)) {
@@ -220,7 +285,7 @@ export function Sidebar({
       }
     }
     return flattened;
-  }, [hosts, collapsedHosts, collapsedFolders]);
+  }, [drawn, collapsedHosts, collapsedFolders]);
 
   /*
    * The row that holds the single tab stop. Falls back to the attached session, then to the
@@ -314,6 +379,17 @@ export function Sidebar({
     const index = rows.findIndex((row) => row.id === activeRowId);
     const row = rows[index];
     if (row === undefined) {
+      return;
+    }
+
+    // Alt+Up / Alt+Down on a host moves it (RTM F-12c); focus stays on it as it moves.
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.altKey) {
+      if (row.kind === 'host') {
+        event.preventDefault();
+        if (moveHost(row.hostId, event.key === 'ArrowUp' ? 'up' : 'down')) {
+          window.requestAnimationFrame(() => rowElements.current.get(row.hostId)?.focus());
+        }
+      }
       return;
     }
 
@@ -469,11 +545,36 @@ export function Sidebar({
   }
 
   return (
-    <div className="bt-sidebar">
+    <div
+      className="bt-sidebar"
+      onPointerEnter={() => setHolding(true)}
+      onPointerLeave={() => setHolding(false)}
+      onFocus={() => setHolding(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setHolding(false);
+        }
+      }}
+    >
       <div className="bt-sidebar__header">
         <h2 className="bt-sidebar__title" id="bt-hosts-heading">
           Hosts
         </h2>
+        {onSetConnectedFirst !== undefined ? (
+          <button
+            type="button"
+            className="bt-textbutton bt-connected-first"
+            aria-pressed={connectedFirst}
+            title={
+              connectedFirst
+                ? 'Connected hosts are listed first. Click to keep your own order.'
+                : 'List connected hosts first, the others below.'
+            }
+            onClick={() => onSetConnectedFirst(!connectedFirst)}
+          >
+            Connected first
+          </button>
+        ) : null}
         <button type="button" className="bt-iconbutton bt-add-host" title="Add host" onClick={onAddHost}>
           <span aria-hidden="true">+</span>
           <span className="bt-sr-only">Add host</span>
@@ -486,7 +587,7 @@ export function Sidebar({
         className="bt-tree"
         onKeyDown={handleKeyDown}
       >
-        {hosts.map((host) => {
+        {drawn.map((host, drawnIndex) => {
           const hasChildren = host.sessions.length > 0;
           const expanded = hasChildren && !collapsedHosts.has(host.id);
           return (
@@ -504,6 +605,7 @@ export function Sidebar({
                 }
               }}
               className="bt-tree__host bt-focus-inset"
+              data-group-start={drawnIndex === firstNotLive && drawnIndex > 0 ? 'not-connected' : undefined}
               data-state={host.state}
               data-alarm={isHostKeyAlarm(host.reason)}
               title={hostTitle(host)}
@@ -813,6 +915,16 @@ export function Sidebar({
                 onSelect: () => onRefreshSessions(host),
               },
               { label: 'Disconnect', enabled: canDisconnect(host), onSelect: () => onDisconnectHost(host) },
+              ...(onSaveOrder !== undefined
+                ? [
+                    { label: 'Move up', enabled: moveTarget(host.id, 'up') !== null, onSelect: () => void moveHost(host.id, 'up') },
+                    {
+                      label: 'Move down',
+                      enabled: moveTarget(host.id, 'down') !== null,
+                      onSelect: () => void moveHost(host.id, 'down'),
+                    },
+                  ]
+                : []),
               ...(host.cloud?.enabled === true && cloud !== undefined
                 ? [
                     { label: 'Start server', enabled: canStartServer(cloud, host), onSelect: () => cloud.start(host) },
