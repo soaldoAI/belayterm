@@ -14,6 +14,7 @@ import nodePath from 'node:path';
 import type {
   AddHostResult,
   CloudResult,
+  AdoptHostResult,
   EditHostResult,
   HostList,
   PasteImageResult,
@@ -31,6 +32,7 @@ import {
   appendKnownHost,
   checkNewHost,
   editableHosts,
+  ownConfigHosts,
   hostBlock,
   hostBlockText,
   hostKeyFingerprint,
@@ -121,6 +123,8 @@ export interface HostService {
   saveEdit(id: string, host: NewHost): Promise<EditHostResult>;
   /** Removes a host belayterm added, the same way. */
   remove(id: string): Promise<EditHostResult>;
+  /** "Make editable": copies the host's own block into belayterm.conf, after the user's yes. */
+  adopt(id: string): Promise<AdoptHostResult>;
   /**
    * Only when the user asks: contacts the host (its ProxyCommand included) for the key
    * exchange alone and answers the unknown key's fingerprint, or null when there is none to
@@ -153,7 +157,8 @@ export interface HostService {
 export type WriteConfirmation =
   | { kind: 'add-host'; alias: string; text: string; addsInclude: boolean }
   | { kind: 'edit-host'; alias: string; before: string; text: string }
-  | { kind: 'remove-host'; alias: string; before: string }
+  | { kind: 'remove-host'; alias: string; before: string; alsoInOwnConfig: boolean }
+  | { kind: 'adopt-host'; alias: string; text: string; addsInclude: boolean }
   | { kind: 'trust-key'; alias: string; server: string; keyType: string; fingerprint: string }
   /** Not a file write, but the same rule: only after the user's yes in main's own dialog. */
   | { kind: 'stop-server'; alias: string; connected: boolean };
@@ -527,6 +532,7 @@ export function createHostService(options: HostServiceOptions = {}): HostService
 
       const choice = hostChoice.get();
       const editable = await editableHosts(paths).catch(() => new Map<string, NewHost>());
+      const own = await ownConfigHosts(paths).catch(() => ({ named: new Set<string>(), copyable: new Map<string, NewHost>() }));
       const cloudOn = new Set(cloudHosts.get());
       const targets = new Map(hosts.map((host) => [host.alias, awsTargetOf(host.proxyCommand, host.hostName)]));
       // Only asked when there is a cloud host: nobody else's list should start a program.
@@ -549,6 +555,8 @@ export function createHostService(options: HostServiceOptions = {}): HostService
           keyFiles: keyFileNames(host),
           shown: isShown(choice, host.alias),
           editable: editable.has(host.alias),
+          adoptable: !editable.has(host.alias) && own.copyable.has(host.alias),
+          alsoInOwnConfig: editable.has(host.alias) && own.named.has(host.alias),
           cloud:
             targets.get(host.alias) == null
               ? null
@@ -667,6 +675,31 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return { ok: false, problem: 'write-failed' };
       }
     },
+    async adopt(id) {
+      if (!known.has(id)) {
+        return { ok: false, problem: 'not-adoptable' };
+      }
+      const fresh = await freshAliases();
+      if (fresh.problem === 'unsafe-permissions') {
+        return { ok: false, problem: 'config-unsafe' };
+      }
+      // Read again now: what is copied is the file as it is, not as it was when listed.
+      const own = await ownConfigHosts(paths).catch(() => null);
+      const host = own?.copyable.get(id);
+      if (host === undefined || (await editableHosts(paths).catch(() => new Map())).has(id)) {
+        return { ok: false, problem: 'not-adoptable' };
+      }
+      const addsInclude = await needsInclude(paths).catch(() => true);
+      if (!(await confirmWrite({ kind: 'adopt-host', alias: id, text: hostBlock(host), addsInclude }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      try {
+        await writeNewHost(paths, host);
+        return { ok: true };
+      } catch {
+        return { ok: false, problem: 'write-failed' };
+      }
+    },
     parsePasted: (text) => parsePastedHost(text),
     async getEditable(id) {
       return known.has(id) ? ((await editableHosts(paths).catch(() => null))?.get(id) ?? null) : null;
@@ -711,7 +744,8 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       if (inUse(id)) {
         return { ok: false, problem: 'connected' };
       }
-      if (!(await confirmWrite({ kind: 'remove-host', alias: id, before }))) {
+      const fallback = (await ownConfigHosts(paths).catch(() => null))?.named.has(id) ?? false;
+      if (!(await confirmWrite({ kind: 'remove-host', alias: id, before, alsoInOwnConfig: fallback }))) {
         return { ok: false, problem: 'cancelled' };
       }
       try {

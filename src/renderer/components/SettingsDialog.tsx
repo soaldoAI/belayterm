@@ -13,7 +13,7 @@
 
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import type { Appearance, HostChoice, UpdateState } from '../../shared/ipc';
+import type { AdoptHostResult, Appearance, HostChoice, UpdateState } from '../../shared/ipc';
 import { HOST_STATE_GLYPH, HOST_STATE_LABEL, describeReason } from '../hostStatus';
 import type { Host } from '../types';
 import { Dialog } from './Dialog';
@@ -39,6 +39,11 @@ interface SettingsDialogProps {
   onDisconnectHost: (host: Host) => void;
   /** RTM F-12b: only for hosts main says belayterm can edit. */
   onEditHost: (host: Host) => void;
+  /**
+   * "Make editable" (owner 2026-12-26): main copies the host from ~/.ssh/config into
+   * belayterm.conf after its own dialog. Optional so older harnesses need not pass it.
+   */
+  onAdoptHost?: (host: Host) => Promise<AdoptHostResult | null>;
   /** RTM F-65: switch Start/Stop on or off for one cloud host. Optional for older harnesses. */
   onSetCloudEnabled?: (host: Host, enabled: boolean) => void;
   onClose: () => void;
@@ -221,14 +226,45 @@ function ConnectionsTable({
   onConnectHost,
   onDisconnectHost,
   onEditHost,
+  onAdoptHost,
 }: {
   hosts: readonly Host[];
   onChooseHosts: (choice: HostChoice) => void;
   onConnectHost: (host: Host) => void;
   onDisconnectHost: (host: Host) => void;
   onEditHost: (host: Host) => void;
+  onAdoptHost: ((host: Host) => Promise<AdoptHostResult | null>) | undefined;
 }): JSX.Element {
   const { tests, test, testAll, busy } = useHostTests(hosts, onConnectHost, onDisconnectHost);
+  /** Per host, why "Make editable" did not happen. Cancelling says nothing: the user chose it. */
+  const [adoptNotes, setAdoptNotes] = useState<ReadonlyMap<string, string>>(new Map());
+  async function adopt(host: Host): Promise<void> {
+    if (onAdoptHost === undefined) {
+      return;
+    }
+    const result = await onAdoptHost(host);
+    if (result?.ok === true) {
+      // Copied: straight on to what the user clicked Edit for.
+      onEditHost(host);
+    }
+    const note =
+      result === null || result.ok || result.problem === 'cancelled'
+        ? null
+        : result.problem === 'config-unsafe'
+          ? 'Not copied: ~/.ssh/config can be changed by other users, so ssh would refuse it.'
+          : result.problem === 'write-failed'
+            ? 'Not copied: belayterm could not write ~/.ssh/belayterm.conf.'
+            : 'Not copied: this entry changed, or uses settings belayterm cannot edit.';
+    setAdoptNotes((previous) => {
+      const next = new Map(previous);
+      if (note === null) {
+        next.delete(host.id);
+      } else {
+        next.set(host.id, note);
+      }
+      return next;
+    });
+  }
   if (hosts.length === 0) {
     return <p className="bt-settings__note">No hosts in ~/.ssh/config yet.</p>;
   }
@@ -285,12 +321,23 @@ function ConnectionsTable({
                       onChange={(event) => setShown(host, event.currentTarget.checked)}
                     />
                   </td>
-                  <th scope="row">{host.alias}</th>
+                  <th scope="row">
+                    {host.alias}
+                    {host.alsoInOwnConfig ? (
+                      <span
+                        className="bt-settings__also"
+                        title="belayterm's copy is the one used. Your own entry in ~/.ssh/config stays, and fills in anything you clear here."
+                      >
+                        {' '}
+                        also in your ~/.ssh/config
+                      </span>
+                    ) : null}
+                  </th>
                   <td>{host.address}</td>
                   <td>{host.user}</td>
                   <td>{host.port}</td>
                   <td className="bt-settings__route">{routeText(host)}</td>
-                  <td>{host.keyFiles.length > 0 ? host.keyFiles.join(', ') : 'Any key in the agent'}</td>
+                  <td className="bt-settings__key">{host.keyFiles.length > 0 ? host.keyFiles.join(', ') : 'Any key in the agent'}</td>
                   <td
                     className="bt-settings__status"
                     data-state={host.state}
@@ -337,6 +384,21 @@ function ConnectionsTable({
                       >
                         Edit
                       </button>
+                    ) : host.adoptable && onAdoptHost !== undefined ? (
+                      <button
+                        type="button"
+                        className="bt-button bt-settings__adopt"
+                        onClick={() => void adopt(host)}
+                        aria-label={`Edit ${host.alias}`}
+                        title="One of your own hosts: belayterm first asks to copy it into its own file, then you can edit it here. Your ~/.ssh/config is not changed."
+                      >
+                        Edit
+                      </button>
+                    ) : null}
+                    {adoptNotes.get(host.id) !== undefined ? (
+                      <span className="bt-settings__note" role="status">
+                        {adoptNotes.get(host.id)}
+                      </span>
                     ) : null}
                   </td>
                 </tr>
@@ -359,6 +421,7 @@ export function SettingsDialog({
   onConnectHost,
   onDisconnectHost,
   onEditHost,
+  onAdoptHost,
   onSetCloudEnabled,
   onClose,
 }: SettingsDialogProps): JSX.Element {
@@ -407,9 +470,9 @@ export function SettingsDialog({
         <p className="bt-settings__note">
           Read from <code>~/.ssh/config</code>, which stays the one place they are defined. Choosing
           which to show changes nothing there. Test logs in and out again, to say whether a host
-          works and why not. Hosts you added in belayterm have Edit; edit the others in{' '}
-          <code>~/.ssh/config</code> itself. belayterm uses your SSH agent and never stores keys or
-          passwords.
+          works and why not. <strong>Edit</strong> a host of your own and belayterm first asks to copy
+          it into its own file, <code>~/.ssh/belayterm.conf</code>; your <code>~/.ssh/config</code> is
+          never changed. belayterm uses your SSH agent and never stores keys or passwords.
         </p>
         <ConnectionsTable
           hosts={hosts}
@@ -417,6 +480,7 @@ export function SettingsDialog({
           onConnectHost={onConnectHost}
           onDisconnectHost={onDisconnectHost}
           onEditHost={onEditHost}
+          onAdoptHost={onAdoptHost}
         />
       </section>
 

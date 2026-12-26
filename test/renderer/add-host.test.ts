@@ -74,6 +74,7 @@ function install(): void {
       previewEdit: () => Promise.resolve({ ok: false, errors: {} }),
       saveEdit: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
       remove: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
+      adopt: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
       lookUpHostKey: (id) => {
         main.lookUps.push(id);
         return Promise.resolve({ fingerprint: `SHA256:${'Q'.repeat(43)}`, keyType: 'ssh-ed25519' });
@@ -306,6 +307,8 @@ describe('a server not seen before', () => {
           keyFiles: [],
           shown: true,
   editable: false,
+  adoptable: false,
+  alsoInOwnConfig: false,
   cloud: null,
           state: 'failed',
           reason: 'host-key-unknown',

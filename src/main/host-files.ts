@@ -539,6 +539,40 @@ export async function editableHosts(paths: SshPaths): Promise<Map<string, NewHos
 }
 
 /**
+ * The user's own hosts as seen by "Make editable": every alias with a `Host` block in
+ * `~/.ssh/config` itself (`named`), and the ones whose single block reads back field for field
+ * under the pasted-host rules (`copyable`). A copy of such a block says exactly what the
+ * original says, so copying it into belayterm.conf, which is read first, changes nothing until
+ * the user edits it. Anything the templates cannot say is not copyable, and keeps no Edit.
+ */
+export async function ownConfigHosts(paths: SshPaths): Promise<{ named: Set<string>; copyable: Map<string, NewHost> }> {
+  const named = new Set<string>();
+  const copyable = new Map<string, NewHost>();
+  const config = await readIfThere(paths.config);
+  if (config === null) {
+    return { named, copyable };
+  }
+  const blocks = configBlocks(config);
+  const counts = new Map<string, number>();
+  for (const block of blocks) {
+    if (block.alias !== null) {
+      named.add(block.alias);
+      counts.set(block.alias.toLowerCase(), (counts.get(block.alias.toLowerCase()) ?? 0) + 1);
+    }
+  }
+  for (const block of blocks) {
+    if (block.alias === null || counts.get(block.alias.toLowerCase()) !== 1) {
+      continue;
+    }
+    const read = parsePastedHost(config.slice(block.start, block.end));
+    if (read.ok && read.host.alias === block.alias) {
+      copyable.set(block.alias, read.host);
+    }
+  }
+  return { named, copyable };
+}
+
+/**
  * Replaces (or, with null, removes) the block for `alias` in belayterm.conf: a backup copy of
  * the file first, never over an existing one, then the new text written beside it and renamed
  * over. Throws, changing nothing, if the block is no longer one belayterm can edit.

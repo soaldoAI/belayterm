@@ -41,6 +41,7 @@ import {
   subscribeToAttachEvents,
   trustHostKey,
   getEditableHost,
+  adoptHost,
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
 import { useHosts, type HostListStatus } from './api/useHosts';
@@ -1081,6 +1082,14 @@ export function App(): JSX.Element {
                 setDialog({ kind: 'edit-host', id: host.id, host: fields });
               }
             });
+          }}
+          onAdoptHost={async (host) => {
+            const result = await adoptHost(host.id);
+            // Copied: read the config again, so the row is an editable one at once.
+            if (result?.ok === true) {
+              reload();
+            }
+            return result;
           }}
           appearance={appearance}
           onSetAppearance={chooseAppearance}
