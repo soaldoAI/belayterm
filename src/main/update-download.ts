@@ -161,9 +161,19 @@ async function readSmall(
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/**
+ * A release version as the update check accepts one: three small numbers. Checked here as
+ * well, because the version becomes part of a file name in the Downloads folder, and no
+ * slash or `..` may ever reach that name (approved scope, owner 2026-12-26).
+ */
+const PLAIN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+
 export async function downloadInstaller(
   options: DownloadOptions,
 ): Promise<DownloadResult> {
+  if (!PLAIN_VERSION.test(options.version)) {
+    return { ok: false, reason: "refused" };
+  }
   const name = installerName(options.platform, options.arch);
   const fileName = savedName(options.version, options.platform, options.arch);
   const finalPath = join(options.directory, fileName);

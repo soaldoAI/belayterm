@@ -225,6 +225,15 @@ describe("downloading the installer", () => {
     expect(readdirSync(directory)).toEqual([]);
   });
 
+  it("refuses a version that is not three numbers, before asking for anything", async () => {
+    for (const version of ["../../evil", "0.1.11/../../x", "0.1", "v0.1.11", "0.1.11 "]) {
+      const result = await downloadInstaller(options({}, { version }));
+      expect(result, version).toEqual({ ok: false, reason: "refused" });
+    }
+    expect(asked).toEqual([]);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
   it("refuses sums served over plain http, even from a release host", async () => {
     const result = await downloadInstaller(
       options({
