@@ -66,6 +66,13 @@ export interface Host extends HostSummary {
   /** Listed only while connected. Read with `sessionsStatus`: empty is not "none" unless that says 'ready'. */
   sessions: TmuxSession[];
   sessionsStatus: SessionsStatus;
+  /**
+   * How many connection attempts main has announced for this host since the window opened.
+   * Counted where each event arrives, because React can merge a quick "connecting" and the
+   * "offline" right after it into one render, and a reader of renders alone never sees the
+   * attempt happen. Missing means none yet.
+   */
+  attempts?: number;
 }
 
 /**
