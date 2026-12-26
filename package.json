@@ -1,6 +1,6 @@
 {
   "name": "belayterm",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "A desktop client for your remote tmux sessions. macOS, Windows and Linux.",
   "license": "MIT",
   "author": "Sohan Domingo",
