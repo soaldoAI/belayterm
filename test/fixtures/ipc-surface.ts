@@ -97,6 +97,7 @@ export const EXPECTED_CHANNELS = [
   'attach:killSession',
   'attach:renameWindow',
   'attach:setJournal',
+  'attach:pasteImage',
 ] as const;
 
 /** Main → renderer. */
@@ -168,6 +169,7 @@ export const EXPECTED_ATTACH_KEYS = [
   'killSession',
   'renameWindow',
   'setJournal',
+  'pasteImage',
   'onEvent',
 ] as const;
 

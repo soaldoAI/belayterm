@@ -51,6 +51,7 @@ function connection(id: string): OpenConnection {
       return Promise.resolve({ code: LISTED.code, stdout: LISTED.output, stderr: '' });
     },
     openChannel: () => Promise.reject(new Error('not used here')),
+    runWithInput: () => Promise.reject(new Error('not used here')),
   };
 }
 

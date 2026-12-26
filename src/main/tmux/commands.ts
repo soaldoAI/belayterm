@@ -203,3 +203,33 @@ export function newSessionCommand(name: SessionName): RemoteCommand {
   }
   return tmux(`new-session -d -s ${name}`);
 }
+
+/** A pasted picture's name: local time, then `random` (8 hex digits, from main's crypto). */
+export function pastedImageName(now: Date, random: string): string {
+  const two = (value: number): string => String(value).padStart(2, '0');
+  const day = `${String(now.getFullYear())}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+  const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+  return `paste-${day}-${time}-${random}`;
+}
+
+/** What a pasted picture is called on the host: when it was pasted, and 8 random hex digits. */
+export const PASTED_IMAGE_NAME = /^paste-\d{8}-\d{6}-[0-9a-f]{8}$/;
+
+/**
+ * Saves a pasted picture on the host (owner 2026-12-26: "I need to be able to paste pictures
+ * inside belayterm"), so a program in the terminal, an AI agent most of all, can open it.
+ *
+ * The PNG arrives on stdin. It goes to `~/.belayterm/pastes/<name>.png`, a folder only the
+ * user can open (umask 077), created new: `set -C` makes `>` refuse a file that is already
+ * there. The script prints the absolute path, which is all the renderer is given back. The
+ * name is made in main, held to PASTED_IMAGE_NAME, and passed as `$1`, never written in.
+ */
+export function savePastedImageCommand(name: string): RemoteCommand {
+  if (!PASTED_IMAGE_NAME.test(name)) {
+    throw new Error('refusing to save a pasted picture under a name main did not make');
+  }
+  return forRemoteShell(
+    'umask 077; set -C; d="$HOME/.belayterm/pastes"; mkdir -p "$d" || exit 3; f="$d/$1.png"; cat >"$f" || exit 4; printf "%s" "$f"',
+    [name],
+  );
+}

@@ -162,6 +162,12 @@ export const IPC_CHANNELS = [
    * where the files go is fixed in main and never named by the renderer.
    */
   'attach:setJournal',
+  /**
+   * Paste a picture (owner 2026-12-26). Takes the attach id and nothing else: main reads the
+   * picture from the system clipboard itself, saves it on the attachment's host under a name
+   * it makes, and answers the file's path. The renderer never sends bytes, a name or a path.
+   */
+  'attach:pasteImage',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -647,6 +653,10 @@ export type AttachEndReason =
   /** tmux said something this app could not follow, so it stopped listening. */
   | 'protocol-error';
 
+/** Why a picture was not pasted. `no-image`: the clipboard holds none. */
+export type PasteImageProblem = 'no-image' | 'too-large' | 'not-connected' | 'failed';
+export type PasteImageResult = { ok: true; path: string } | { ok: false; problem: PasteImageProblem };
+
 export type AttachOpenResult =
   | { ok: true; attachId: string }
   | { ok: false; problem: 'not-connected' | 'connection-lost' | 'too-many' };
@@ -785,6 +795,8 @@ export interface BelaytermApi {
     renameWindow(attachId: string, windowId: string, name: string): Promise<void>;
     /** Rejects anything but a boolean. The state follows as a `journal` event. */
     setJournal(attachId: string, on: boolean): Promise<void>;
+    /** Saves the clipboard's picture on the host; resolves with its path there, or why not. */
+    pasteImage(attachId: string): Promise<PasteImageResult>;
     onEvent(handler: (event: AttachEvent) => void): () => void;
   };
 }

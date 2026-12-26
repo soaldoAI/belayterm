@@ -160,6 +160,11 @@ export interface OpenConnection {
    */
   run(command: RemoteCommand): Promise<RemoteResult>;
   /**
+   * `run`, with `input` written to the command's stdin and then closed: how a pasted picture
+   * reaches the host (savePastedImageCommand). Bytes, not text, so nothing is re-encoded.
+   */
+  runWithInput(command: RemoteCommand, input: Buffer, timeoutMs: number): Promise<RemoteResult>;
+  /**
    * Starts one long-running command and keeps its stdin and stdout open: the tmux
    * control-mode client (DESIGN §3, Attachment). Still a `RemoteCommand`, still no pty.
    * `onData` sees stdout as it arrives; `onClose` fires once, however it ends.
@@ -247,6 +252,16 @@ function openRemoteChannel(client: Client, command: RemoteCommand, handlers: Rem
 }
 
 function runCommand(client: Client, command: RemoteCommand): Promise<RemoteResult> {
+  return runCommandWithInput(client, command, null, RUN_TIMEOUT_MS);
+}
+
+/** `runCommand`, with bytes for the command's stdin (closed after them) and its own time limit. */
+function runCommandWithInput(
+  client: Client,
+  command: RemoteCommand,
+  input: Buffer | null,
+  timeoutMs: number,
+): Promise<RemoteResult> {
   return new Promise((resolve, reject) => {
     let settled = false;
     let closeChannel = (): void => undefined;
@@ -263,7 +278,7 @@ function runCommand(client: Client, command: RemoteCommand): Promise<RemoteResul
         resolve(outcome);
       }
     };
-    const timer = setTimeout(() => settle(new RemoteCommandFailure('timed-out')), RUN_TIMEOUT_MS);
+    const timer = setTimeout(() => settle(new RemoteCommandFailure('timed-out')), timeoutMs);
 
     startRemote(client, command, (channel) => {
       if (channel === null) {
@@ -271,6 +286,9 @@ function runCommand(client: Client, command: RemoteCommand): Promise<RemoteResul
         return;
       }
       closeChannel = () => channel.close();
+      if (input !== null) {
+        channel.end(input);
+      }
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
       let stdoutBytes = 0;
@@ -714,6 +732,12 @@ export async function openRoute(
           return Promise.reject(new RemoteCommandFailure('connection-lost'));
         }
         return runCommand(last, command);
+      },
+      runWithInput(command, input, timeoutMs) {
+        if (closedByUs) {
+          return Promise.reject(new RemoteCommandFailure('connection-lost'));
+        }
+        return runCommandWithInput(last, command, input, timeoutMs);
       },
       openChannel(command, handlers) {
         if (closedByUs) {

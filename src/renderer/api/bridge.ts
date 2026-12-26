@@ -32,6 +32,7 @@ import type {
   CloudResult,
   HostChoice,
   HostList,
+  PasteImageResult,
   HostStateEvent,
   MainEvent,
   SessionListResult,
@@ -393,6 +394,14 @@ export const attachCalls = {
       ?.setJournal(attachId, on)
       .catch(() => undefined),
 };
+
+/** Pastes the clipboard's picture into the attachment's host. Never rejects. */
+export function pasteImage(attachId: string): Promise<PasteImageResult> {
+  const api = attachApi();
+  return api === undefined || !bridgeHasFunction(api, "pasteImage")
+    ? Promise.resolve({ ok: false, problem: "failed" })
+    : api.pasteImage(attachId).catch((): PasteImageResult => ({ ok: false, problem: "failed" }));
+}
 
 export function subscribeToAttachEvents(
   handler: (event: AttachEvent) => void,

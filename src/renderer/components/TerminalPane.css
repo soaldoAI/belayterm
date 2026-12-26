@@ -2,6 +2,7 @@
   display: grid;
   grid-template-rows: auto 1fr;
   min-height: 0;
+  position: relative;
   background: var(--bt-terminal-bg);
   overflow: hidden;
 }
@@ -66,4 +67,19 @@
   text-align: center;
   color: var(--bt-text-muted);
   white-space: pre-line;
+}
+
+/* A pasted picture on its way, or why it did not arrive. Over the terminal, never in it. */
+.bt-terminal__paste {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  background: var(--bt-bg-sunken);
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+  font-size: 12px;
+  z-index: 3;
 }

@@ -66,6 +66,7 @@ beforeAll(async () => {
         onLost: () => undefined,
         // Real 3.5a list-sessions output would do; an empty list means "your session is gone".
         run: () => Promise.resolve({ code: 0, stdout: '$0|1|1|1|1|work\n', stderr: '' }),
+        runWithInput: () => Promise.reject(new Error('not used here')),
         openChannel: (command, handlers) => {
           const channel: FakeChannel = {
             command,

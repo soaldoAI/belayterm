@@ -37,6 +37,7 @@ import {
   type ParsedHostResult,
   type UpdateLink,
   type UpdateCheckResult,
+  type PasteImageResult,
   type SessionMenuState,
   SESSION_MENU_KEYS,
   type UpdateState,
@@ -54,7 +55,8 @@ import { APP_ORIGIN } from '../app-protocol.js';
 import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
-import { parseSessionName } from '../tmux/commands.js';
+import { parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { randomBytes } from 'node:crypto';
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 type SendHandler = (event: IpcMainEvent, ...args: unknown[]) => void;
@@ -526,6 +528,30 @@ function handleAttachInput(event: IpcMainInvokeEvent, ...args: unknown[]): void 
   attachment.input(windowId, data);
 }
 
+/** Bigger than any screenshot of a few screens; a larger PNG is not a picture someone pasted to show. */
+export const MAX_PASTED_IMAGE_BYTES = 25 * 1024 * 1024;
+
+/** The system clipboard's picture as PNG, or null. Main's own read: the renderer sends no bytes. */
+let readClipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null);
+
+async function handleAttachPasteImage(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PasteImageResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:pasteImage', args, 1);
+  knownAttachment('attach:pasteImage', args[0]);
+  const hostId = attachmentRegistry().hostOf(args[0] as string);
+  if (hostId === undefined) {
+    return { ok: false, problem: 'not-connected' };
+  }
+  const png = await readClipboardPng().catch(() => null);
+  if (png === null || png.length === 0) {
+    return { ok: false, problem: 'no-image' };
+  }
+  if (png.length > MAX_PASTED_IMAGE_BYTES) {
+    return { ok: false, problem: 'too-large' };
+  }
+  return hostService().savePastedImage(hostId, png, pastedImageName(new Date(), randomBytes(4).toString('hex')));
+}
+
 function handleAttachResize(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
   assertArgumentCount('attach:resize', args, 3);
@@ -716,6 +742,7 @@ const INVOKE_HANDLERS = {
   'attach:killSession': handleAttachKillSession,
   'attach:renameWindow': handleAttachRenameWindow,
   'attach:setJournal': handleAttachSetJournal,
+  'attach:pasteImage': handleAttachPasteImage,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -748,8 +775,10 @@ export function registerIpcHandlers(
   registry: AttachmentRegistry = new AttachmentRegistry(service, () => undefined),
   updates: UpdateControl = memoryUpdates(),
   onSessionMenu: (state: SessionMenuState) => void = () => undefined,
+  clipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null),
 ): void {
   sessionMenu = onSessionMenu;
+  readClipboardPng = clipboardPng;
   hosts = service;
   appearanceControl = appearance;
   updateControl = updates;

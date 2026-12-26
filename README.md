@@ -122,6 +122,9 @@ maintained, cross-platform, auditable one.
 - **Open a session in a real terminal**, using tmux's own control mode: each tmux window is a
   tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
   when you change things from another terminal.
+- **Paste pictures** into a session (⌘V, or Ctrl+Shift+V). The picture is saved on the server,
+  in `~/.belayterm/pastes/` where only you can read it, and its path is pasted where you are
+  typing, so an AI agent like Claude Code running there can look at it.
 - **Detach and Kill are never confused.** Closing, quitting, reloading or a crash always
   *detaches* — your session keeps running on the server. Killing a session is a separate,
   confirmed action.

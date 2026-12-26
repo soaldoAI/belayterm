@@ -24,6 +24,7 @@ import type { CSSProperties, JSX } from 'react';
 import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, UpdateState } from '../shared/ipc';
 import {
   attachCalls,
+  pasteImage,
   connectHost,
   disconnectHost,
   getAppearance,
@@ -1005,6 +1006,11 @@ export function App(): JSX.Element {
               attachCalls.input(live.attachId, windowId, data);
             }
           }}
+          onPasteImage={() =>
+            live?.attachId !== null && live?.attachId !== undefined
+              ? pasteImage(live.attachId)
+              : Promise.resolve({ ok: false as const, problem: 'not-connected' as const })
+          }
           onFit={(columns, rows) => {
             if (live?.attachId !== null && live?.attachId !== undefined) {
               attachCalls.resize(live.attachId, columns, rows);

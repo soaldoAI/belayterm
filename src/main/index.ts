@@ -17,6 +17,8 @@ import {
   powerMonitor,
   protocol,
   session,
+  clipboard,
+  nativeImage,
   shell,
   type BaseWindow,
 } from "electron";
@@ -184,6 +186,30 @@ const attachments = new AttachmentRegistry(hostService, (event) => {
     sendAttachEvent(window, event);
   }
 });
+
+/**
+ * The clipboard's picture as PNG, or null when it holds none. PNG as it is; another image
+ * type (a JPEG copied from a browser) goes through nativeImage so the host always gets a PNG.
+ */
+async function readClipboardPng(): Promise<Buffer | null> {
+  for (const item of await clipboard.read()) {
+    const type = item.types.find((each) => each === "image/png") ?? item.types.find((each) => each.startsWith("image/"));
+    if (type === undefined) {
+      continue;
+    }
+    const payload = await item.getType(type);
+    if (!(payload instanceof Blob)) {
+      continue;
+    }
+    const bytes = Buffer.from(await payload.arrayBuffer());
+    if (type === "image/png") {
+      return bytes;
+    }
+    const image = nativeImage.createFromBuffer(bytes);
+    return image.isEmpty() ? null : image.toPNG();
+  }
+  return null;
+}
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -648,6 +674,8 @@ void app.whenReady().then(() => {
     attachments,
     updateControl(),
     setSessionMenu,
+    // A pasted picture is read here, in main, and only when the user pasted one (attach:pasteImage).
+    readClipboardPng,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
