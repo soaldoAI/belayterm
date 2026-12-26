@@ -246,9 +246,14 @@ describe('the preload bridge', () => {
     const list = /invoke\(\s*'sessions:list'\s*,([^)]*)\)/.exec(code);
     expect(list, 'the preload never invokes sessions:list').not.toBeNull();
     expect(splitTopLevelArguments(list?.[1] ?? '').map((argument) => argument.trim())).toEqual(['hostId']);
-    const create = /invoke\(\s*'sessions:create'\s*,([^)]*)\)/.exec(code);
-    expect(create, 'the preload never invokes sessions:create').not.toBeNull();
-    expect(splitTopLevelArguments(create?.[1] ?? '').map((argument) => argument.trim())).toEqual(['hostId', 'name']);
+    // Every call site, not the first: since 0.1.11 one sends a folder too (owner 2026-12-26).
+    const creates = [...code.matchAll(/invoke\(\s*'sessions:create'\s*,([^)]*)\)/g)].map((match) =>
+      splitTopLevelArguments(match[1] ?? '').map((argument) => argument.trim()),
+    );
+    expect(creates).toEqual([
+      ['hostId', 'name'],
+      ['hostId', 'name', 'folder'],
+    ]);
   });
 
   it('sends a connection request with one argument and no more', () => {

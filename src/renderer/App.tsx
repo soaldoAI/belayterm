@@ -453,11 +453,11 @@ export function App(): JSX.Element {
    * the moment between listing and creating (another terminal, another machine) just moves
    * on to the next number.
    */
-  async function quickSession(host: Host): Promise<void> {
+  async function quickSession(host: Host, folder?: string): Promise<void> {
     const taken = host.sessions.map((session) => session.name);
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const name = nextSessionName(taken);
-      const result = await createSession(host.id, name);
+      const result = await createSession(host.id, name, folder);
       if (result.ok) {
         const created = result.sessions.find((session) => session.name === name);
         if (created !== undefined) {
@@ -925,8 +925,8 @@ export function App(): JSX.Element {
         onConnectHost={(host) => connectHost(host.id)}
         onDisconnectHost={(host) => disconnectHost(host.id)}
         onRefreshSessions={(host) => refreshSessions(host.id)}
-        onCreateSession={(host, name) => createSession(host.id, name)}
-        onQuickSession={(host) => void quickSession(host)}
+        onCreateSession={(host, name, folder) => createSession(host.id, name, folder)}
+        onQuickSession={(host, folder) => void quickSession(host, folder)}
         onRenameSession={renameSessionOn}
         emptyNote={hosts.length > 0 && shownHosts.length === 0 ? ALL_HIDDEN_NOTE : emptyNote(listStatus)}
         onShowAbout={() => setDialog({ kind: 'about' })}

@@ -210,8 +210,8 @@ const api: BelaytermApi = {
   sessions: {
     // A host id, and for `create` a name that main checks again. No command crosses here.
     list: (hostId: string) => invoke('sessions:list', hostId) as Promise<SessionListResult>,
-    create: (hostId: string, name: string) =>
-      invoke('sessions:create', hostId, name) as Promise<SessionListResult>,
+    create: (hostId: string, name: string, folder?: string) =>
+      (folder === undefined ? invoke('sessions:create', hostId, name) : invoke('sessions:create', hostId, name, folder)) as Promise<SessionListResult>,
     rename: (hostId: string, sessionId: string, name: string) =>
       invoke('sessions:rename', hostId, sessionId, name) as Promise<SessionListResult>,
   },

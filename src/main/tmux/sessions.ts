@@ -7,7 +7,7 @@
  * contains the remote user's uid and sometimes their username (DESIGN §6).
  */
 import type { SessionProblem, TmuxSessionSummary } from '../../shared/ipc.js';
-import { TMUX_NOT_FOUND_EXIT } from './commands.js';
+import { NO_SUCH_FOLDER_EXIT, TMUX_NOT_FOUND_EXIT } from './commands.js';
 
 /** What came back from a remote command. Produced by the transport's `run`. */
 export interface RemoteResult {
@@ -187,6 +187,9 @@ export function readCreateResult(result: RemoteResult): CreateOutcome {
   }
   if (result.code === TMUX_NOT_FOUND_EXIT) {
     return { ok: false, problem: 'tmux-not-installed' };
+  }
+  if (result.code === NO_SUCH_FOLDER_EXIT) {
+    return { ok: false, problem: 'no-such-folder' };
   }
   if (result.code === 1 && DUPLICATE.test(result.stderr)) {
     return { ok: false, problem: 'session-exists' };

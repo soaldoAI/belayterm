@@ -39,3 +39,9 @@
   line-height: 1.35;
   color: var(--bt-status-failed);
 }
+
+/* Under the name: where on the host the session starts (owner 2026-12-26). */
+.bt-newsession__folder {
+  margin-top: 0.25rem;
+  font-family: var(--bt-font-mono);
+}

@@ -204,6 +204,69 @@ export function newSessionCommand(name: SessionName): RemoteCommand {
   return tmux(`new-session -d -s ${name}`);
 }
 
+declare const sessionFolderBrand: unique symbol;
+/** A folder to start a session in, that passed `parseSessionFolder`. */
+export type SessionFolder = string & { readonly [sessionFolderBrand]: true };
+
+/** Longer than any real project path. Matches what the sidebar shows (sessions.ts). */
+export const MAX_SESSION_FOLDER_LENGTH = 1024;
+
+/** What the new-session-in-a-folder script exits with when that folder cannot be entered. */
+export const NO_SUCH_FOLDER_EXIT = 5;
+
+/**
+ * A folder for a new session (owner 2026-12-26): `~`, `~/…` or an absolute path, as the
+ * sidebar shows them. It is never put into the command: it is sent on stdin, one line, so
+ * spaces, quotes and `$` in it are only bytes. The checks keep that one line one line (no
+ * control character at all, newline included) and refuse U+FFFD, which the sidebar shows in
+ * place of a character it could not show, so it is not a folder's real name.
+ */
+export function parseSessionFolder(value: unknown): SessionFolder | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_SESSION_FOLDER_LENGTH) {
+    return null;
+  }
+  if (!(value === '~' || value.startsWith('~/') || value.startsWith('/'))) {
+    return null;
+  }
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0xfffd || code === 0x2028 || code === 0x2029) {
+      return null;
+    }
+  }
+  return value as SessionFolder;
+}
+
+/** What the folder command reads on stdin: the folder and one newline. */
+export function sessionFolderInput(folder: SessionFolder): Buffer {
+  if (parseSessionFolder(folder) === null) {
+    throw new Error('refusing to send a folder that did not pass parseSessionFolder');
+  }
+  return Buffer.from(`${folder}\n`, 'utf8');
+}
+
+/**
+ * A detached session started IN a folder. The folder arrives on stdin, never in the command.
+ * The script enters it with `cd`, and tmux starts the session where its client is. It does not
+ * use `new-session -c`, because tmux expands formats there, and `#(…)` in a folder's name would
+ * run as a command. `~` means the remote user's home, as in the sidebar.
+ */
+export function newSessionInFolderCommand(name: SessionName): RemoteCommand {
+  if (parseSessionName(name) === null) {
+    throw new Error('refusing to build new-session for a name that did not pass parseSessionName');
+  }
+  const locations = TMUX_LOCATIONS.join(' ');
+  return forRemoteShell(
+    [
+      `IFS= read -r d || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      'case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/${d#??}";; esac',
+      `cd -- "$d" 2>/dev/null || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      `for t in ${locations}; do if command -v "$t" >/dev/null 2>&1; then exec "$t" new-session -d -s ${name}; fi; done`,
+      `exit ${String(TMUX_NOT_FOUND_EXIT)}`,
+    ].join('; '),
+  );
+}
+
 /** A pasted picture's name: local time, then `random` (8 hex digits, from main's crypto). */
 export function pastedImageName(now: Date, random: string): string {
   const two = (value: number): string => String(value).padStart(2, '0');

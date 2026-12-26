@@ -42,7 +42,7 @@ interface UseHosts {
   /** Ask a connected host for its sessions again. */
   refreshSessions: (hostId: string) => void;
   /** Start a session; resolves with the outcome so the form can say what happened. */
-  createSession: (hostId: string, name: string) => Promise<SessionListResult>;
+  createSession: (hostId: string, name: string, folder?: string) => Promise<SessionListResult>;
   renameSession: (hostId: string, sessionId: string, name: string) => Promise<SessionListResult>;
   /** Read ~/.ssh/config again now: after Add host, the new host appears at once. */
   reload: () => void;
@@ -149,8 +149,8 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
   );
 
   const createSession = useCallback(
-    async (hostId: string, name: string): Promise<SessionListResult> => {
-      const pending = createSessionOnHost(hostId, name);
+    async (hostId: string, name: string, folder?: string): Promise<SessionListResult> => {
+      const pending = createSessionOnHost(hostId, name, folder);
       if (pending === undefined) {
         return { ok: false, problem: 'not-connected' };
       }

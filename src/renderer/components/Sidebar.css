@@ -423,3 +423,31 @@
   color: var(--bt-accent);
   font-weight: 600;
 }
+
+/* A folder row's "+": a new session in that folder (owner 2026-12-26). Always there, so it can
+   be found; dimmed until the row is pointed at, so a long list of folders stays quiet. */
+.bt-tree__folder-new {
+  flex: 0 0 auto;
+  margin-left: 0.25rem;
+  padding: 0 0.35rem;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--bt-status-connected);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.bt-tree__folder:hover > .bt-tree__row .bt-tree__folder-new,
+.bt-tree__folder:focus-within > .bt-tree__row .bt-tree__folder-new,
+.bt-tree__folder-new:focus-visible {
+  opacity: 1;
+}
+
+.bt-tree__folder-new:hover {
+  border-color: var(--bt-border-strong);
+  background: var(--bt-bg-hover);
+}
