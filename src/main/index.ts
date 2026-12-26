@@ -61,8 +61,10 @@ import {
 import { parseExternalUrl } from "./external-url.js";
 import { registerIpcHandlers, type UpdateControl } from "./ipc/handlers.js";
 import { AttachmentRegistry } from "./attachments.js";
+import { LocalTerminals } from "./local-terminals.js";
 import {
   sendAttachEvent,
+  sendLocalEvent,
   sendHostState,
   sendMenuCommand,
 } from "./main-events.js";
@@ -188,6 +190,16 @@ const attachments = new AttachmentRegistry(hostService, (event) => {
 });
 
 /**
+ * The terminal panel's shells on this computer. Unlike a tmux session nothing keeps them once
+ * the page that holds their ids is gone, so they end with it (reload, crash, close, quit).
+ */
+const localTerminals = new LocalTerminals((event) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    sendLocalEvent(window, event);
+  }
+});
+
+/**
  * The clipboard's picture as PNG, or null when it holds none. PNG as it is; another image
  * type (a JPEG copied from a browser) goes through nativeImage so the host always gets a PNG.
  */
@@ -257,13 +269,16 @@ function createWindow(): BrowserWindow {
     // A reload of the page itself; in-page hash changes are not a new renderer.
     if (details.isMainFrame && !details.isSameDocument) {
       attachments.detachAll();
+      localTerminals.closeAll();
     }
   });
   window.webContents.on("render-process-gone", () => {
     attachments.detachAll();
+    localTerminals.closeAll();
   });
   window.on("closed", () => {
     attachments.detachAll();
+    localTerminals.closeAll();
   });
 
   void loadRenderer(window);
@@ -737,6 +752,7 @@ void app.whenReady().then(() => {
     // A pasted picture is read here, in main, and only when the user pasted one (attach:pasteImage).
     readClipboardPng,
     openLinkInBrowser,
+    localTerminals,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
@@ -759,6 +775,8 @@ app.on("before-quit", () => {
   // Detaches every tmux client, then closes the SSH connections this process opened. Nothing
   // remote is ended by this: quitting detaches, it never kills (CLAUDE.md, DESIGN §4.3).
   attachments.detachAll();
+  // Local shells end: they are this computer's, and nothing would be left to show them.
+  localTerminals.closeAll();
   hostService.shutdown();
 });
 

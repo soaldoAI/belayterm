@@ -36,6 +36,9 @@ type HostList = import('../shared/ipc.js').HostList;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
 type PasteImageResult = import('../shared/ipc.js').PasteImageResult;
 type OpenLinkResult = import('../shared/ipc.js').OpenLinkResult;
+type LocalEvent = import('../shared/ipc.js').LocalEvent;
+type LocalEventChannel = import('../shared/ipc.js').LocalEventChannel;
+type LocalOpenResult = import('../shared/ipc.js').LocalOpenResult;
 type IpcChannel = import('../shared/ipc.js').IpcChannel;
 type MainEvent = import('../shared/ipc.js').MainEvent;
 type SessionListResult = import('../shared/ipc.js').SessionListResult;
@@ -110,6 +113,7 @@ const MENU_COMMANDS = [
   'menu:showGuide',
   'menu:showShortcuts',
   'menu:addHost',
+  'menu:toggleTerminalPanel',
 ] as const satisfies readonly MainEvent[];
 
 type Assert<T extends true> = T;
@@ -132,6 +136,10 @@ type _EveryHostEventIsSubscribed = Assert<IsNever<Exclude<HostEvent, typeof HOST
 const ATTACH_EVENT = 'attach:event' satisfies AttachEventChannel;
 /** Build fails if ATTACH_EVENTS grows a channel this file does not subscribe to. */
 type _EveryAttachEventIsSubscribed = Assert<IsNever<Exclude<AttachEventChannel, typeof ATTACH_EVENT>>>;
+
+const LOCAL_EVENT = 'local:event' satisfies LocalEventChannel;
+/** Build fails if LOCAL_EVENTS grows a channel this file does not subscribe to. */
+type _EveryLocalEventIsSubscribed = Assert<IsNever<Exclude<LocalEventChannel, typeof LOCAL_EVENT>>>;
 
 /*
  * The casts on the `invoke` results are the one unavoidable assertion in this file: IPC
@@ -252,6 +260,22 @@ const api: BelaytermApi = {
       ipcRenderer.on(ATTACH_EVENT, listener);
       return () => {
         ipcRenderer.removeListener(ATTACH_EVENT, listener);
+      };
+    },
+  },
+  local: {
+    open: (columns: number, rows: number) => invoke('local:open', columns, rows) as Promise<LocalOpenResult>,
+    input: (termId: string, data: string) => invoke('local:input', termId, data) as Promise<void>,
+    resize: (termId: string, columns: number, rows: number) =>
+      invoke('local:resize', termId, columns, rows) as Promise<void>,
+    close: (termId: string) => invoke('local:close', termId) as Promise<void>,
+    onEvent: (handler: (event: LocalEvent) => void) => {
+      const listener = (_event: unknown, payload: LocalEvent): void => {
+        handler(payload);
+      };
+      ipcRenderer.on(LOCAL_EVENT, listener);
+      return () => {
+        ipcRenderer.removeListener(LOCAL_EVENT, listener);
       };
     },
   },

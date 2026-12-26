@@ -148,6 +148,11 @@ maintained, cross-platform, auditable one.
 - **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
   Dark, Light or Same as system, in Settings.
 
+- **A terminal panel for this computer**, under the session, like Cursor's. Press Ctrl+\`
+  (or Terminal in the sidebar) for your own shell in your home folder; **+** for more, drag its
+  top edge to resize. Hide it and the session gets the full height again, with your shells
+  still running. Closing a terminal tab ends that shell: it is on your computer, not in tmux.
+
 ### Cloud servers
 - **Start and stop your AWS servers from the sidebar**, without the AWS console. A stopped
   server shows **Start server**; right-click for **Stop server…** and **Check server status**.

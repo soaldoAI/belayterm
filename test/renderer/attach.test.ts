@@ -12,7 +12,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AttachedWindow, AttachEvent, AttachOpenResult, BelaytermApi, HostList, HostStateEvent, MainEvent, PasteImageResult, TmuxSessionSummary } from '@shared/ipc';
+import type { AttachedWindow, AttachEvent, AttachOpenResult, BelaytermApi, HostList, HostStateEvent, LocalEvent, LocalOpenResult, MainEvent, PasteImageResult, TmuxSessionSummary } from '@shared/ipc';
 
 const terminals = vi.hoisted(() => [] as FakeTerminalShape[]);
 interface FakeTerminalShape {
@@ -135,6 +135,10 @@ interface Harness {
   attachEvent(event: AttachEvent): void;
   hostState(event: HostStateEvent): Promise<void>;
   menu(command: MainEvent): void;
+  /** Plays what a local shell printed, or its end, into the window. */
+  localEvent(event: LocalEvent): void;
+  /** What local.open answers next; a fresh terminal (T1, T2, …) when null. */
+  localOpenAnswer: LocalOpenResult | null;
 }
 
 const LIST: HostList = {
@@ -199,6 +203,8 @@ let pasteAnswer: PasteImageResult = { ok: true, path: '/home/alice/.belayterm/pa
 function install(): Harness {
   const hostHandlers = new Set<(event: HostStateEvent) => void>();
   const attachHandlers = new Set<(event: AttachEvent) => void>();
+  const localHandlers = new Set<(event: LocalEvent) => void>();
+  let localCount = 0;
   const menuHandlers = new Set<(command: MainEvent) => void>();
   const opens: ((result: AttachOpenResult) => void)[] = [];
   const h: Harness = {
@@ -212,6 +218,10 @@ function install(): Harness {
     attachEvent(event) {
       act(() => attachHandlers.forEach((handler) => handler(event)));
     },
+    localEvent(event) {
+      act(() => localHandlers.forEach((handler) => handler(event)));
+    },
+    localOpenAnswer: null,
     async hostState(event) {
       await act(async () => {
         hostHandlers.forEach((handler) => handler(event));
@@ -279,6 +289,20 @@ function install(): Harness {
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
+    },
+    local: {
+      open: (...args: unknown[]) => {
+        h.calls.push({ method: 'local.open', args });
+        localCount += 1;
+        return Promise.resolve(h.localOpenAnswer ?? { ok: true as const, termId: `T${String(localCount)}`, name: 'zsh' });
+      },
+      input: record('local.input'),
+      resize: record('local.resize'),
+      close: record('local.close'),
+      onEvent: (handler) => {
+        localHandlers.add(handler);
+        return () => localHandlers.delete(handler);
+      },
     },
     cloud: {
       setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
@@ -763,6 +787,106 @@ describe('checking a text paste first (owner 2026-12-26)', () => {
     expect(box()).toBeNull();
     expect(pasteText('line one\nline two').defaultPrevented).toBe(true);
     expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 2 lines?');
+  });
+});
+
+describe('the terminal panel: shells on this computer (owner 2026-12-26)', () => {
+  afterEach(() => {
+    window.localStorage.removeItem('belayterm.terminalPanel');
+    window.localStorage.removeItem('belayterm.terminalPanelHeight');
+  });
+  const localCalls = (): { method: string; args: unknown[] }[] => harness.calls.filter((call) => call.method.startsWith('local.'));
+  const panel = (): HTMLElement | null => container.querySelector<HTMLElement>('.bt-local');
+  const localTabs = (): string[] => [...container.querySelectorAll('.bt-local__tab-name')].map((node) => node.textContent ?? '');
+  /** The xterm inside the panel: its element is in the panel, and the fake records every one made. */
+  const localTerminal = (index = 0): FakeTerminalShape => terminals.filter((each) => !each.disposed)[index]!;
+  async function showPanel(): Promise<void> {
+    harness.menu('menu:toggleTerminalPanel');
+    await settle();
+    // The terminal measures its space a moment after it appears.
+    await settle();
+  }
+
+  it('is hidden at first; View → Terminal Panel shows it and starts one shell, for a size only', async () => {
+    expect(panel()).toBeNull();
+    await showPanel();
+    expect(panel()?.hidden).toBe(false);
+    expect(localCalls()[0]).toEqual({ method: 'local.open', args: [80, 24] });
+    expect(localTabs()).toEqual(['zsh']);
+    // It measured its space and gave the shell that size.
+    expect(localCalls()).toContainEqual({ method: 'local.resize', args: ['T1', 120, 40] });
+  });
+
+  it('is also behind the sidebar\'s Terminal button, which says whether it is shown', async () => {
+    const button = container.querySelector<HTMLButtonElement>('.bt-terminal-panel-button')!;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    act(() => button.click());
+    await settle();
+    expect(panel()?.hidden).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('sends what is typed to that shell, and shows what it prints', async () => {
+    await showPanel();
+    act(() => localTerminal().type('ls\r'));
+    expect(localCalls()).toContainEqual({ method: 'local.input', args: ['T1', 'ls\r'] });
+    expect(harness.calls.some((call) => call.method === 'attach.input')).toBe(false);
+    harness.localEvent({ termId: 'T1', kind: 'output', data: new TextEncoder().encode('file.txt\r\n') });
+    expect(localTerminal().output.join('')).toContain('file.txt');
+  });
+
+  it('opens more with +, and × ends that shell and closes its tab', async () => {
+    await showPanel();
+    act(() => container.querySelector<HTMLButtonElement>('.bt-local__new')!.click());
+    await settle();
+    expect(localTabs()).toEqual(['zsh', 'zsh 2']);
+    expect(container.querySelector('.bt-local__tab[data-active="true"] .bt-local__tab-name')?.textContent).toBe('zsh 2');
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Close zsh 2"]')!.click());
+    await settle();
+    expect(localCalls()).toContainEqual({ method: 'local.close', args: ['T2'] });
+    expect(localTabs()).toEqual(['zsh']);
+  });
+
+  it('closes a tab whose shell exited (exit, Ctrl+D)', async () => {
+    await showPanel();
+    harness.localEvent({ termId: 'T1', kind: 'exit', code: 0 });
+    await settle();
+    expect(localTabs()).toEqual([]);
+    expect(panel()?.textContent).toContain('No terminal open. Press + for a new one.');
+    // Not started again behind the user's back.
+    expect(localCalls().filter((call) => call.method === 'local.open')).toHaveLength(1);
+  });
+
+  it('hides without ending anything, and comes back as it was', async () => {
+    await showPanel();
+    harness.localEvent({ termId: 'T1', kind: 'output', data: new TextEncoder().encode('still here') });
+    act(() => container.querySelector<HTMLButtonElement>('.bt-local__hide')!.click());
+    await settle();
+    expect(panel()?.hidden).toBe(true);
+    expect(localCalls().some((call) => call.method === 'local.close')).toBe(false);
+    expect(localTerminal().disposed).toBe(false);
+    await showPanel();
+    expect(panel()?.hidden).toBe(false);
+    expect(localTerminal().output.join('')).toContain('still here');
+    expect(localCalls().filter((call) => call.method === 'local.open')).toHaveLength(1);
+  });
+
+  it('says why when there can be no terminal on this computer', async () => {
+    harness.localOpenAnswer = { ok: false, problem: 'unavailable' };
+    await showPanel();
+    expect(panel()?.textContent).toContain('The terminal panel cannot run on this computer');
+    expect(localTabs()).toEqual([]);
+  });
+
+  it('remembers whether it was shown, and its height', async () => {
+    await showPanel();
+    expect(window.localStorage.getItem('belayterm.terminalPanel')).toBe('open');
+    const resizer = container.querySelector<HTMLElement>('.bt-local__resizer')!;
+    act(() => {
+      resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    expect(window.localStorage.getItem('belayterm.terminalPanelHeight')).toBe('264');
+    expect(panel()?.style.height).toBe('264px');
   });
 });
 

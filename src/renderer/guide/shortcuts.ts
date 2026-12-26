@@ -30,6 +30,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { action: 'Add a host', menuLabel: 'New Host…', keys: same('CmdOrCtrl+N') },
       { action: 'Open Settings', menuLabel: 'Preferences…', keys: same('CmdOrCtrl+,') },
       { action: 'Show or hide the host list', menuLabel: 'Toggle Sidebar', keys: same('CmdOrCtrl+B') },
+      { action: 'Show or hide the terminal panel (this computer)', menuLabel: 'Terminal Panel', keys: same('Ctrl+`') },
       { action: 'Close the window (asks first if a session is open)', menuLabel: 'Close Window', keys: same('CmdOrCtrl+W') },
       { action: 'Open this guide', menuLabel: 'belayterm Guide', keys: { mac: null, other: 'F1' } },
       { action: 'Show these shortcuts', menuLabel: 'Keyboard Shortcuts', keys: same('CmdOrCtrl+/') },

@@ -165,6 +165,8 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       // Was disabled for a structural reason — main had no way to tell the renderer anything.
       // `MAIN_EVENTS` fixed that, so this is honest now.
       commandItem('Toggle Sidebar', 'menu:toggleSidebar', 'CmdOrCtrl+B'),
+      // Ctrl+` on every platform, macOS included, as in VS Code and Cursor.
+      commandItem('Terminal Panel', 'menu:toggleTerminalPanel', 'Ctrl+`'),
       { role: 'zoomIn' },
       { role: 'zoomOut' },
       { role: 'resetZoom' },

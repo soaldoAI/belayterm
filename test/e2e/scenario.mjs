@@ -206,6 +206,27 @@ export default async function scenario(ui) {
   check('a plain click opens nothing and says how', true);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkAt.x, y: linkAt.y + 200 });
 
+  // Owner 2026-12-26: a terminal panel under the session, for this computer, like Cursor's.
+  console.log('The Terminal button opens a shell on this computer under the session');
+  await js(`document.querySelector('.bt-terminal-panel-button').click()`);
+  await until('the panel shell', `document.querySelector('.bt-local .bt-xterm[data-ready="true"]') !== null`, 15_000);
+  check('the session keeps its terminal above the panel', await js(`(() => {
+    const session = document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect();
+    const panel = document.querySelector('.bt-local').getBoundingClientRect();
+    return session.height > 100 && panel.top >= session.bottom - 1 && panel.bottom <= window.innerHeight + 1;
+  })()`));
+  check('the panel has the keyboard', await js(`document.querySelector('.bt-local')?.contains(document.activeElement) === true`));
+  await typeText(`echo "local-$((6*7))-$(hostname)"`);
+  await key('Enter', 'Enter', 13);
+  await until('the local shell answered', `[...document.querySelectorAll('.bt-local .xterm-rows > div')].some((row) => /^local-42-/.test(row.textContent.trim()))`, 15_000);
+  // The desktop container, not the tmux server box: the panel's shell is on THIS computer.
+  check('the command ran on this computer, not on the server', !(await js(`[...document.querySelectorAll('.bt-local .xterm-rows > div')].some((row) => row.textContent.includes('local-42-box'))`)));
+  await shot('terminal-panel');
+  await js(`document.querySelector('.bt-local__hide').click()`);
+  await until('the panel hidden', `document.querySelector('.bt-local')?.hidden === true`);
+  check('hiding the panel gives the session the whole height again', true);
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea')?.focus()`);
+
   // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
   // program in the terminal on Windows and Linux: the Edit menu's Copy must not take it.
   // Pressing real keys needs X, so on the macOS and Windows runs (native.mjs) these steps wait
@@ -326,7 +347,10 @@ export default async function scenario(ui) {
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
   await until('nothing attached', `document.querySelector('.bt-session-header__title--empty') !== null`);
   await until('dev still listed, with its two windows', `${sessionNames('box')}.includes('dev')`);
-  check('no terminal is left behind', await js(`document.querySelector('.xterm') === null`));
+  // The session's terminal is gone. The terminal panel's shell is this computer's and stays,
+  // hidden (2026-12-26): detaching a session never ends a local shell.
+  check('no terminal of the session is left behind', await js(`document.querySelector('.bt-main > .bt-terminal .xterm') === null`));
+  check('the hidden terminal panel kept its shell', await js(`document.querySelector('.bt-local[hidden] .xterm') !== null`));
 
   console.log('Disconnect, reconnect: the sessions are still on the server');
   await tag('box');

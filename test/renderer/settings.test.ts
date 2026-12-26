@@ -123,6 +123,13 @@ function install(): Harness {
       menuHandlers.add(handler);
       return () => menuHandlers.delete(handler);
     },
+    local: {
+      open: () => new Promise<never>(() => undefined),
+      input: () => Promise.resolve(),
+      resize: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      onEvent: () => () => undefined,
+    },
     cloud: {
       setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),

@@ -74,6 +74,9 @@ interface SidebarProps {
    * Settings switch does. Optional so older harnesses need not pass it.
    */
   onAllowCloud?: (host: Host) => void;
+  /** Shows or hides the terminal panel (owner 2026-12-26). Optional so older harnesses need not pass it. */
+  onToggleTerminalPanel?: () => void;
+  terminalPanelOpen?: boolean;
   /** RTM F-12c: connected hosts above the others. Optional so older harnesses need not pass it. */
   connectedFirst?: boolean;
   onSetConnectedFirst?: (on: boolean) => void;
@@ -202,6 +205,8 @@ export function Sidebar({
   onShowSettings,
   cloud,
   onAllowCloud,
+  onToggleTerminalPanel,
+  terminalPanelOpen = false,
   connectedFirst = false,
   onSetConnectedFirst,
   onSaveOrder,
@@ -928,6 +933,17 @@ export function Sidebar({
           Disconnecting leaves everything on the host running.
         </p>
         <div className="bt-sidebar__links">
+          {onToggleTerminalPanel !== undefined ? (
+            <button
+              type="button"
+              className="bt-textbutton bt-terminal-panel-button"
+              aria-pressed={terminalPanelOpen}
+              title="Show or hide terminals on this computer, under the session (Ctrl+`)"
+              onClick={onToggleTerminalPanel}
+            >
+              Terminal
+            </button>
+          ) : null}
           <button type="button" className="bt-textbutton bt-settings-button" onClick={onShowSettings}>
             <span aria-hidden="true">⚙</span> Settings
           </button>

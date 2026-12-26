@@ -12,13 +12,14 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ATTACH_EVENTS, HOST_EVENTS, IPC_CHANNELS, MAIN_EVENTS } from '@shared/ipc';
+import { ATTACH_EVENTS, HOST_EVENTS, IPC_CHANNELS, LOCAL_EVENTS, MAIN_EVENTS } from '@shared/ipc';
 
 import {
   EXPECTED_API_KEYS,
   EXPECTED_BRIDGE_KEY,
   EXPECTED_HOSTS_KEYS,
   EXPECTED_CLOUD_KEYS,
+  EXPECTED_LOCAL_KEYS,
   EXPECTED_SESSIONS_KEYS,
   EXPECTED_WINDOW_KEYS,
 } from '../fixtures/ipc-surface';
@@ -35,7 +36,7 @@ import {
 } from '../helpers/source';
 
 /** Both directions of the contract: invokes, menu commands, and the data-carrying pushes. */
-const CONTRACT_NAMES: readonly string[] = [...IPC_CHANNELS, ...MAIN_EVENTS, ...HOST_EVENTS, ...ATTACH_EVENTS];
+const CONTRACT_NAMES: readonly string[] = [...IPC_CHANNELS, ...MAIN_EVENTS, ...HOST_EVENTS, ...ATTACH_EVENTS, ...LOCAL_EVENTS];
 
 /** The namespaces the contract actually uses, so `node:path` is not mistaken for a channel. */
 const CHANNEL_NAMESPACES = new Set(CONTRACT_NAMES.map((name) => name.split(':')[0]));
@@ -141,7 +142,7 @@ describe('the main-to-renderer direction', () => {
 
   it('wires every HOST_EVENTS and ATTACH_EVENTS push somewhere in main', () => {
     const literals = new Set(stringLiterals(mainCode));
-    for (const event of [...HOST_EVENTS, ...ATTACH_EVENTS]) {
+    for (const event of [...HOST_EVENTS, ...ATTACH_EVENTS, ...LOCAL_EVENTS]) {
       expect(literals.has(event), `"${event}" is in HOST_EVENTS but main never sends it`).toBe(true);
     }
   });
@@ -150,7 +151,7 @@ describe('the main-to-renderer direction', () => {
     const registered = [
       ...mainCode.matchAll(/ipcMain\s*\.\s*(?:handle|handleOnce|on|once)\s*\(\s*['"]([^'"]+)['"]/g),
     ].map((match) => match[1] ?? '');
-    const pushes: readonly string[] = [...HOST_EVENTS, ...ATTACH_EVENTS];
+    const pushes: readonly string[] = [...HOST_EVENTS, ...ATTACH_EVENTS, ...LOCAL_EVENTS];
     expect(registered.filter((name) => pushes.includes(name))).toEqual([]);
   });
 
@@ -233,6 +234,14 @@ describe('the preload bridge', () => {
     expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_CLOUD_KEYS].sort());
   });
 
+  it('exposes exactly the local sub-surface (the terminal panel)', () => {
+    const literal = exposedSurface() ?? '';
+    const index = literal.search(/\blocal\s*:\s*\{/);
+    const nested = index === -1 ? null : objectLiteralAfter(literal, literal.indexOf(':', index) + 1);
+    expect(nested, 'BelaytermApi.local should be an inline object literal').not.toBeNull();
+    expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_LOCAL_KEYS].sort());
+  });
+
   it('exposes exactly the sessions sub-surface', () => {
     const literal = exposedSurface() ?? '';
     const index = literal.search(/\bsessions\s*:/);
@@ -294,6 +303,18 @@ describe('the preload bridge', () => {
     expect(
       /Exclude<\s*AttachEventChannel\s*,/.test(preload?.code ?? ''),
       'the preload should carry an Exclude<AttachEventChannel, …> assertion so a new push cannot be forgotten',
+    ).toBe(true);
+    const localPushes = [
+      ...new Set(
+        stringLiterals(preload?.code ?? '').filter((literal) =>
+          (LOCAL_EVENTS as readonly string[]).includes(literal),
+        ),
+      ),
+    ].sort();
+    expect(localPushes).toEqual([...LOCAL_EVENTS].sort());
+    expect(
+      /Exclude<\s*LocalEventChannel\s*,/.test(preload?.code ?? ''),
+      'the preload should carry an Exclude<LocalEventChannel, …> assertion so a new push cannot be forgotten',
     ).toBe(true);
   });
 
