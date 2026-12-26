@@ -32,6 +32,7 @@ import type {
   CloudResult,
   HostChoice,
   HostList,
+  OpenLinkResult,
   PasteImageResult,
   HostStateEvent,
   MainEvent,
@@ -396,6 +397,14 @@ export const attachCalls = {
       ?.setJournal(attachId, on)
       .catch(() => undefined),
 };
+
+/** Opens a link from the session in the user's browser, through main. Never rejects. */
+export function openLink(attachId: string, url: string): Promise<OpenLinkResult> {
+  const api = attachApi();
+  return api === undefined || !bridgeHasFunction(api, "openLink")
+    ? Promise.resolve("refused")
+    : api.openLink(attachId, url).catch((): OpenLinkResult => "refused");
+}
 
 /** Pastes the clipboard's picture into the attachment's host. Never rejects. */
 export function pasteImage(attachId: string): Promise<PasteImageResult> {

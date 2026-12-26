@@ -99,10 +99,11 @@ export function denyAllPermissions(targetSession: Session): void {
 export function hardenWebContents(contents: WebContents): void {
   contents.setWindowOpenHandler(() => {
     /*
-     * The renderer never gets to create a window, and never gets to open a link either:
-     * nothing in the UI links out, and handing a page-chosen https URL to the browser is a
-     * way for a compromised renderer to send data out (security review, 2026-12-22). Links
-     * the app does offer (Help menu) are opened by main, from main's own list.
+     * The renderer never gets to create a window, and never gets to open a link this way:
+     * handing a page-chosen https URL to the browser is a way for a compromised renderer to
+     * send data out (security review, 2026-12-22). Help-menu links are opened by main, from
+     * main's own list; a link in a session goes through attach:openLink, where main checks
+     * that the session printed it, or asks the user first (owner 2026-12-26).
      */
     return { action: 'deny' };
   });

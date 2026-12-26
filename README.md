@@ -139,6 +139,9 @@ maintained, cross-platform, auditable one.
 - **Paste pictures** into a session (⌘V, or Ctrl+Shift+V). The picture is saved on the server,
   in `~/.belayterm/pastes/` where only you can read it, and its path is pasted where you are
   typing, so an AI agent like Claude Code running there can look at it.
+- **Links open on your computer.** ⌘-click a link a session prints (Ctrl-click on Windows and
+  Linux) and it opens in your own browser, in front — a sign-in link from a tool on the server,
+  say. Only web links; one belayterm did not see printed asks you first.
 - **Detach and Kill are never confused.** Closing, quitting, reloading or a crash always
   *detaches* — your session keeps running on the server. Killing a session is a separate,
   confirmed action.

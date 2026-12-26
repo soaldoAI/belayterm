@@ -180,6 +180,32 @@ export default async function scenario(ui) {
   await until('the pasted command ran on the server', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'pasted-42')`);
   check('pasted text reached the server and ran', true);
 
+  // Owner 2026-12-26: a link a session prints opens in the browser here, on ⌘/Ctrl-click only.
+  console.log('A link the session prints is underlined, and a plain click only says how to open it');
+  await typeText(`printf 'link: https://example.com/e2e-%s\\n' $((6*7))`);
+  await key('Enter', 'Enter', 13);
+  await until('the link line', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'link: https://example.com/e2e-42')`);
+  const linkAt = await js(`(() => {
+    const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'link: https://example.com/e2e-42');
+    // Character 12, 'example.com': measured on the text itself, so no guess at the cell width.
+    const text = [...row.querySelectorAll('span')].find((span) => span.textContent.includes('https://'))?.firstChild ?? row.firstChild;
+    const range = document.createRange();
+    const at = text.textContent.indexOf('example');
+    range.setStart(text, at);
+    range.setEnd(text, at + 1);
+    const r = range.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkAt.x, y: linkAt.y });
+  await until('the pointer shows the link', `document.querySelector('.bt-xterm:not([hidden]) .xterm-screen')?.classList.contains('xterm-cursor-pointer') === true`);
+  check('pointing at a link makes it clickable', true);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', { type, x: linkAt.x, y: linkAt.y, button: 'left', clickCount: 1 });
+  }
+  await until('the hint', `/-click a link to open it in your browser$/.test(document.querySelector('.bt-terminal__paste')?.textContent ?? '')`);
+  check('a plain click opens nothing and says how', true);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkAt.x, y: linkAt.y + 200 });
+
   // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
   // program in the terminal on Windows and Linux: the Edit menu's Copy must not take it.
   // Pressing real keys needs X, so on the macOS and Windows runs (native.mjs) these steps wait

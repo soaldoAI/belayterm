@@ -24,6 +24,7 @@ import type { CSSProperties, JSX } from 'react';
 import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, UpdateState } from '../shared/ipc';
 import {
   attachCalls,
+  openLink,
   pasteImage,
   connectHost,
   disconnectHost,
@@ -1010,6 +1011,9 @@ export function App(): JSX.Element {
             }
           }}
           pasteCheck={pasteCheck}
+          onOpenLink={(url) =>
+            live?.attachId !== null && live?.attachId !== undefined ? openLink(live.attachId, url) : Promise.resolve('refused' as const)
+          }
           onPasteImage={() =>
             live?.attachId !== null && live?.attachId !== undefined
               ? pasteImage(live.attachId)

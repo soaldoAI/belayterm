@@ -17,9 +17,11 @@
 /** Channels the renderer may invoke. Anything not in this union is rejected. */
 export const IPC_CHANNELS = [
   'app:getInfo',
-  // No 'app:openExternal': nothing in the window opens links, and a channel that hands any
-  // https URL to the user's browser is a way for a compromised page to send data out
-  // (security review, 2026-12-22). Menu links are opened by main directly.
+  // No 'app:openExternal': a channel that hands any https URL the page names to the user's
+  // browser is a way for a compromised page to send data out (security review, 2026-12-22).
+  // Menu links are opened by main directly. The one way a link leaves the window is
+  // 'attach:openLink' below: main opens at once only a link the session itself printed, and
+  // asks the user first about anything else (owner 2026-12-26).
   'window:minimize',
   'window:maximize',
   'window:close',
@@ -174,6 +176,12 @@ export const IPC_CHANNELS = [
    * it makes, and answers the file's path. The renderer never sends bytes, a name or a path.
    */
   'attach:pasteImage',
+  /**
+   * A link in a session, ⌘/Ctrl-clicked (owner 2026-12-26): main opens it in the user's
+   * browser. Only http(s), through parseExternalUrl. Opened at once only if that attachment's
+   * panes printed it; otherwise main asks first, showing the address (seen-links.ts says why).
+   */
+  'attach:openLink',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -679,6 +687,12 @@ export type AttachEndReason =
 export type PasteImageProblem = 'no-image' | 'too-large' | 'not-connected' | 'failed';
 export type PasteImageResult = { ok: true; path: string } | { ok: false; problem: PasteImageProblem };
 
+/**
+ * attach:openLink. `opened`: handed to the browser. `cancelled`: main asked, and the user said
+ * no. `refused`: not an http(s) link main will open (or it holds a user name or password).
+ */
+export type OpenLinkResult = 'opened' | 'cancelled' | 'refused';
+
 export type AttachOpenResult =
   | { ok: true; attachId: string }
   | { ok: false; problem: 'not-connected' | 'connection-lost' | 'too-many' };
@@ -822,6 +836,8 @@ export interface BelaytermApi {
     setJournal(attachId: string, on: boolean): Promise<void>;
     /** Saves the clipboard's picture on the host; resolves with its path there, or why not. */
     pasteImage(attachId: string): Promise<PasteImageResult>;
+    /** Opens a link from the session in the user's browser; main checks it, and may ask first. */
+    openLink(attachId: string, url: string): Promise<OpenLinkResult>;
     onEvent(handler: (event: AttachEvent) => void): () => void;
   };
 }

@@ -19,7 +19,8 @@ import type { JSX, RefObject } from 'react';
 import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
 import { clipboardKey, isAppShortcut, runningOnMac } from '../terminal/clipboard-keys';
 import type { TerminalFeed } from '../terminal/feed';
-import type { PasteImageProblem, PasteImageResult } from '../../shared/ipc';
+import type { OpenLinkResult, PasteImageProblem, PasteImageResult } from '../../shared/ipc';
+import { findLinks } from '../../shared/links';
 import { needsCheck, pasteSize, type PasteCheck as PasteCheckSetting } from '../paste-check';
 import { PasteCheck } from './PasteCheck';
 import './TerminalPane.css';
@@ -56,6 +57,11 @@ interface TerminalPaneProps {
    * and answers its path there, which is then pasted as text. Optional for older harnesses.
    */
   onPasteImage?: () => Promise<PasteImageResult>;
+  /**
+   * A link ⌘/Ctrl-clicked in the terminal (owner 2026-12-26): main opens it in the browser,
+   * after its own checks. Optional for older harnesses: without it, links are plain text.
+   */
+  onOpenLink?: (url: string) => Promise<OpenLinkResult>;
   /** Which text pastes wait in the check box first (owner 2026-12-26). Default: every one. */
   pasteCheck?: PasteCheckSetting;
 }
@@ -120,16 +126,45 @@ interface XtermViewProps {
    * `paste`; false lets xterm paste it now, as before.
    */
   onText: (text: string, paste: (text: string) => void, refocus: () => void) => boolean;
+  /** A link was clicked: `open` is false without ⌘ (macOS) or Ctrl, so a plain click only selects. */
+  onLink: ((url: string, open: boolean) => void) | undefined;
 }
 
-function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onText }: XtermViewProps): JSX.Element {
+/** ⌘ on a Mac, Ctrl elsewhere: a plain click in a terminal selects text, it never opens anything. */
+export function opensLink(event: MouseEvent, onMac: boolean): boolean {
+  return onMac ? event.metaKey : event.ctrlKey;
+}
+
+/**
+ * The text of the logical line that buffer row `row` (0-based) is part of: a long line the
+ * terminal wrapped is one line here, so a wrapped link is found whole. Returns the first row
+ * and the text; each row is assumed to hold `columns` characters, which is true of the ASCII
+ * a link is made of.
+ */
+function logicalLine(term: Terminal, row: number): { first: number; text: string } {
+  const buffer = term.buffer.active;
+  let first = row;
+  while (first > 0 && buffer.getLine(first)?.isWrapped === true) first -= 1;
+  let text = '';
+  for (let at = first; ; at += 1) {
+    const line = buffer.getLine(at);
+    if (line === undefined) break;
+    const next = buffer.getLine(at + 1);
+    const continues = next?.isWrapped === true;
+    text += line.translateToString(!continues);
+    if (!continues) break;
+  }
+  return { first, text };
+}
+
+function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onText, onLink }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [ready, setReady] = useState(false);
   // Latest callbacks, without re-creating the terminal when the parent re-renders.
-  const handlers = useRef({ onInput, onFit, onPicture, onText });
-  handlers.current = { onInput, onFit, onPicture, onText };
+  const handlers = useRef({ onInput, onFit, onPicture, onText, onLink });
+  handlers.current = { onInput, onFit, onPicture, onText, onLink };
   const initial = useRef({ columns: tmuxWindow.columns, rows: tmuxWindow.rows, theme });
 
   const windowId = tmuxWindow.id;
@@ -154,6 +189,12 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
         // discipline.
         convertEol: false,
         allowProposedApi: false,
+        // OSC 8 hyperlinks a program prints (ls --hyperlink, some agents): the same rule as a
+        // plain link. Non-http(s) targets are not even offered; main refuses them anyway.
+        linkHandler: {
+          allowNonHttpProtocols: false,
+          activate: (event, uri) => handlers.current.onLink?.(uri, opensLink(event, runningOnMac(navigator.userAgent))),
+        },
       });
       const fitter = new FitAddon();
       created.loadAddon(fitter);
@@ -169,6 +210,35 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
           document.execCommand('copy');
         }
         return false;
+      });
+      // Plain http(s) links in the output, found the same way main records them (shared/links.ts).
+      const links = created.registerLinkProvider({
+        provideLinks: (lineNumber, callback) => {
+          if (handlers.current.onLink === undefined) {
+            callback(undefined);
+            return;
+          }
+          const row = lineNumber - 1;
+          const { first, text } = logicalLine(created, row);
+          const columns = created.cols;
+          const at = (offset: number): { x: number; y: number } => ({
+            x: (offset % columns) + 1,
+            y: first + Math.floor(offset / columns) + 1,
+          });
+          const found = findLinks(text)
+            .map((link) => ({ link, start: at(link.start), end: at(link.end - 1) }))
+            .filter(({ start, end }) => start.y <= lineNumber && end.y >= lineNumber);
+          callback(
+            found.length === 0
+              ? undefined
+              : found.map(({ link, start, end }) => ({
+                  range: { start, end },
+                  text: link.url,
+                  decorations: { underline: true, pointerCursor: true },
+                  activate: (event: MouseEvent) => handlers.current.onLink?.(link.url, opensLink(event, onMac)),
+                })),
+          );
+        },
       });
       const input = created.onData((data) => {
         handlers.current.onInput(windowId, data);
@@ -211,6 +281,7 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
       setReady(true);
       cleanup = () => {
         element.removeEventListener('paste', onPaste, true);
+        links.dispose();
         disconnect();
         input.dispose();
         created.dispose();
@@ -301,6 +372,7 @@ export function TerminalPane({
   onInput,
   onFit,
   onPasteImage,
+  onOpenLink,
   pasteCheck = 'always',
 }: TerminalPaneProps): JSX.Element {
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -341,6 +413,18 @@ export function TerminalPane({
     setWaiting({ text, paste: send, refocus });
     return true;
   };
+  const onLink =
+    onOpenLink === undefined
+      ? undefined
+      : (url: string, open: boolean): void => {
+          if (!open) {
+            say(runningOnMac(navigator.userAgent) ? '⌘-click a link to open it in your browser' : 'Ctrl-click a link to open it in your browser', 3000);
+            return;
+          }
+          void onOpenLink(url).then((result) => {
+            if (result === 'refused') say('belayterm opens only web links (http and https), without a user name or password in them', 5000);
+          });
+        };
   if (emptyMessage !== undefined || windows.length === 0) {
     return (
       <section
@@ -384,6 +468,7 @@ export function TerminalPane({
             onFit={onFit}
             onPicture={onPicture}
             onText={onText}
+            onLink={onLink}
           />
         ))}
       </div>
