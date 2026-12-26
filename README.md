@@ -91,6 +91,8 @@ maintained, cross-platform, auditable one.
 ### Hosts and connections
 - **Zero setup.** Every host in your `~/.ssh/config` appears in the sidebar, in the same order,
   with its jump hosts, proxy commands and port settings honoured.
+- **Edit any host in Settings.** Edit a host from your own `~/.ssh/config` and belayterm first asks to
+  copy it into its own file, `~/.ssh/belayterm.conf`, then edits that copy. Your `~/.ssh/config` is not changed.
 - **Your own order.** Move a host up or down from its right-click menu (or Alt+↑ / Alt+↓), and
   switch on **Connected first** to see the hosts you are using at the top. Drag the edge of the
   Hosts column to make it wider when names are cut off. Your `~/.ssh/config` is never touched.

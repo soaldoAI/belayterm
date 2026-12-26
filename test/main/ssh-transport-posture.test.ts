@@ -211,7 +211,9 @@ describe('writing to ~/.ssh: one module, appends and two staged rewrites, always
   it('writes only after the native confirmation, and a key only while still unknown', () => {
     const code = hostService?.code ?? '';
     // rewriteHost twice: an edit and a remove (F-12b). Each call, not only the first, is checked.
-    for (const [writer, calls] of [['writeNewHost(paths', 1], ['appendKnownHost(paths', 1], ['rewriteHost(paths', 2]] as const) {
+    // writeNewHost twice, with the owner's approval (2026-12-26, "yes fix this"): Add host, and
+    // "Make editable", which appends a copy of the user's own block to belayterm.conf.
+    for (const [writer, calls] of [['writeNewHost(paths', 2], ['appendKnownHost(paths', 1], ['rewriteHost(paths', 2]] as const) {
       expect(code.split(writer).length - 1, writer).toBe(calls);
       for (let at = code.indexOf(writer); at !== -1; at = code.indexOf(writer, at + 1)) {
         const asked = code.lastIndexOf('await confirmWrite(', at);

@@ -298,6 +298,17 @@ was in, and the list regroups only once the user moves away. The column's right 
 dragged wider or narrower (200–640 px; Left/Right on it from the keyboard, double-click or
 Home for the usual width); the width is a look, kept in the window's own storage.
 
+**Make editable (0.1.11, owner 2026-12-26).** Hosts from the user's own `~/.ssh/config` had no
+Edit, which read as a missing feature. Settings → Connections now shows **Edit** on one of them
+too ("Make editable" in the code) when its block is the only one for that alias and reads back field for field under
+the pasted-host rules (anything else, a `LocalForward` say, is not offered, so nothing is ever
+half-copied, and the row keeps no Edit). Clicking it opens a native dialog first; on yes, main appends that copy to `belayterm.conf`, adding the
+`Include` as Add host does. `belayterm.conf` is read first, so the copy decides, for belayterm and
+for `ssh` in a terminal alike, and at first it decides exactly what the original did. The user's
+own block stays where it was, because `config` is never rewritten. It fills in anything the copy
+later leaves out, and the row says "also in your ~/.ssh/config", and Remove's dialog says that
+the host stays, read from that entry. Once copied, the edit form opens at once.
+
 **Edit and remove (0.1.10, RTM F-12b).** A host gets **Edit** in Settings only when belayterm
 added it: one block of `~/.ssh/belayterm.conf`, named once, that reads back field for field
 under the same rules as a pasted host. The form is Add host's, filled from main's own reading,
@@ -451,7 +462,7 @@ that is a different product, not a later phase of this one.
 | The packaged binary | Electron fuses off: run-as-Node, `NODE_OPTIONS`, `--inspect`; asar integrity on and app loaded only from it |
 | Links | The page cannot open anything outside the app; Help-menu links are fixed and checked in main |
 | Host keys | Verified against the user's `known_hosts`; changed, revoked **and unknown** all block. An unknown key is trusted only through the explicit, native-dialog step below — see below |
-| Writing to `~/.ssh` | One module (`host-files.ts`): append a host to `belayterm.conf`; put one `Include` line on top of `config` (after a backup); append one `known_hosts` line; and (0.1.10) rewrite or remove ONE block of `belayterm.conf`, belayterm's own file, after a backup. `config` itself is never rewritten; nothing is deleted; files 0600, `~/.ssh` 0700; each write only after the user's yes in a native dialog main owns (§4.2, §4.3½) |
+| Writing to `~/.ssh` | One module (`host-files.ts`): append a host to `belayterm.conf`; put one `Include` line on top of `config` (after a backup); append one `known_hosts` line; and (0.1.10) rewrite or remove ONE block of `belayterm.conf`, belayterm's own file, after a backup; and (0.1.11, owner 2026-12-26) **Make editable**: append to `belayterm.conf` a copy of ONE of the user's own `Host` blocks from `config`, only when it reads back field for field under the pasted-host rules, so the copy says exactly what the original says. `config` itself is never rewritten; nothing is deleted; files 0600, `~/.ssh` 0700; each write only after the user's yes in a native dialog main owns (§4.2, §4.3½) |
 | Commands in ssh config | `ProxyCommand` runs when connecting, as `ssh` runs it; `Match exec` **never** runs, and a host it might apply to is refused — see below |
 | Cloud servers (RTM F-65) | Start/Stop is off for every host until the user switches it on in Settings → Cloud servers, one host at a time; only a host whose `ProxyCommand` is `aws ssm start-session` to an EC2 instance (`i-…`) is offered. belayterm runs the user's own `aws` CLI (`src/main/cloud/aws-instance.ts`) with `execFile` and an argument array, never a shell, and only `ec2 describe-instances`, `ec2 start-instances`, `ec2 stop-instances` for that one instance, plus `aws --version`. Instance id, region and profile come from the host's config line and are each checked against a strict pattern; the renderer sends only the host id. It stores no cloud credentials: the CLI uses its own sign-in. Its stderr is matched for a reason and dropped, never logged. Stop is confirmed in a native dialog first (it ends the server's tmux sessions), and a connected host is disconnected before the stop so it does not try to reconnect. Recommended IAM: only those three actions, conditioned on the tag `belayterm=yes`. |
 | Commands on the host | Only fixed `tmux` templates (§3), over an already-open connection, no pty; the renderer inputs that reach one are a session name limited to `[A-Za-z0-9_-]` and a session `$id` |

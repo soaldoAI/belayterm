@@ -192,6 +192,8 @@ describe('hosts:list', () => {
       shown: true,
       // RTM F-12b: in the user's own config, so not belayterm's to edit.
       editable: false,
+      adoptable: false,
+      alsoInOwnConfig: false,
       cloud: null,
       state: 'idle',
       reason: null,
@@ -623,7 +625,8 @@ describe('adding a host and trusting a key: what the page may send', () => {
       expect(attempt(channel, id).refused, channel).toBe(true);
       expect(attempt(channel, id, host, host).refused, channel).toBe(true);
     }
-    for (const channel of ['hosts:getEditable', 'hosts:remove']) {
+    // Make editable (owner 2026-12-26) likewise: a listed id alone; what is copied is main's to read.
+    for (const channel of ['hosts:getEditable', 'hosts:remove', 'hosts:adopt']) {
       expect(attempt(channel, 'not-a-host').refused, channel).toBe(true);
       expect(attempt(channel, 42).refused, channel).toBe(true);
       expect(attempt(channel, id, id).refused, channel).toBe(true);

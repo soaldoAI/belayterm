@@ -44,6 +44,7 @@ type NewHostKey = import('../shared/ipc.js').NewHostKey;
 type NewHostPreview = import('../shared/ipc.js').NewHostPreview;
 type AddHostResult = import('../shared/ipc.js').AddHostResult;
 type ParsedHostResult = import('../shared/ipc.js').ParsedHostResult;
+type AdoptHostResult = import('../shared/ipc.js').AdoptHostResult;
 type EditHostResult = import('../shared/ipc.js').EditHostResult;
 type UpdateState = import('../shared/ipc.js').UpdateState;
 type UpdateCheckResult = import('../shared/ipc.js').UpdateCheckResult;
@@ -193,6 +194,7 @@ const api: BelaytermApi = {
     previewEdit: (id: string, host: NewHost) => invoke('hosts:previewEdit', id, host) as Promise<NewHostPreview>,
     saveEdit: (id: string, host: NewHost) => invoke('hosts:saveEdit', id, host) as Promise<EditHostResult>,
     remove: (id: string) => invoke('hosts:remove', id) as Promise<EditHostResult>,
+    adopt: (id: string) => invoke('hosts:adopt', id) as Promise<AdoptHostResult>,
     lookUpHostKey: (id: string) => invoke('hosts:lookUpHostKey', id) as Promise<NewHostKey | null>,
     // The fingerprint the user was shown goes back, so main records only that key.
     trustHostKey: (id: string, fingerprint: string) =>

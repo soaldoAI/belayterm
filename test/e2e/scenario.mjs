@@ -351,6 +351,8 @@ export default async function scenario(ui) {
   await shot('settings-test');
   // RTM F-12b: these five live in the user's own ~/.ssh/config, so none is belayterm's to edit.
   check("no Edit on the user's own hosts", (await js(`document.querySelectorAll('.bt-settings__edit').length`)) === 0);
+  // Owner 2026-12-26: their Edit first asks to copy the host into belayterm.conf ("Make editable").
+  check('Edit on them asks to copy first', (await js(`document.querySelectorAll('.bt-settings__adopt').length`)) > 0);
   check('the table fits: no sideways scroll', await js(`(() => { const w = document.querySelector('.bt-settings__tablewrap'); return w.scrollWidth <= w.clientWidth; })()`));
 
   // RTM F-12: untick Show and the host leaves the sidebar; Show all brings it back.

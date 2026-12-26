@@ -30,6 +30,7 @@ import {
   type IpcChannel,
   type SessionListResult,
   type AddHostResult,
+  type AdoptHostResult,
   type EditHostResult,
   type NewHost,
   type NewHostKey,
@@ -361,6 +362,12 @@ function handleSaveEditHost(event: IpcMainInvokeEvent, ...args: unknown[]): Prom
 function handleRemoveHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<EditHostResult> {
   assertTrustedSender(event);
   return hostService().remove(listedHostId('hosts:remove', args));
+}
+
+/** "Make editable": a listed host id and nothing else. What is copied is read in main. */
+function handleAdoptHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AdoptHostResult> {
+  assertTrustedSender(event);
+  return hostService().adopt(listedHostId('hosts:adopt', args));
 }
 
 /** Pasted text is only ever parsed, never written: the user still sees the fields and clicks Add. */
@@ -717,6 +724,7 @@ const INVOKE_HANDLERS = {
   'hosts:previewEdit': handlePreviewEditHost,
   'hosts:saveEdit': handleSaveEditHost,
   'hosts:remove': handleRemoveHost,
+  'hosts:adopt': handleAdoptHost,
   'hosts:lookUpHostKey': handleLookUpHostKey,
   'hosts:trustHostKey': handleTrustHostKey,
   'cloud:setEnabled': handleSetCloudEnabled,

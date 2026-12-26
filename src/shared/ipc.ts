@@ -79,6 +79,12 @@ export const IPC_CHANNELS = [
   'hosts:saveEdit',
   'hosts:remove',
   /**
+   * "Make editable" (owner 2026-12-26): copies a host from the user's own `~/.ssh/config` into
+   * belayterm.conf, after the user's yes in main's own dialog, so belayterm can edit it. Takes a
+   * listed host id only; the entry copied is read in main. `~/.ssh/config` is not changed.
+   */
+  'hosts:adopt',
+  /**
    * Trust on first use, with the user's explicit OK (DESIGN §6). A plain connect never
    * contacts a host with no key on record; `lookUpHostKey`, on the user's click, does the key
    * exchange alone and answers the fingerprint (or null). `trustHostKey`
@@ -298,6 +304,10 @@ export type AddHostResult =
   | { ok: false; problem: 'write-failed' | 'config-unsafe' | 'cancelled' };
 
 /** Edit or remove a host belayterm added. `connected`: renaming or removing a host in use. */
+export type AdoptHostResult =
+  | { ok: true }
+  | { ok: false; problem: 'write-failed' | 'cancelled' | 'not-adoptable' | 'config-unsafe' };
+
 export type EditHostResult =
   | { ok: true }
   | { ok: false; errors: NewHostErrors }
@@ -505,6 +515,16 @@ export interface HostSummary extends HostStatus {
   shown: boolean;
   /** Added in belayterm, and still a block belayterm can edit in `belayterm.conf` (RTM F-12b). */
   editable: boolean;
+  /**
+   * In the user's own `~/.ssh/config`, in a form belayterm can copy field for field, and not
+   * yet editable: Settings offers "Make editable" for it.
+   */
+  adoptable: boolean;
+  /**
+   * Editable, and ALSO in the user's own `~/.ssh/config`. belayterm.conf is read first, so its
+   * entry wins; the user's own one still fills in anything belayterm's leaves out.
+   */
+  alsoInOwnConfig: boolean;
   /** Set when the host is a cloud server belayterm can start and stop (RTM F-65); null otherwise. */
   cloud: CloudInfo | null;
 }
@@ -739,6 +759,8 @@ export interface BelaytermApi {
     saveEdit(id: string, host: NewHost): Promise<EditHostResult>;
     /** Removes the host's block from ~/.ssh/belayterm.conf, after a backup and the user's yes. */
     remove(id: string): Promise<EditHostResult>;
+    /** Copies a host from ~/.ssh/config into belayterm.conf, after the user's yes, to make it editable. */
+    adopt(id: string): Promise<AdoptHostResult>;
     /** Contacts the host for its key only, when the user asks. */
     lookUpHostKey(id: string): Promise<NewHostKey | null>;
     /** Resolves true once recorded and reconnecting; false if the fingerprint no longer matches. */

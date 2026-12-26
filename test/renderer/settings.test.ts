@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Appearance, BelaytermApi, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
+import type { AdoptHostResult, Appearance, BelaytermApi, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
 import { applyChoice } from '../helpers/host-choice-fake';
@@ -25,6 +25,8 @@ const summary = (alias: string, extra: Partial<HostSummary> = {}): HostSummary =
   keyFiles: [],
   shown: true,
   editable: false,
+  adoptable: false,
+  alsoInOwnConfig: false,
   cloud: null,
   state: 'idle',
   reason: null,
@@ -50,8 +52,9 @@ const HOSTS: HostList = {
   configProblem: null,
   choice: 'all', connectedFirst: false,
   hosts: [
-    summary('web', { port: 2222, keyFiles: ['id_ed25519'], state: 'connected' }),
-    summary('db', { address: '10.0.0.5', user: 'postgres', jumpHosts: ['bastion', 'inner'], editable: true }),
+    // One of the user's own, which belayterm could copy: its Edit copies it first.
+    summary('web', { port: 2222, keyFiles: ['id_ed25519'], state: 'connected', adoptable: true }),
+    summary('db', { address: '10.0.0.5', user: 'postgres', jumpHosts: ['bastion', 'inner'], editable: true, alsoInOwnConfig: true }),
     summary('cloud', { usesProxyCommand: true, state: 'failed', reason: 'proxy-command-failed' }),
   ],
 };
@@ -75,6 +78,7 @@ interface Harness {
   hostState(event: HostStateEvent): void;
   /** What main answers saveEdit and remove with. */
   editAnswer: EditHostResult;
+  adoptAnswer: AdoptHostResult;
 }
 
 let container: HTMLDivElement;
@@ -95,6 +99,7 @@ function install(): Harness {
     checkResult: { outcome: 'current', available: null },
     hostCalls: [],
     editAnswer: { ok: true },
+    adoptAnswer: { ok: true },
     hostState: (event) => {
       act(() => {
         for (const handler of stateHandlers) handler(event);
@@ -173,6 +178,10 @@ function install(): Harness {
       remove: (...args: unknown[]) => {
         h.hostCalls.push({ method: 'remove', args });
         return Promise.resolve(h.editAnswer);
+      },
+      adopt: (...args: unknown[]) => {
+        h.hostCalls.push({ method: 'adopt', args });
+        return Promise.resolve(h.adoptAnswer);
       },
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
@@ -278,8 +287,8 @@ describe('connections', () => {
 
   it('shows address, user, port, route, key and status for each', async () => {
     await openFromSidebar();
-    // 0.1.10 added the Show box (first, no text) and the Test button (last).
-    expect(rowCells('web')).toEqual(['', 'web', 'web.example.com', 'alice', '2222', 'Direct', 'id_ed25519', '● connected', 'Test']);
+    // 0.1.10 added the Show box (first, no text) and the Test button (last); 0.1.11 Edit on the user's own hosts too.
+    expect(rowCells('web')).toEqual(['', 'web', 'web.example.com', 'alice', '2222', 'Direct', 'id_ed25519', '● connected', 'TestEdit']);
     expect(rowCells('db').slice(2, 6)).toEqual(['10.0.0.5', 'postgres', '22', 'Via bastion → inner']);
     expect(rowCells('db')[6]).toBe('Any key in the agent');
     expect(rowCells('cloud')[5]).toBe('Proxy command');
@@ -348,6 +357,54 @@ describe('the guide', () => {
 });
 
 // RTM F-12b: Edit, for hosts belayterm added; the others are edited in ~/.ssh/config itself.
+describe('Connections: Make editable (owner 2026-12-26)', () => {
+  const adoptButton = (alias: string): HTMLButtonElement | null =>
+    dialog()?.querySelector<HTMLButtonElement>(`tr[data-host="${alias}"] .bt-settings__adopt`) ?? null;
+
+  it('is offered on a host of the user\'s own that belayterm can copy, and nowhere else', async () => {
+    await openFromSidebar();
+    expect(adoptButton('web')?.textContent).toBe('Edit');
+    expect(adoptButton('web')?.getAttribute('aria-label')).toBe('Edit web');
+    expect(adoptButton('db')).toBeNull();
+    expect(adoptButton('cloud')).toBeNull();
+  });
+
+  it('asks main by the host id alone, then opens the edit form for it', async () => {
+    harness.adoptAnswer = { ok: true };
+    await openFromSidebar();
+    await act(async () => {
+      adoptButton('web')!.click();
+      await Promise.resolve();
+    });
+    expect(harness.hostCalls.filter((call) => call.method === 'adopt')).toEqual([{ method: 'adopt', args: ['web'] }]);
+    expect(dialog()!.querySelector('tr[data-host="web"] [role="status"]')).toBeNull();
+  });
+
+  it('says why when it could not, and nothing when the user cancelled', async () => {
+    harness.adoptAnswer = { ok: false, problem: 'not-adoptable' };
+    await openFromSidebar();
+    await act(async () => {
+      adoptButton('web')!.click();
+      await Promise.resolve();
+    });
+    expect(dialog()!.querySelector('tr[data-host="web"] [role="status"]')?.textContent).toBe(
+      'Not copied: this entry changed, or uses settings belayterm cannot edit.',
+    );
+    harness.adoptAnswer = { ok: false, problem: 'cancelled' };
+    await act(async () => {
+      adoptButton('web')!.click();
+      await Promise.resolve();
+    });
+    expect(dialog()!.querySelector('tr[data-host="web"] [role="status"]')).toBeNull();
+  });
+
+  it('marks an editable host that is also in the user\'s own config, and no other', async () => {
+    await openFromSidebar();
+    expect(dialog()!.querySelector('tr[data-host="db"] .bt-settings__also')?.textContent?.trim()).toBe('also in your ~/.ssh/config');
+    expect(dialog()!.querySelector('tr[data-host="web"] .bt-settings__also')).toBeNull();
+  });
+});
+
 describe('Connections: editing a host belayterm added', () => {
   const editButton = (alias: string): HTMLButtonElement | null =>
     dialog()?.querySelector<HTMLButtonElement>(`tr[data-host="${alias}"] .bt-settings__edit`) ?? null;
@@ -374,7 +431,8 @@ describe('Connections: editing a host belayterm added', () => {
     expect(editButton('db')).not.toBeNull();
     expect(editButton('web')).toBeNull();
     expect(editButton('cloud')).toBeNull();
-    expect(dialog()!.textContent).toContain('edit the others in');
+    // Owner 2026-12-26: the others are not a dead end; Make editable is how they get Edit.
+    expect(dialog()!.textContent).toContain('first asks to copy it into its own file');
   });
 
   it('opens the form filled in from main, and saves the changed fields', async () => {

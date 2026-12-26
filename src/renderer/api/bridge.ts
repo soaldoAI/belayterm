@@ -41,6 +41,7 @@ import type {
   UpdateCheckResult,
   UpdateState,
   AddHostResult,
+  AdoptHostResult,
   EditHostResult,
   NewHost,
   NewHostKey,
@@ -492,6 +493,14 @@ export function saveEditedHost(
   return hosts === undefined || !bridgeHasFunction(hosts, "saveEdit")
     ? Promise.resolve(null)
     : hosts.saveEdit(id, host).catch(() => null);
+}
+
+/** "Make editable": null without a bridge, or when main refused the call. */
+export function adoptHost(id: string): Promise<AdoptHostResult | null> {
+  const hosts = addHostApi();
+  return hosts === undefined || !bridgeHasFunction(hosts, "adopt")
+    ? Promise.resolve(null)
+    : hosts.adopt(id).catch(() => null);
 }
 
 export function removeHost(id: string): Promise<EditHostResult | null> {

@@ -146,7 +146,9 @@
   color: var(--bt-danger);
 }
 
-.bt-settings__test {
+.bt-settings__test,
+.bt-settings__edit,
+.bt-settings__adopt {
   padding: 0.1rem 0.5rem;
   font-size: 12px;
 }
@@ -178,4 +180,26 @@
 .bt-settings__table td.bt-settings__route {
   white-space: normal;
   min-width: 5.5rem;
+}
+
+/* "also in your ~/.ssh/config": a host belayterm edits that the user's own file still names. */
+.bt-settings__also {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--bt-text-muted);
+}
+
+/*
+ * Long reasons ("nothing is accepting SSH connections there") wrap rather than widen the
+ * table, which scrolled sideways in an ordinary window once rows had more to say (e2e).
+ */
+.bt-settings__table td.bt-settings__status,
+.bt-settings__table td.bt-settings__key {
+  white-space: normal;
+  min-width: 6rem;
+}
+
+.bt-settings__table td.bt-settings__actions {
+  padding-right: 0.35rem;
 }

@@ -15,6 +15,8 @@ const host = (state: Host['state'], reason: Host['reason'] = null): Host => ({
   keyFiles: [],
   shown: true,
   editable: false,
+  adoptable: false,
+  alsoInOwnConfig: false,
   cloud: null,
   state,
   reason,

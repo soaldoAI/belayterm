@@ -62,6 +62,7 @@ export const EXPECTED_CHANNELS = [
   'hosts:previewEdit',
   'hosts:saveEdit',
   'hosts:remove',
+  'hosts:adopt',
   'hosts:lookUpHostKey',
   'hosts:trustHostKey',
   // RTM F-65. A listed host id (and for setEnabled a boolean). Never an instance id, region or command.
@@ -191,6 +192,7 @@ export const EXPECTED_HOSTS_KEYS = [
   'previewEdit',
   'saveEdit',
   'remove',
+  'adopt',
   'lookUpHostKey',
   'trustHostKey',
 ] as const;
@@ -233,6 +235,8 @@ export const EXPECTED_HOST_SUMMARY_KEYS = [
   // Whether the user's host choice includes it (RTM F-12). A boolean, nothing about the host.
   'shown',
   'editable',
+  'adoptable',
+  'alsoInOwnConfig',
   // RTM F-65: provider, the user's opt-in and whether `aws` is there. No instance id or region.
   'cloud',
   'state',

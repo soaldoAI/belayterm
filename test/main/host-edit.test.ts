@@ -118,7 +118,7 @@ describe('editing hosts belayterm added', () => {
     const { service, ssh, asked, choice } = setUp(true, { aliases: ['web1', 'db1'] });
     await service.list();
     expect(await service.remove('web1')).toEqual({ ok: true });
-    expect(asked[0]).toEqual({ kind: 'remove-host', alias: 'web1', before: 'Host web1\n    HostName 10.0.0.42\n    User alice\n' });
+    expect(asked[0]).toEqual({ kind: 'remove-host', alias: 'web1', before: 'Host web1\n    HostName 10.0.0.42\n    User alice\n', alsoInOwnConfig: false });
     expect(readFileSync(join(ssh, 'belayterm.conf'), 'utf8')).toBe('Host db1\n    HostName 10.0.0.50\n    User alice\n');
     expect(choice()).toEqual({ aliases: ['db1'] });
   });

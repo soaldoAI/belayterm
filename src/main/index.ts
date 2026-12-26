@@ -447,6 +447,30 @@ async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
               "A backup copy of the file is saved first. Nothing else in it changes, and ~/.ssh/config is not touched.",
             ].join("\n"),
           }
+        : request.kind === "adopt-host"
+          ? {
+              type: "question",
+              title: "Make editable",
+              buttons: ["Cancel", "Make editable"],
+              defaultId: 0,
+              cancelId: 0,
+              message: `Let belayterm edit "${request.alias}"?`,
+              detail: [
+                "belayterm will copy this entry from your ~/.ssh/config into ~/.ssh/belayterm.conf, belayterm's own file:",
+                "",
+                request.text.trimEnd(),
+                "",
+                "belayterm.conf is read first, so from now on belayterm's copy is the one used, by belayterm and by ssh in your terminal alike. It says exactly what yours says, so nothing changes until you edit it.",
+                "",
+                "Your ~/.ssh/config is not changed. Its entry stays, and fills in anything you later clear here.",
+                ...(request.addsInclude
+                  ? [
+                      "",
+                      'It will also add one line, "Include belayterm.conf", to the top of ~/.ssh/config, after saving a backup copy of that file. Nothing else in it changes.',
+                    ]
+                  : []),
+              ].join("\n"),
+            }
         : request.kind === "remove-host"
           ? {
               type: "warning",
@@ -461,6 +485,9 @@ async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
                 request.before.trimEnd(),
                 "",
                 "A backup copy of the file is saved first. Nothing changes on the server: its tmux sessions keep running, and you can add the host again any time.",
+                ...(request.alsoInOwnConfig
+                  ? ["", `"${request.alias}" is also in your own ~/.ssh/config, so it stays in belayterm, as that entry says, without Edit.`]
+                  : []),
               ].join("\n"),
             }
           : request.kind === "stop-server"
