@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type { AdoptHostResult, Appearance, HostChoice, UpdateState } from '../../shared/ipc';
 import { HOST_STATE_GLYPH, HOST_STATE_LABEL, describeReason } from '../hostStatus';
+import { PASTE_CHECKS, type PasteCheck } from '../paste-check';
 import type { Host } from '../types';
 import { Dialog } from './Dialog';
 import { advanceTest, startTest, TEST_CONCURRENCY, type HostTest } from './host-tests';
@@ -46,8 +47,17 @@ interface SettingsDialogProps {
   onAdoptHost?: (host: Host) => Promise<AdoptHostResult | null>;
   /** RTM F-65: switch Start/Stop on or off for one cloud host. Optional for older harnesses. */
   onSetCloudEnabled?: (host: Host, enabled: boolean) => void;
+  /** Which pastes wait to be checked first (owner 2026-12-26). Optional for older harnesses. */
+  pasteCheck?: PasteCheck;
+  onSetPasteCheck?: (check: PasteCheck) => void;
   onClose: () => void;
 }
+
+const PASTE_CHECK_LABEL: Record<PasteCheck, string> = {
+  always: 'Show every paste first, to check or edit it',
+  'multi-line': 'Show only pastes of more than one line',
+  never: 'Paste straight away',
+};
 
 /**
  * RTM F-65. Only hosts main recognised as an EC2 instance behind `aws ssm start-session`, each
@@ -423,6 +433,8 @@ export function SettingsDialog({
   onEditHost,
   onAdoptHost,
   onSetCloudEnabled,
+  pasteCheck,
+  onSetPasteCheck,
   onClose,
 }: SettingsDialogProps): JSX.Element {
   const cloudHosts = hosts.filter((host) => host.cloud !== null);
@@ -462,6 +474,33 @@ export function SettingsDialog({
           you or your hosts, and never installs anything by itself.
         </p>
       </section>
+
+      {pasteCheck !== undefined && onSetPasteCheck !== undefined ? (
+        <section className="bt-settings__section" aria-labelledby="bt-settings-paste">
+          <h3 id="bt-settings-paste" className="bt-settings__heading">
+            Pasting
+          </h3>
+          <div role="radiogroup" aria-labelledby="bt-settings-paste">
+            {PASTE_CHECKS.map((check) => (
+              <label key={check} className="bt-settings__check">
+                <input
+                  type="radio"
+                  name="bt-paste-check"
+                  value={check}
+                  checked={pasteCheck === check}
+                  onChange={() => onSetPasteCheck(check)}
+                />{' '}
+                {PASTE_CHECK_LABEL[check]}
+              </label>
+            ))}
+          </div>
+          <p className="bt-settings__note">
+            A paste waits in a box above the terminal, where you can see and edit it, until you press
+            Enter. Either way, belayterm then says how much it pasted, so a paste into a password
+            prompt, which shows nothing, is not a guess.
+          </p>
+        </section>
+      ) : null}
 
       <section className="bt-settings__section" aria-labelledby="bt-settings-connections">
         <h3 id="bt-settings-connections" className="bt-settings__heading">

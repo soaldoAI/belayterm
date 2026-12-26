@@ -49,6 +49,9 @@ import {
   attachControlCommand,
   listSessionsCommand,
   newSessionCommand,
+  newSessionInFolderCommand,
+  sessionFolderInput,
+  type SessionFolder,
   PASTED_IMAGE_NAME,
   savePastedImageCommand,
   sessionRenameCommand,
@@ -95,7 +98,7 @@ export interface HostService {
    */
   listSessions(id: string): Promise<SessionListResult>;
   /** Starts a detached session, then lists again so the caller sees it. */
-  createSession(id: string, name: SessionName): Promise<SessionListResult>;
+  createSession(id: string, name: SessionName, folder?: SessionFolder | null): Promise<SessionListResult>;
   /** Renames the session with tmux id `sessionId`; resolves with the fresh list. */
   setSessionName(id: string, sessionId: string, name: SessionName): Promise<SessionListResult>;
   /**
@@ -370,6 +373,8 @@ async function listOn(connection: OpenConnection): Promise<SessionListResult> {
 
 /** Long enough for a large screenshot over a slow link; a picture that takes longer is not coming. */
 const PASTE_TIMEOUT_MS = 120_000;
+/** Entering a folder and starting tmux: as quick as a plain new-session; generous for a slow link. */
+const FOLDER_SESSION_TIMEOUT_MS = 30_000;
 
 /**
  * The path the host printed for a pasted picture: absolute, ending in the name main made, and
@@ -587,13 +592,17 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       const connection = known.has(id) ? manager.connection(id) : null;
       return connection === null ? { ok: false, problem: 'not-connected' } : listed(id, listOn(connection));
     },
-    async createSession(id, name) {
+    async createSession(id, name, folder = null) {
       const connection = known.has(id) ? manager.connection(id) : null;
       if (connection === null) {
         return { ok: false, problem: 'not-connected' };
       }
       try {
-        const created = readCreateResult(await connection.run(newSessionCommand(name)));
+        const created = readCreateResult(
+          await (folder === null
+            ? connection.run(newSessionCommand(name))
+            : connection.runWithInput(newSessionInFolderCommand(name), sessionFolderInput(folder), FOLDER_SESSION_TIMEOUT_MS)),
+        );
         if (!created.ok) {
           return created;
         }

@@ -55,7 +55,7 @@ const dialled: string[] = [];
 const closed: string[] = [];
 const events: HostStateEvent[] = [];
 /** Every remote command a fake connection was asked to run, with the host it ran on. */
-const ran: { id: string; command: string }[] = [];
+const ran: { id: string; command: string; input?: string }[] = [];
 
 /** Real tmux 3.5a output: what a connected host answers. */
 const captured = tmuxCaptures().find((capture) => capture.version === 'tmux 3.5a')!;
@@ -89,7 +89,11 @@ beforeAll(async () => {
           },
           // Attaching is tested in attach-ipc.test.ts.
           openChannel: () => Promise.reject(new Error('not used here')),
-          runWithInput: () => Promise.reject(new Error('not used here')),
+          // A session in a folder (owner 2026-12-26): the folder is the input, never the command.
+          runWithInput: (command: string, input: Buffer) => {
+            ran.push({ id, command, input: input.toString('utf8') });
+            return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+          },
         });
       },
     }),
@@ -462,9 +466,43 @@ describe('sessions:create', () => {
     call('hosts:disconnect', 'db');
   });
 
+  // Owner 2026-12-26: a folder to start it in. It goes on stdin; the command never holds it.
+  it('starts it in a folder by sending the folder as input, not in the command', async () => {
+    const folder = `~/my app/$(id)/'q'/#(touch x)`;
+    const result = (await call('sessions:create', 'db', 'dev-2', folder)) as SessionListResult;
+    expect(result.ok).toBe(true);
+    const [created] = ran;
+    expect(created?.input).toBe(`${folder}\n`);
+    expect(created?.command).toContain('new-session -d -s dev-2;');
+    expect(created?.command).toContain('IFS= read -r d');
+    expect(created?.command).not.toContain('my app');
+    expect(created?.command).not.toMatch(/new-session[^;]* -c /);
+    call('hosts:disconnect', 'db');
+  });
+
+  it.each([
+    ['a relative path', 'code/app'],
+    ['an option', '-c /'],
+    ['a newline', '~/a\nkill-server'],
+    ['a carriage return', '/srv/a\rb'],
+    ['a NUL', '/srv/a\u0000b'],
+    ['an escape character', '/srv/\u001b[2J'],
+    ['a C1 control', '/srv/a\u0085b'],
+    ['the replacement character the sidebar shows', '/srv/a\ufffdb'],
+    ['a line separator', '/srv/a\u2028b'],
+    ['the empty string', ''],
+    ['too long', `/${'x'.repeat(1024)}`],
+    ['a number', 7],
+    ['null', null],
+  ])('refuses a folder with %s, and runs nothing', (_label, folder) => {
+    expect(attempt('sessions:create', 'db', 'dev', folder).refused).toBe(true);
+    expect(ran).toEqual([]);
+    call('hosts:disconnect', 'db');
+  });
+
   it('refuses the wrong number of arguments', () => {
     expect(attempt('sessions:create', 'db').refused).toBe(true);
-    expect(attempt('sessions:create', 'db', 'dev', '-c /').refused).toBe(true);
+    expect(attempt('sessions:create', 'db', 'dev', '/srv', 'more').refused).toBe(true);
     expect(ran).toEqual([]);
     call('hosts:disconnect', 'db');
   });

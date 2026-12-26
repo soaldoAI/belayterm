@@ -233,13 +233,14 @@ export function listSessions(
 export function createSession(
   hostId: string,
   name: string,
+  folder?: string,
 ): Promise<SessionListResult> | undefined {
   const sessions = sessionsApi();
   if (sessions === undefined || !bridgeHasFunction(sessions, "create")) {
     return undefined;
   }
-  return sessions
-    .create(hostId, name)
+  // Left out, not undefined, when there is none: main counts the arguments.
+  return (folder === undefined ? sessions.create(hostId, name) : sessions.create(hostId, name, folder))
     .catch((): SessionListResult => ({ ok: false, problem: "tmux-failed" }));
 }
 

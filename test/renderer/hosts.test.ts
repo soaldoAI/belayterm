@@ -830,8 +830,18 @@ describe('tmux sessions (phase 3)', () => {
   describe('grouped by folder', () => {
     const folderRows = (): HTMLElement[] => [...row('web').querySelectorAll<HTMLElement>('.bt-tree__folder')];
 
-    it('stays flat while every session is in one folder', async () => {
+    // Owner 2026-12-26: the folder level is always shown, one folder included.
+    it('shows the folder even when every session is in it', async () => {
       sessionAnswer = { ok: true, sessions: [session('$0', 'a', { folder: '~/app' }), session('$1', 'b', { folder: '~/app' })] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      expect(folderRows().map((folder) => folder.querySelector('.bt-tree__name')?.textContent)).toEqual(['app']);
+      expect(sessionNames('web')).toEqual(['a', 'b']);
+    });
+
+    it('stays flat when tmux named no folder', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'a'), session('$1', 'b')] };
       const bridge = installBridge(list);
       await renderApp();
       await connect(bridge);
@@ -1031,6 +1041,67 @@ describe('tmux sessions (phase 3)', () => {
       expect(container.querySelector('.bt-newsession')).toBeNull();
     });
 
+    function typeFolder(value: string): void {
+      const input = container.querySelector<HTMLInputElement>('.bt-newsession__folder')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    // Owner 2026-12-26: where on the host it starts, typed or picked from the host's folders.
+    it('starts it in the folder given, trailing slash trimmed', async () => {
+      const bridge = await openForm();
+      createAnswer = { ok: true, sessions: [session('$0', 'plain'), session('$1', 'dev', { folder: '/srv/my app' })] };
+      type('dev');
+      typeFolder('/srv/my app/');
+      await submit();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([
+        { method: 'sessions.create', args: ['web', 'dev', '/srv/my app'] },
+      ]);
+    });
+
+    it.each(['', '~', '  '])('sends no folder for %j, which is the home folder', async (folder) => {
+      const bridge = await openForm();
+      type('dev');
+      typeFolder(folder);
+      await submit();
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([{ method: 'sessions.create', args: ['web', 'dev'] }]);
+    });
+
+    it.each(['code/app', 'C:\\work', '~/a\u0007b'])('explains why the folder %j is refused and sends nothing', async (folder) => {
+      const bridge = await openForm();
+      type('dev');
+      typeFolder(folder);
+      await submit();
+      expect(container.querySelector('.bt-newsession__error')?.textContent).toContain('full path');
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([]);
+    });
+
+    it('offers the folders the host\'s sessions are in, home first', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'a', { folder: '~/zeta' }), session('$1', 'b', { folder: '~' }), session('$2', 'c', { folder: '/srv/alpha' })] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      press(row('web'), 'ContextMenu');
+      act(() =>
+        [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === 'New session with a name…')?.click(),
+      );
+      expect([...container.querySelectorAll('.bt-newsession datalist option')].map((option) => option.getAttribute('value'))).toEqual(['~', '/srv/alpha', '~/zeta']);
+      void bridge;
+    });
+
+    it('says so when the host has no such folder, and keeps the form open', async () => {
+      const bridge = await openForm();
+      createAnswer = { ok: false, problem: 'no-such-folder' };
+      type('dev');
+      typeFolder('~/nope');
+      await submit();
+      expect(container.querySelector('.bt-newsession__error')?.textContent).toBe('there is no such folder on this host, or it cannot be opened');
+      expect(container.querySelector('.bt-newsession')).not.toBeNull();
+      void bridge;
+    });
+
     it.each(['two words', 'a;b', 'x.y', '-t', 'café', ''])('explains why %j is refused and sends nothing', async (name) => {
       const bridge = await openForm();
       type(name);
@@ -1088,6 +1159,39 @@ describe('tmux sessions (phase 3)', () => {
         await Promise.resolve();
       });
       expect(bridge.calls.filter((call) => call.method === 'sessions.list')).toHaveLength(2);
+    });
+  });
+
+  describe('a folder\'s + (owner 2026-12-26)', () => {
+    it('starts a session in that folder at once, and opens it', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'session-1', { folder: '~/code/app' })] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      createAnswer = {
+        ok: true,
+        sessions: [session('$0', 'session-1', { folder: '~/code/app' }), session('$4', 'session-2', { folder: '~/code/app' })],
+      };
+      const plus = row('web').querySelector<HTMLButtonElement>('.bt-tree__folder .bt-tree__folder-new');
+      expect(plus?.getAttribute('aria-label')).toBe('New session in app');
+      await act(async () => {
+        plus?.click();
+        for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      });
+      expect(bridge.calls.filter((call) => call.method === 'sessions.create')).toEqual([
+        { method: 'sessions.create', args: ['web', 'session-2', '~/code/app'] },
+      ]);
+      expect(bridge.calls.filter((call) => call.method === 'attach.open')).toEqual([{ method: 'attach.open', args: ['web', '$4'] }]);
+      // The folder stays open: the click was the button's, not the row's.
+      expect(row('web').querySelector('.bt-tree__folder')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('is not offered on the folder of sessions tmux gave no folder for', async () => {
+      sessionAnswer = { ok: true, sessions: [session('$0', 'a', { folder: '~/x' }), session('$1', 'b')] };
+      const bridge = installBridge(list);
+      await renderApp();
+      await connect(bridge);
+      expect(row('web').querySelectorAll('.bt-tree__folder-new')).toHaveLength(1);
     });
   });
 

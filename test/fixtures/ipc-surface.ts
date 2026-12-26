@@ -343,9 +343,13 @@ export type AssertSessionSummaryKeysMatch = Expect<
 export type AssertSessionsListTakesOnlyAHostId = Expect<
   Equals<Parameters<BelaytermApi['sessions']['list']>, [hostId: string]>
 >;
-/** A host id and a name — the name being the one piece of text main checks before it goes near tmux. */
-export type AssertSessionsCreateTakesAHostIdAndAName = Expect<
-  Equals<Parameters<BelaytermApi['sessions']['create']>, [hostId: string, name: string]>
+/**
+ * A host id and a name — the name being checked by main before it goes near tmux — and
+ * (owner 2026-12-26) optionally a folder, which main checks and sends on stdin, never in the
+ * command.
+ */
+export type AssertSessionsCreateTakesAHostIdANameAndMaybeAFolder = Expect<
+  Equals<Parameters<BelaytermApi['sessions']['create']>, [hostId: string, name: string, folder?: string]>
 >;
 /** Rename: the host, tmux's own session id, and a name main checks as it checks create's. */
 export type AssertSessionsRenameTakesAHostAnIdAndAName = Expect<
