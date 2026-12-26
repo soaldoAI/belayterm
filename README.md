@@ -6,6 +6,22 @@
 
 **Your tmux sessions on every SSH host, in one window — built for long-running AI coding agents.**
 
+## ⬇ Install belayterm
+
+| Your computer | Download | |
+|---|---|---|
+| **Mac** with an Apple chip (M1 or later) | [**belayterm for Mac (Apple silicon)**](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-arm64.dmg) | Open it, drag belayterm to Applications |
+| **Mac** with an Intel chip | [**belayterm for Mac (Intel)**](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-x64.dmg) | The same |
+| **Windows** 10 or 11 | [**belayterm for Windows**](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-windows-setup.exe) | Run it; if Windows warns, **More info → Run anyway** |
+| **Linux** (Ubuntu, Debian) | [**belayterm .deb**](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-amd64.deb) | `sudo apt install ./belayterm-linux-amd64.deb` |
+| **Linux** (any) | [**belayterm AppImage**](https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-x86_64.AppImage) | Make it executable and run it |
+
+Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" means Apple
+silicon. The first time a Mac opens it, macOS says it "could not verify" the app: click
+**Done**, then **System Settings → Privacy & Security → Open Anyway** ([why](#install)).
+Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
+[full install guide](#install).
+
 **Security first, by design.** belayterm holds the keys to your servers, so it is built to
 deserve them: it never sees your passwords or private keys, sends nothing about you anywhere,
 and refuses to connect to a server whose identity has changed.
@@ -21,15 +37,6 @@ and *reaching* that work.
 
 ![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal with two tabs](docs/images/main-window.png)
 
-<p align="center">
-  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-arm64.dmg"><b>⬇ macOS — Apple silicon</b></a> ·
-  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-mac-x64.dmg"><b>⬇ macOS — Intel</b></a> ·
-  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-windows-setup.exe"><b>⬇ Windows</b></a> ·
-  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-amd64.deb"><b>⬇ Linux (.deb)</b></a> ·
-  <a href="https://github.com/soaldoAI/belayterm/releases/latest/download/belayterm-linux-x86_64.AppImage"><b>⬇ Linux (AppImage)</b></a>
-  <br>
-  <sub>Free and open source · <a href="#install">Install guide</a> · <a href="https://github.com/soaldoAI/belayterm/releases">All releases</a></sub>
-</p>
 
 ### 🔒 Why you can trust it with your servers
 
