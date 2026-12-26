@@ -153,8 +153,9 @@ maintained, cross-platform, auditable one.
   server shows **Start server**; right-click for **Stop server…** and **Check server status**.
 - Uses the **AWS CLI you already have**, with its own sign-in. belayterm stores no cloud keys,
   and can only start, stop and check a server: never create, delete or resize one.
-- **Off until you switch it on**, one host at a time, in Settings → Cloud servers. Stop always
-  asks first, because it ends the server's tmux sessions.
+- **Off until you switch it on**, one host at a time: right-click the host → Allow Start/Stop,
+  or Settings → Cloud servers. When a connection fails because the server looks stopped, the
+  host's row offers it too. Stop always asks first, because it ends the server's tmux sessions.
 - To limit it further, give your AWS sign-in only `ec2:DescribeInstances`,
   `ec2:StartInstances` and `ec2:StopInstances`, for servers tagged `belayterm=yes`.
   Google Cloud and Azure are next.

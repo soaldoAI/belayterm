@@ -119,7 +119,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     keywords: ['aws', 'ec2', 'start server', 'stop server', 'cloud', 'power on', 'turn off', 'save money', 'instance'],
     blocks: [
       p('belayterm can start and stop an AWS server (an EC2 instance) that you reach through AWS Session Manager, so you do not need the AWS console. It uses the AWS CLI already on your computer, with its own sign-in. belayterm stores no cloud keys, and can only start, stop and check a server: never create, delete or resize one.'),
-      p('It is off until you switch it on, one host at a time, in Settings → Cloud servers. That section appears only when one of your hosts is an AWS server. Without the AWS CLI it says what to install instead.'),
+      p('It is off until you switch it on, one host at a time: right-click the host → Allow Start/Stop for this server, or use Settings → Cloud servers, which lists every AWS host and turns it off again. If connecting to an AWS host fails the way a stopped server fails, its row offers Allow Start/Stop there. That section appears only when one of your hosts is an AWS server. Without the AWS CLI it says what to install instead.'),
       list(
         'A switched-on host shows its server’s state in the host list, such as “server stopped”, with a Start server button.',
         'Right-click the host for Start server, Stop server… and Check server status.',

@@ -7,7 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BelaytermApi, CloudInfo, CloudResult, HostList, HostSummary } from '@shared/ipc';
+import type { BelaytermApi, CloudInfo, CloudResult, HostList, HostStateEvent, HostSummary } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
 import { CLOUD_POLL_MS } from '../../src/renderer/api/useCloud';
@@ -41,6 +41,8 @@ interface Harness {
   start: CloudResult;
   stop: CloudResult;
   list: HostList;
+  /** Plays a connection state change into the window, as main sends it. */
+  setState: (event: HostStateEvent) => void;
 }
 
 let container: HTMLDivElement;
@@ -54,6 +56,7 @@ function install(hosts: HostSummary[]): Harness {
     start: { ok: true, state: 'pending' },
     stop: { ok: true, state: 'stopping' },
     list: { configProblem: null, choice: 'all', connectedFirst: false, hosts },
+    setState: () => undefined,
   };
   const record = (method: string, args: unknown[]): void => {
     h.calls.push({ method, args });
@@ -69,7 +72,10 @@ function install(hosts: HostSummary[]): Harness {
       setShown: () => Promise.resolve(structuredClone(h.list)),
       connect: () => Promise.resolve(),
       disconnect: () => Promise.resolve(),
-      onState: () => () => undefined,
+      onState: (handler: (event: HostStateEvent) => void) => {
+        h.setState = (event) => act(() => handler(event));
+        return () => undefined;
+      },
       previewNew: () => Promise.resolve({ ok: false, errors: {} }),
       addNew: () => Promise.resolve({ ok: false, problem: 'cancelled' }),
       parsePasted: () => Promise.resolve({ ok: false, problem: 'not in this test' }),
@@ -212,6 +218,70 @@ describe('Settings → Cloud servers', () => {
     const page = await openSettings();
     expect(page.querySelector('.bt-settings__cloud-switch')).toBeNull();
     expect(page.querySelector('.bt-settings__cloud-missing')?.textContent).toContain('install the AWS CLI');
+  });
+});
+
+describe('Start/Stop where the user is looking (owner 2026-12-26)', () => {
+  const failed = (alias: string, cloud: CloudInfo, reason: HostSummary['reason']): HostSummary => ({
+    ...summary(alias, cloud),
+    state: 'failed',
+    reason,
+  });
+  const closeMenu = (): void =>
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+  it('is offered from the host menu, and switches it on as Settings does', async () => {
+    await render([summary('ec2', AWS_OFF), summary('web', null)]);
+    expect(await menuItem('web', 'Allow Start/Stop for this server')).toBeUndefined();
+    closeMenu();
+    const allow = await menuItem('ec2', 'Allow Start/Stop for this server');
+    act(() => allow!.click());
+    await settle();
+    expect(harness.calls).toEqual([
+      { method: 'setEnabled', args: ['ec2', true] },
+      // Switched on: asked once, as for a host switched on in Settings, so Start can show.
+      { method: 'status', args: ['ec2'] },
+    ]);
+    expect(startButton('ec2')).not.toBeNull();
+    expect(await menuItem('ec2', 'Allow Start/Stop for this server')).toBeUndefined();
+  });
+
+  it('is not offered when the AWS CLI is missing', async () => {
+    await render([summary('ec2', { provider: 'aws', enabled: false, cliFound: false })]);
+    expect(await menuItem('ec2', 'Allow Start/Stop for this server')).toBeUndefined();
+  });
+
+  it('is offered on the row when connecting failed the way a stopped server fails', async () => {
+    await render([failed('ec2', AWS_OFF, 'proxy-aws-target-offline')]);
+    expect(hostRow('ec2').textContent).toContain('If this server is stopped, belayterm can start it.');
+    act(() => hostRow('ec2').querySelector<HTMLButtonElement>('.bt-allow-cloud')!.click());
+    await settle();
+    expect(harness.calls[0]).toEqual({ method: 'setEnabled', args: ['ec2', true] });
+    expect(hostRow('ec2').querySelector('.bt-allow-cloud')).toBeNull();
+    expect(startButton('ec2')).not.toBeNull();
+  });
+
+  it('is not offered on the row for a failure a stopped server does not cause', async () => {
+    await render([failed('a', AWS_OFF, 'host-key-changed'), failed('b', AWS_OFF, 'auth-rejected'), summary('c', AWS_OFF)]);
+    for (const alias of ['a', 'b', 'c']) {
+      expect(hostRow(alias).querySelector('.bt-allow-cloud')).toBeNull();
+    }
+  });
+
+  it('asks AWS again when a switched-on host fails to connect, so Start shows on the row', async () => {
+    await render([summary('ec2', AWS_ON)], { ok: true, state: 'running' });
+    expect(startButton('ec2')).toBeNull();
+    harness.status = { ok: true, state: 'stopped' };
+    harness.setState({ id: 'ec2', state: 'failed', reason: 'proxy-aws-target-offline', failedHop: null });
+    await settle();
+    expect(harness.calls.filter((call) => call.method === 'status')).toHaveLength(2);
+    expect(startButton('ec2')).not.toBeNull();
+    // The same failure again asks nothing more.
+    harness.setState({ id: 'ec2', state: 'failed', reason: 'proxy-aws-target-offline', failedHop: null });
+    await settle();
+    expect(harness.calls.filter((call) => call.method === 'status')).toHaveLength(2);
   });
 });
 
