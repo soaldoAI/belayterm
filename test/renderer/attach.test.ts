@@ -632,6 +632,103 @@ describe('pasting a picture (owner 2026-12-26)', () => {
   });
 });
 
+describe('checking a text paste first (owner 2026-12-26)', () => {
+  /** A text paste as Chromium sends one. */
+  function pasteText(text: string): Event {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { items: [{ kind: 'string', type: 'text/plain' }], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') },
+    });
+    act(() => {
+      document.querySelector('.bt-xterm[data-window="@0"]')!.dispatchEvent(event);
+    });
+    return event;
+  }
+  const box = (): HTMLTextAreaElement | null => document.querySelector('.bt-pastecheck__text');
+  const note = (): string | null | undefined => document.querySelector('.bt-terminal__paste')?.textContent;
+  function key(name: string, extra: KeyboardEventInit = {}): void {
+    act(() => {
+      box()!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...extra }));
+    });
+  }
+  function edit(value: string): void {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), value);
+      box()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  afterEach(() => window.localStorage.clear());
+  /** Settings → Pasting, as the user would choose it. */
+  function choose(check: string): void {
+    act(() => document.querySelector<HTMLButtonElement>('.bt-settings-button')!.click());
+    const radio = document.querySelector<HTMLInputElement>(`input[name="bt-paste-check"][value="${check}"]`)!;
+    act(() => radio.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('.bt-dialog button')].find((button) => button.textContent === 'Done')!.click());
+    expect(window.localStorage.getItem('belayterm.pasteCheck')).toBe(check);
+  }
+
+  it('holds the paste in a box showing exactly what it is, and sends nothing yet', async () => {
+    await openWork();
+    const event = pasteText('sudo systemctl restart web');
+    expect(event.defaultPrevented).toBe(true);
+    expect(box()?.value).toBe('sudo systemctl restart web');
+    expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 26 characters?');
+    expect(terminals[0]?.pasted).toEqual([]);
+  });
+
+  it('pastes the edited text on Enter, then says how much, never what', async () => {
+    await openWork();
+    pasteText('hunter2-typo');
+    edit('hunter2');
+    key('Enter');
+    expect(terminals[0]?.pasted).toEqual(['hunter2']);
+    expect(box()).toBeNull();
+    expect(note()).toBe('Pasted 7 characters');
+  });
+
+  it('keeps Shift+Enter for a new line in the text', async () => {
+    await openWork();
+    pasteText('echo one');
+    key('Enter', { shiftKey: true });
+    expect(box()).not.toBeNull();
+    expect(terminals[0]?.pasted).toEqual([]);
+  });
+
+  it('sends nothing on Esc', async () => {
+    await openWork();
+    pasteText('rm -rf build');
+    key('Escape');
+    expect(box()).toBeNull();
+    expect(terminals[0]?.pasted).toEqual([]);
+    expect(note()).toBe('Paste cancelled');
+  });
+
+  it('warns when the paste ends with a new line, which a shell runs at once', async () => {
+    await openWork();
+    pasteText('make deploy\n');
+    expect(document.querySelector('.bt-pastecheck__warn')?.textContent).toContain('runs it as soon as');
+    expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 12 characters?');
+  });
+
+  it('with "Paste straight away", leaves it to the terminal and still says it pasted', async () => {
+    await openWork();
+    choose('never');
+    const event = pasteText('secret');
+    expect(event.defaultPrevented).toBe(false);
+    expect(box()).toBeNull();
+    expect(note()).toBe('Pasted 6 characters');
+  });
+
+  it('with "only more than one line", checks only those', async () => {
+    await openWork();
+    choose('multi-line');
+    expect(pasteText('one line').defaultPrevented).toBe(false);
+    expect(box()).toBeNull();
+    expect(pasteText('line one\nline two').defaultPrevented).toBe(true);
+    expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 2 lines?');
+  });
+});
+
 describe('tabs', () => {
   it('switch by asking tmux, which is shared with every client on the session', async () => {
     await openWork();

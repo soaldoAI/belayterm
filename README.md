@@ -124,6 +124,9 @@ maintained, cross-platform, auditable one.
 - **Open a session in a real terminal**, using tmux's own control mode: each tmux window is a
   tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
   when you change things from another terminal.
+- **See a paste before it is sent.** Pasted text waits in a small box, where you can check and edit
+  it; Enter sends it. belayterm then says how much it pasted, so a paste into a password prompt is
+  not a guess. Settings → Pasting turns it down to multi-line pastes only, or off.
 - **Paste pictures** into a session (⌘V, or Ctrl+Shift+V). The picture is saved on the server,
   in `~/.belayterm/pastes/` where only you can read it, and its path is pasted where you are
   typing, so an AI agent like Claude Code running there can look at it.
