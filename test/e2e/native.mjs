@@ -102,9 +102,11 @@ async function macServer(clientPublic) {
       'set -e',
       'install -d -m 700 -o alice -g staff /Users/alice/.ssh',
       `install -m 600 -o alice -g staff ${join(work, 'authorized_keys')} /Users/alice/.ssh/authorized_keys`,
-      // tmux's shells find tmux too; an empty .zshrc stops zsh's first-run questions.
+      // tmux's shells find tmux too. A .zshrc of its own stops zsh's first-run questions, and
+      // ends the prompt in "$" like the Linux and Windows test servers' shells: zsh's own ends
+      // in "%", and the scenario waits for "$" to know the shell is ready.
       "printf 'export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH\\n' > /Users/alice/.zshenv",
-      ': > /Users/alice/.zshrc',
+      "printf 'PROMPT=\"%%n@box %%~ \\$ \"\\n' > /Users/alice/.zshrc",
       'chown alice:staff /Users/alice/.zshenv /Users/alice/.zshrc',
     ].join('\n'),
   );
