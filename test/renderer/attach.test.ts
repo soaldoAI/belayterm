@@ -290,6 +290,12 @@ function install(): Harness {
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
+    bridge: {
+      get: () => new Promise<never>(() => undefined),
+      set: () => new Promise<never>(() => undefined),
+      copy: () => Promise.resolve(),
+      newToken: () => new Promise<never>(() => undefined),
+    },
     local: {
       open: (...args: unknown[]) => {
         h.calls.push({ method: 'local.open', args });

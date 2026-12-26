@@ -146,6 +146,17 @@ export const IPC_CHANNELS = [
   'settings:openUpdate',
   'settings:checkUpdates',
   /**
+   * The agent bridge (DESIGN §6, RTM F-48h): a read-only MCP endpoint on 127.0.0.1 for the
+   * user's own agents. `get` takes nothing. `set` takes true or false. `copy` takes
+   * 'claude-code' or 'config' and puts a command or config holding the token on the
+   * clipboard: the token itself never reaches the page. `newToken` takes nothing and cuts
+   * off every agent holding the old one.
+   */
+  'bridge:get',
+  'bridge:set',
+  'bridge:copy',
+  'bridge:newToken',
+  /**
    * Phase 4 (DESIGN §3 "Attachment"). `open` takes a listed host's id and a tmux session id
    * (`$3`) and starts a control-mode client over the host's existing connection; it answers
    * with an opaque `attachId`. Every other attach channel takes that id first, and where a
@@ -643,6 +654,25 @@ export interface TmuxSessionSummary {
   windowStatuses: WindowAgentStatus[];
 }
 
+/** What Settings → Agent bridge shows. Never the token. */
+export interface BridgeState {
+  /** The user's switch. Off until they turn it on. */
+  enabled: boolean;
+  /** Listening now. */
+  running: boolean;
+  port: number;
+  /** Why it is on but not running. */
+  problem: 'port-in-use' | 'failed' | null;
+  /** Where the token lives: sealed by the OS keychain, or in memory until belayterm quits. */
+  tokenKept: 'keychain' | 'until-quit';
+  /** Agents the user allowed since belayterm started (or since the last new token). */
+  allowedAgents: number;
+}
+
+export const BRIDGE_COPIES = ['claude-code', 'config'] as const;
+/** What Copy puts on the clipboard: a `claude mcp add` command, or an `mcpServers` config. */
+export type BridgeCopy = (typeof BRIDGE_COPIES)[number];
+
 /** Why the sessions of a host could not be listed or a session could not be started. */
 export type SessionProblem =
   /** The host is not connected (any more). Connect first. */
@@ -855,6 +885,15 @@ export interface BelaytermApi {
     openUpdate(which: UpdateLink): Promise<void>;
     /** Asks GitHub for the latest release now, even with the daily check off. Takes nothing. */
     checkUpdates(): Promise<UpdateCheckResult>;
+  };
+  /** The agent bridge. The token stays in main: `copy` puts it on the clipboard. */
+  bridge: {
+    get(): Promise<BridgeState>;
+    /** Rejects anything but a boolean. */
+    set(enabled: boolean): Promise<BridgeState>;
+    /** Rejects anything but one of `BRIDGE_COPIES`. */
+    copy(which: BridgeCopy): Promise<void>;
+    newToken(): Promise<BridgeState>;
   };
   /** Phase 4. Every function but `open` and `onEvent` takes the `attachId` `open` returned. */
   attach: {

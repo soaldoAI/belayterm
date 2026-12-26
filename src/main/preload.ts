@@ -29,6 +29,8 @@ type AttachEventChannel = import('../shared/ipc.js').AttachEventChannel;
 type AttachOpenResult = import('../shared/ipc.js').AttachOpenResult;
 type Appearance = import('../shared/ipc.js').Appearance;
 type BelaytermApi = import('../shared/ipc.js').BelaytermApi;
+type BridgeCopy = import('../shared/ipc.js').BridgeCopy;
+type BridgeState = import('../shared/ipc.js').BridgeState;
 type CloseResolution = import('../shared/ipc.js').CloseResolution;
 type CloudResult = import('../shared/ipc.js').CloudResult;
 type HostEvent = import('../shared/ipc.js').HostEvent;
@@ -233,6 +235,13 @@ const api: BelaytermApi = {
     // A word, never a URL: main builds the github.com link itself.
     openUpdate: (which: UpdateLink) => invoke('settings:openUpdate', which) as Promise<void>,
     checkUpdates: () => invoke('settings:checkUpdates') as Promise<UpdateCheckResult>,
+  },
+  bridge: {
+    get: () => invoke('bridge:get') as Promise<BridgeState>,
+    set: (enabled: boolean) => invoke('bridge:set', enabled) as Promise<BridgeState>,
+    // A word: main builds what is copied, token and all, and the token never comes back here.
+    copy: (which: BridgeCopy) => invoke('bridge:copy', which) as Promise<void>,
+    newToken: () => invoke('bridge:newToken') as Promise<BridgeState>,
   },
   attach: {
     // Ids and text only. Main decides which pane keystrokes reach and writes every tmux line.

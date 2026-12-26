@@ -175,6 +175,29 @@ export function readListResult(result: RemoteResult): ListOutcome {
   return { ok: false, problem: 'tmux-failed' };
 }
 
+export type WindowTextOutcome = { ok: true; lines: string[] } | { ok: false; problem: SessionProblem };
+
+/**
+ * What `readWindowCommand` printed, as its last `lines` lines with trailing blank ones (the
+ * empty rest of the screen) dropped. tmux exits 1 for a window that is gone.
+ */
+export function readWindowText(result: RemoteResult, lines: number): WindowTextOutcome {
+  if (result.code === null) {
+    return { ok: false, problem: 'connection-lost' };
+  }
+  if (result.code === TMUX_NOT_FOUND_EXIT) {
+    return { ok: false, problem: 'tmux-not-installed' };
+  }
+  if (result.code !== 0) {
+    return { ok: false, problem: 'tmux-failed' };
+  }
+  const all = result.stdout.split('\n').map((line) => line.replace(/\s+$/, ''));
+  while (all.length > 0 && all[all.length - 1] === '') {
+    all.pop();
+  }
+  return { ok: true, lines: all.slice(-lines) };
+}
+
 export type CreateOutcome = { ok: true } | { ok: false; problem: SessionProblem };
 
 export function readCreateResult(result: RemoteResult): CreateOutcome {

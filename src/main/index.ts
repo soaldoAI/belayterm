@@ -16,6 +16,7 @@ import {
   net,
   powerMonitor,
   protocol,
+  safeStorage,
   session,
   clipboard,
   nativeImage,
@@ -23,6 +24,7 @@ import {
   type BaseWindow,
 } from "electron";
 import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
+import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import {
   loadAppearance,
   loadHostChoice,
@@ -198,6 +200,51 @@ const localTerminals = new LocalTerminals((event) => {
     sendLocalEvent(window, event);
   }
 });
+
+/**
+ * The OS keychain, through safeStorage: the macOS Keychain, Windows DPAPI, or the Secret
+ * Service / KWallet on Linux. On a Linux desktop with neither, safeStorage falls back to a
+ * fixed key ("basic_text"), which is no protection, so that counts as no keychain.
+ */
+const keychain: Keychain = {
+  available: () =>
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+  seal: (text) => safeStorage.encryptString(text).toString("base64"),
+  open: (sealed) => {
+    try {
+      return safeStorage.decryptString(Buffer.from(sealed, "base64"));
+    } catch {
+      return null;
+    }
+  },
+};
+
+/** Asks, with "Don't allow" as the default, whether a program may read sessions until quit. */
+async function askToAllowAgent(client: string): Promise<boolean> {
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (parent === undefined) {
+    return false;
+  }
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    title: "Agent bridge",
+    buttons: ["Don't allow", "Allow until I quit"],
+    defaultId: 0,
+    cancelId: 0,
+    message: `Let "${client}" read your belayterm sessions?`,
+    detail: [
+      "A program on this computer is using the agent bridge (Settings → Agent bridge). It names itself as above; belayterm cannot check that.",
+      "",
+      "If you allow it, until belayterm quits it can list the sessions on your connected hosts and read the last lines of their windows, with secrets blanked out. It cannot type, connect, start, stop or change anything.",
+    ].join("\n"),
+  };
+  parent.show();
+  const { response } = await dialog.showMessageBox(parent, options);
+  return response === 1;
+}
+
+let agentBridge: AgentBridge | null = null;
 
 /**
  * The clipboard's picture as PNG, or null when it holds none. PNG as it is; another image
@@ -740,6 +787,24 @@ void app.whenReady().then(() => {
     );
   }
 
+  agentBridge = new AgentBridge({
+    userDataDir: app.getPath("userData"),
+    keychain,
+    ask: askToAllowAgent,
+    copy: (text) => clipboard.writeText(text),
+    version: app.getVersion(),
+    source: {
+      // Connected hosts only: the bridge never connects anything (RTM F-48h).
+      connectedHosts: async () =>
+        (await hostService.list()).hosts
+          .filter((host) => host.state === "connected")
+          .map((host) => ({ id: host.id, alias: host.alias })),
+      sessions: (id) => hostService.listSessions(id),
+      readWindow: (id, windowId, lines) => hostService.readWindow(id, windowId, lines),
+    },
+  });
+  void agentBridge.startIfEnabled();
+
   registerIpcHandlers(
     hostService,
     {
@@ -753,6 +818,7 @@ void app.whenReady().then(() => {
     readClipboardPng,
     openLinkInBrowser,
     localTerminals,
+    agentBridge,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
@@ -777,6 +843,7 @@ app.on("before-quit", () => {
   attachments.detachAll();
   // Local shells end: they are this computer's, and nothing would be left to show them.
   localTerminals.closeAll();
+  void agentBridge?.shutdown();
   hostService.shutdown();
 });
 

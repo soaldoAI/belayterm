@@ -21,6 +21,7 @@ import type {
   AttachEventChannel,
   AttachOpenResult,
   BelaytermApi,
+  BridgeState,
   CloseResolution,
   HostEvent,
   HostList,
@@ -85,6 +86,10 @@ export const EXPECTED_CHANNELS = [
   'settings:openUpdate',
   // About asks once, by hand (2026-12-23). No argument: nothing from the page reaches GitHub.
   'settings:checkUpdates',
+  'bridge:get',
+  'bridge:set',
+  'bridge:copy',
+  'bridge:newToken',
   // Phase 4 (decided 2026-12-22). `open` takes a listed host's id and a tmux session id;
   // everything else takes the opaque attachId it returned, plus at most a tmux window id, a
   // size, or keystroke text. No pane id, no tmux command, no address. See
@@ -148,6 +153,8 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'APPEARANCES',
   // The two update-notice words ('notes', 'download'), for the same reason.
   'UPDATE_LINKS',
+  // The agent bridge's two Copy words, for the same reason.
+  'BRIDGE_COPIES',
   // The four Add-host template names, for the same reason.
   'HOST_TEMPLATES',
   // The three Session menu flags, so main checks exactly those keys (0.1.8+).
@@ -164,6 +171,7 @@ export const EXPECTED_API_KEYS = [
   'hosts',
   'sessions',
   'settings',
+  'bridge',
   'attach',
   'local',
   'cloud',
@@ -171,6 +179,9 @@ export const EXPECTED_API_KEYS = [
 
 /** The terminal panel. No program, folder or environment: main chooses those. */
 export const EXPECTED_LOCAL_KEYS = ['open', 'input', 'resize', 'close', 'onEvent'] as const;
+
+/** The agent bridge. No getter for the token: it never crosses to the page. */
+export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 
@@ -314,6 +325,13 @@ export type AssertSettingsKeysMatch = Expect<
 >;
 export type AssertHostsKeysMatch = Expect<
   Equals<keyof BelaytermApi['hosts'], (typeof EXPECTED_HOSTS_KEYS)[number]>
+>;
+export type AssertBridgeKeysMatch = Expect<
+  Equals<keyof BelaytermApi['bridge'], (typeof EXPECTED_BRIDGE_KEYS)[number]>
+>;
+/** Nothing the page can call answers with the token: every result is the state or nothing. */
+export type AssertBridgeNeverReturnsTheToken = Expect<
+  Equals<Awaited<ReturnType<BelaytermApi['bridge'][keyof BelaytermApi['bridge']]>>, BridgeState | void>
 >;
 export type AssertLocalKeysMatch = Expect<
   Equals<keyof BelaytermApi['local'], (typeof EXPECTED_LOCAL_KEYS)[number]>
