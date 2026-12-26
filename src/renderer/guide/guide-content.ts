@@ -74,6 +74,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'order',
+    title: 'Putting hosts in your own order',
+    keywords: ['move host', 'reorder', 'sort', 'up', 'down', 'connected first', 'wider', 'narrower', 'resize sidebar', 'column width'],
+    blocks: [
+      p('Right-click a host and choose Move up or Move down, or press Alt+↑ and Alt+↓ in the host list. belayterm remembers the order.'),
+      p('Connected first, above the host list, puts every connected host at the top and the rest below a line. While your pointer is in the list, nothing jumps around under it.'),
+      p('Drag the edge between the host list and the session to make the list wider or narrower. Double-click the edge to put it back.'),
+    ],
+  },
+  {
     id: 'add',
     title: 'Adding a host',
     keywords: ['new host', 'add server', 'aws', 'ec2', 'google cloud', 'gcp', 'jump host', 'bastion', 'ai', 'paste', 'session manager', 'iap'],
@@ -88,8 +98,9 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: 'Editing and removing hosts',
     keywords: ['change host', 'rename host', 'delete host', 'remove server', 'edit address', 'port', 'user'],
     blocks: [
-      p('In Settings → Connections, hosts you added in belayterm have an Edit button. It opens the same form, filled in. Save shows the entry before and after, and changes nothing until you agree. Remove host takes the entry out the same way.'),
-      p('A backup of ~/.ssh/belayterm.conf is saved before every change, and only that one entry changes. Hosts in your own ~/.ssh/config are never changed by belayterm: edit those in the file itself.'),
+      p('In Settings → Connections, every host has an Edit button. It opens the same form, filled in. Save shows the entry before and after, and changes nothing until you agree. Remove host takes the entry out the same way.'),
+      p('For a host from your own ~/.ssh/config, Edit first asks to copy it into ~/.ssh/belayterm.conf, then edits the copy. Your ~/.ssh/config is never changed: its entry stays, and the host is marked “also in your ~/.ssh/config”. Remove the copy and the host goes back to that entry. A host using settings the form cannot edit, such as port forwarding, has no Edit: change it in the file itself.'),
+      p('A backup of ~/.ssh/belayterm.conf is saved before every change, and only that one entry changes.'),
       p('A connected host can have its details changed (used the next time you connect), but disconnect it before renaming or removing it.'),
     ],
   },
@@ -123,8 +134,13 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: 'Sessions and project folders',
     keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session'],
     blocks: [
-      p('Under a connected host are its tmux sessions. Click one to open it, or press + New session to start one. Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
-      p('When a host’s sessions were started in different folders, they are grouped by folder, such as ~/projects/api. Sessions tmux gave no folder for go under Other.'),
+      p('Under a connected host are its folders, and under each folder the tmux sessions started in it, such as ~/projects/api. Click a session to open it. Sessions tmux gave no folder for go under Other.'),
+      list(
+        '+ next to a folder starts a new session in that folder and opens it.',
+        '+ New session under the host starts one in your home folder.',
+        'Right-click the host → New session with a name… lets you name it and give any folder, such as ~/projects/web.',
+      ),
+      p('Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
     ],
   },
   {
@@ -182,9 +198,11 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'copy',
     title: 'Copy, paste and scrolling',
-    keywords: ['clipboard', 'select', 'scrollback', 'history', 'ctrl c'],
+    keywords: ['clipboard', 'select', 'scrollback', 'history', 'ctrl c', 'picture', 'image', 'screenshot', 'check paste', 'password'],
     blocks: [
       p('Select text with the mouse, then copy: ⌘C on a Mac, Ctrl+Shift+C on Windows and Linux. Paste with ⌘V, or Ctrl+Shift+V. On Windows and Linux plain Ctrl+C still stops the running program, as in any terminal.'),
+      p('A paste first waits in a box above the terminal, showing exactly what will be pasted, so you can check or edit it. Enter pastes it, Shift+Enter adds a line, Esc cancels. After any paste belayterm says how much it pasted, such as “Pasted 12 characters”, so a paste into a password prompt, which shows nothing, is not a guess. Settings → Pasting can show only pastes of more than one line, or none.'),
+      p('Paste a picture, such as a screenshot, and it is saved on the server in ~/.belayterm/pastes, readable only by you, and its path is pasted, so an AI agent there can open it. Nothing deletes old pictures: clear that folder when you like.'),
       p('Scroll with the mouse wheel or trackpad to see earlier output.'),
     ],
   },
@@ -201,7 +219,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: 'Updates',
     keywords: ['new version', 'upgrade', 'check for updates', 'download'],
     blocks: [
-      p('Every few hours belayterm asks GitHub for the latest version number. When a newer one is out, About shows a link to download it. It sends nothing about you or your hosts, and never installs anything by itself. Turn the check off in Settings → Updates.'),
+      p('Every few hours belayterm asks GitHub for the latest version number. When a newer one is out, a notice offers Download, which saves the installer for your computer in your Downloads folder and checks it is exactly the published file. Open it to install. belayterm sends nothing about you or your hosts, and never installs anything by itself. Turn the check off in Settings → Updates.'),
     ],
   },
   {
@@ -212,7 +230,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
       list(
         'No keys or passwords are ever stored, logged or sent anywhere. Your SSH agent does the logging in.',
         'No telemetry: belayterm reports nothing about you. The only request it makes on its own is the update check.',
-        'It writes in ~/.ssh only after you agree: hosts you add (in belayterm.conf), one Include line at the top of ~/.ssh/config, servers you trust (in known_hosts), and edits to hosts you added. Adding only ever appends; before it changes ~/.ssh/config or edits belayterm.conf, it saves a backup copy. Nothing is ever deleted.',
+        'It writes in ~/.ssh only after you agree: hosts you add (in belayterm.conf), one Include line at the top of ~/.ssh/config, servers you trust (in known_hosts), copies of your own hosts when you choose Edit, and edits to hosts in belayterm.conf. Adding only ever appends; before it changes ~/.ssh/config or edits belayterm.conf, it saves a backup copy. Nothing is ever deleted.',
         'Its own settings, such as which hosts to show and the appearance, are kept in its own settings file, readable only by you.',
       ),
     ],
