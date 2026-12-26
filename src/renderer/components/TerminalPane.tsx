@@ -20,6 +20,8 @@ import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
 import { clipboardKey, isAppShortcut, runningOnMac } from '../terminal/clipboard-keys';
 import type { TerminalFeed } from '../terminal/feed';
 import type { PasteImageProblem, PasteImageResult } from '../../shared/ipc';
+import { needsCheck, pasteSize, type PasteCheck as PasteCheckSetting } from '../paste-check';
+import { PasteCheck } from './PasteCheck';
 import './TerminalPane.css';
 
 export interface TerminalWindow {
@@ -54,6 +56,8 @@ interface TerminalPaneProps {
    * and answers its path there, which is then pasted as text. Optional for older harnesses.
    */
   onPasteImage?: () => Promise<PasteImageResult>;
+  /** Which text pastes wait in the check box first (owner 2026-12-26). Default: every one. */
+  pasteCheck?: PasteCheckSetting;
 }
 
 /** What the terminal says when a pasted picture did not arrive. */
@@ -111,16 +115,21 @@ interface XtermViewProps {
   onInput: (windowId: string, data: string) => void;
   onFit: (columns: number, rows: number) => void;
   onPicture: ((paste: (text: string) => void) => void) | undefined;
+  /**
+   * A text paste. Answers whether it was taken over, to be pasted later (or never) through
+   * `paste`; false lets xterm paste it now, as before.
+   */
+  onText: (text: string, paste: (text: string) => void, refocus: () => void) => boolean;
 }
 
-function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture }: XtermViewProps): JSX.Element {
+function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onText }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [ready, setReady] = useState(false);
   // Latest callbacks, without re-creating the terminal when the parent re-renders.
-  const handlers = useRef({ onInput, onFit, onPicture });
-  handlers.current = { onInput, onFit, onPicture };
+  const handlers = useRef({ onInput, onFit, onPicture, onText });
+  handlers.current = { onInput, onFit, onPicture, onText };
   const initial = useRef({ columns: tmuxWindow.columns, rows: tmuxWindow.rows, theme });
 
   const windowId = tmuxWindow.id;
@@ -168,6 +177,17 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
       const onPaste = (event: ClipboardEvent): void => {
         const picture = handlers.current.onPicture;
         if (picture === undefined || !isPictureOnly(event.clipboardData)) {
+          // Text: shown for checking first, or pasted now with a note that it was.
+          const data = event.clipboardData;
+          const text = data !== null && typeof data.getData === 'function' ? data.getData('text/plain') : '';
+          const pasteNow = (checked: string): void => {
+            created.paste(checked);
+            created.focus();
+          };
+          if (handlers.current.onText(text, pasteNow, () => created.focus())) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
           return;
         }
         event.preventDefault();
@@ -281,8 +301,10 @@ export function TerminalPane({
   onInput,
   onFit,
   onPasteImage,
+  pasteCheck = 'always',
 }: TerminalPaneProps): JSX.Element {
   const [pasteNote, setPasteNote] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<{ text: string; paste: (text: string) => void; refocus: () => void } | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noteTimer.current), []);
   const say = (text: string | null, forMs = 0): void => {
@@ -306,6 +328,19 @@ export function TerminalPane({
             }
           });
         };
+  const onText = (text: string, paste: (text: string) => void, refocus: () => void): boolean => {
+    // Said after every paste, as a size and never the text: a password prompt shows nothing.
+    const send = (checked: string): void => {
+      paste(checked);
+      say(`Pasted ${pasteSize(checked)}`, 2500);
+    };
+    if (!needsCheck(pasteCheck, text)) {
+      if (text !== '') say(`Pasted ${pasteSize(text)}`, 2500);
+      return false;
+    }
+    setWaiting({ text, paste: send, refocus });
+    return true;
+  };
   if (emptyMessage !== undefined || windows.length === 0) {
     return (
       <section
@@ -348,9 +383,26 @@ export function TerminalPane({
             onInput={onInput}
             onFit={onFit}
             onPicture={onPicture}
+            onText={onText}
           />
         ))}
       </div>
+      {waiting !== null ? (
+        <PasteCheck
+          key={waiting.text}
+          text={waiting.text}
+          onPaste={(checked) => {
+            setWaiting(null);
+            if (checked === '') waiting.refocus();
+            else waiting.paste(checked);
+          }}
+          onCancel={() => {
+            setWaiting(null);
+            waiting.refocus();
+            say('Paste cancelled', 2000);
+          }}
+        />
+      ) : null}
       {pasteNote !== null ? (
         <p className="bt-terminal__paste" role="status">
           {pasteNote}

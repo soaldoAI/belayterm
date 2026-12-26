@@ -67,6 +67,7 @@ import { documentTokenReader, terminalTheme } from './terminal/theme';
 import type { CloseChoice, CloseResolution, CloseTarget, Host, TmuxSession, TmuxWindow } from './types';
 import { loadSidebarWidth, saveSidebarWidth, SidebarResizer } from './components/SidebarResizer';
 import './App.css';
+import { loadPasteCheck, savePasteCheck, type PasteCheck } from './paste-check';
 
 /** The skip link's target, and the tab strip's `aria-controls`. */
 const TERMINAL_PANEL_ID = 'bt-terminal';
@@ -269,6 +270,7 @@ export function App(): JSX.Element {
   const [sidebarVisible, setSidebarVisible] = useState(true);
   /** RTM F-12c: the Hosts column's width as the user dragged it; null is the usual width. */
   const [sidebarWidth, setSidebarWidth] = useState<number | null>(loadSidebarWidth);
+  const [pasteCheck, setPasteCheck] = useState<PasteCheck>(loadPasteCheck);
   const resizeSidebar = useCallback((px: number | null): void => {
     setSidebarWidth(px);
     saveSidebarWidth(px);
@@ -1007,6 +1009,7 @@ export function App(): JSX.Element {
               attachCalls.input(live.attachId, windowId, data);
             }
           }}
+          pasteCheck={pasteCheck}
           onPasteImage={() =>
             live?.attachId !== null && live?.attachId !== undefined
               ? pasteImage(live.attachId)
@@ -1090,6 +1093,11 @@ export function App(): JSX.Element {
               reload();
             }
             return result;
+          }}
+          pasteCheck={pasteCheck}
+          onSetPasteCheck={(check) => {
+            setPasteCheck(check);
+            savePasteCheck(check);
           }}
           appearance={appearance}
           onSetAppearance={chooseAppearance}

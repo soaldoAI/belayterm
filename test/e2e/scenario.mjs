@@ -168,6 +168,14 @@ export default async function scenario(ui) {
   check(`copying the selection gives its text (${JSON.stringify(copied)})`, typeof copied === 'string' && copied.includes('truecolor-42'));
   // What Edit → Paste (⌘V) does: a paste event on the focused terminal, typed into the pane.
   await js(`(() => { const t = document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea'); t.focus(); const d = new DataTransfer(); d.setData('text/plain', 'echo "pasted-$((2*21))"'); t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+  // Owner 2026-12-26: the paste waits in a box, showing what it is, until Enter sends it.
+  await until('the paste waits to be checked', `document.querySelector('.bt-pastecheck__text')?.value === 'echo "pasted-$((2*21))"'`);
+  check('nothing reached the server before Enter', !(await js(`[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.includes('pasted-$((2*21))'))`)));
+  await shot('paste-check');
+  await key('Enter', 'Enter', 13);
+  await until('the paste was sent', `document.querySelector('.bt-pastecheck') === null`);
+  check('says how much was pasted', (await js(`document.querySelector('.bt-terminal__paste')?.textContent`)) === 'Pasted 23 characters');
+  check('the terminal has the keyboard again', await js(`document.activeElement?.classList.contains('xterm-helper-textarea') === true`));
   await key('Enter', 'Enter', 13);
   await until('the pasted command ran on the server', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'pasted-42')`);
   check('pasted text reached the server and ran', true);
@@ -207,7 +215,9 @@ export default async function scenario(ui) {
     await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
     await typeText('echo again-');
     realKeys('ctrl+shift+v');
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await until('the real-key paste waits to be checked', `document.querySelector('.bt-pastecheck__text')?.value === 'copyme-42'`, 10_000);
+    await key('Enter', 'Enter', 13);
+    await until('the real-key paste was sent', `document.querySelector('.bt-pastecheck') === null`);
     await key('Enter', 'Enter', 13);
     await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
     check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
