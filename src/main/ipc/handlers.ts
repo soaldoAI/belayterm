@@ -599,7 +599,7 @@ export interface UpdateControl {
 function memoryUpdates(): UpdateControl {
   let enabled = true;
   return {
-    state: () => ({ enabled, available: null }),
+    state: () => ({ enabled, available: null, download: { phase: 'idle' } }),
     setEnabled: (value) => {
       enabled = value;
     },

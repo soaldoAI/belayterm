@@ -229,7 +229,7 @@ function install(): Harness {
     settings: {
       getAppearance: () => Promise.resolve('dark'),
       setAppearance: () => Promise.resolve(),
-      getUpdates: () => Promise.resolve({ enabled: true, available: null }),
+      getUpdates: () => Promise.resolve({ enabled: true, available: null, download: { phase: 'idle' as const } }),
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),

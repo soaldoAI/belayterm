@@ -189,6 +189,12 @@ function findSession(
   return host === undefined || session === undefined ? null : { host, session };
 }
 
+/** Which notice "Later" hid: a new version, or a download that moved on, shows it again. */
+function noticeKey(updates: UpdateState): string {
+  const phase = updates.download.phase === 'downloading' ? 'downloading' : updates.download.phase;
+  return `${updates.available ?? ''} ${phase}`;
+}
+
 export function App(): JSX.Element {
   /**
    * The host whose changed or revoked key the user has not yet acknowledged. Separate from
@@ -306,7 +312,10 @@ export function App(): JSX.Element {
   // The update notice: asked of main at start, and again whenever main says it changed.
   const [updates, setUpdates] = useState<UpdateState | null>(null);
   const [updateReads, setUpdateReads] = useState(0);
-  /** The version the user said "Later" to: hidden until a newer one, or the next start. */
+  /**
+   * What the user said "Later" to: a version and how far its download had got. Hidden until
+   * a newer version, the download moving on (saved, or failed), or the next start.
+   */
   const [updateDismissed, setUpdateDismissed] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
@@ -714,7 +723,8 @@ export function App(): JSX.Element {
         setAppearanceReads((count) => count + 1);
         break;
       case 'menu:updatesChanged':
-        setUpdateDismissed(null);
+        // Not undone here: main says this on every percent of a download, and "Later" holds
+        // until the notice has something new to say (noticeKey).
         setUpdateReads((count) => count + 1);
         break;
       case 'menu:closeRequest':
@@ -985,12 +995,12 @@ export function App(): JSX.Element {
         />
       </main>
 
-      {updates?.available != null && updates.available !== updateDismissed ? (
+      {updates?.available != null && noticeKey(updates) !== updateDismissed ? (
         <UpdateNotice
           version={updates.available}
-          onDownload={() => openUpdate('download')}
-          onNotes={() => openUpdate('notes')}
-          onLater={() => setUpdateDismissed(updates.available)}
+          download={updates.download}
+          onOpen={openUpdate}
+          onLater={() => setUpdateDismissed(noticeKey(updates))}
         />
       ) : null}
 

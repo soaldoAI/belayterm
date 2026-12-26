@@ -38,6 +38,7 @@ import {
   NoPublicRelease,
   type UpdateChecker,
 } from "./update-check.js";
+import { downloadInstaller } from "./update-download.js";
 import { showAboutDialog } from "./about.js";
 import {
   installCloseGuard,
@@ -317,6 +318,20 @@ function setAppearance(appearance: Appearance): void {
 }
 
 /**
+ * A release file for the in-app download: github.com redirects to its storage host, so
+ * redirects are followed here and the final host checked in update-download.ts. No cookies,
+ * no credentials; a whole installer on a slow line gets half an hour.
+ */
+function fetchReleaseFile(url: string): Promise<Response> {
+  return net.fetch(url, {
+    headers: { "User-Agent": "belayterm" },
+    credentials: "omit",
+    redirect: "follow",
+    signal: AbortSignal.timeout(30 * 60_000),
+  });
+}
+
+/**
  * The release check's one request: GitHub's public API, no cookies, no credentials, a generic
  * User-Agent (GitHub's API requires one), and a size cap on what it will read.
  */
@@ -523,6 +538,21 @@ function createChecker(): UpdateChecker {
     // Only the two github.com URLs update-check.ts builds reach this.
     openExternal: (url) => void shell.openExternal(url),
     saveEnabled: (enabled) => saveUpdateCheck(userData, enabled),
+    downloadInstaller: (version, onProgress) =>
+      downloadInstaller({
+        version,
+        platform: process.platform,
+        arch: process.arch,
+        directory: app.getPath("downloads"),
+        fetch: fetchReleaseFile,
+        onProgress,
+      }),
+    // The .dmg mounts and the .exe asks before it installs: the system's own handlers. An
+    // AppImage would start straight away, so on Linux the folder opens with it selected.
+    openFile: (path) =>
+      process.platform === "linux"
+        ? shell.showItemInFolder(path)
+        : void shell.openPath(path),
   });
   return updateChecker;
 }

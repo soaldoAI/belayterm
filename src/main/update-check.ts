@@ -8,7 +8,8 @@
  *
  * It never installs anything (CLAUDE.md rule 4: updates come only from signed releases, and
  * the builds are not yet signed). It tells the window a version number; the user clicks, and
- * the browser downloads the installer for this platform from the release.
+ * main downloads the installer for this platform from the release into Downloads and checks
+ * it (update-download.ts). Opening it is a second click.
  *
  * Nothing from the response is trusted beyond a version number: the links main opens are built
  * here, from fixed strings and that number, never taken from the JSON.
@@ -30,7 +31,8 @@ export const MAX_RESPONSE_BYTES = 1024 * 1024;
 
 const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/;
 
-import type { UpdateState } from '../shared/ipc.js';
+import type { UpdateDownload, UpdateLink, UpdateState } from '../shared/ipc.js';
+import type { DownloadResult } from './update-download.js';
 
 export type { UpdateState };
 
@@ -110,14 +112,24 @@ export interface UpdateCheckerOptions {
   openExternal: (url: string) => void;
   /** Remembers the Settings switch. */
   saveEnabled: (enabled: boolean) => void;
+  /**
+   * Fetches the installer of `version` into Downloads and checks it. Without one, Download
+   * opens the installer's link in the browser, as before 0.1.11.
+   */
+  downloadInstaller?: (version: string, onProgress: (received: number, total: number | null) => void) => Promise<DownloadResult>;
+  /** Opens the saved installer: the system's own handler, never run from here. */
+  openFile?: (path: string) => void;
   setTimer?: (run: () => void, ms: number) => { cancel(): void };
 }
 
 export interface UpdateChecker {
   state(): UpdateState;
   setEnabled(enabled: boolean): void;
-  /** Opens the newer release's page, or its installer for this platform. No-op when none. */
-  open(which: 'notes' | 'download'): void;
+  /**
+   * Acts on one word from the notice: the release page, fetching the installer, opening the
+   * saved one, or the installer's link in the browser. No-op when there is no newer version.
+   */
+  open(which: UpdateLink): void;
   /**
    * Runs one check now; never rejects. `manual` (Help → Check for Updates…) checks even with
    * the automatic check switched off: the user asked, this once.
@@ -137,6 +149,9 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
   const setTimer = options.setTimer ?? defaultTimer;
   let enabled = options.enabled;
   let available: string | null = null;
+  let download: UpdateDownload = { phase: 'idle' };
+  /** Where the checked installer of `available` was saved. Kept here; the page gets only its name. */
+  let savedPath: string | null = null;
   let timer: { cancel(): void } | null = null;
   let running = false;
 
@@ -162,13 +177,47 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
     const next = isNewer(latest, options.currentVersion) ? latest : null;
     if (next !== available) {
       available = next;
+      // What was fetched belongs to the old answer. One still running finishes into nothing.
+      download = { phase: 'idle' };
+      savedPath = null;
       options.onChange();
     }
     return next === null ? 'current' : 'newer';
   }
 
+  function startDownload(fetchInstaller: NonNullable<UpdateCheckerOptions['downloadInstaller']>, version: string): void {
+    download = { phase: 'downloading', percent: null };
+    options.onChange();
+    let shown: number | null = null;
+    void fetchInstaller(version, (received, total) => {
+      if (available !== version) {
+        return;
+      }
+      const percent = total === null ? null : Math.min(100, Math.floor((received / total) * 100));
+      // One notice a percent, not one a chunk: the window redraws on each.
+      if (percent !== shown) {
+        shown = percent;
+        download = { phase: 'downloading', percent };
+        options.onChange();
+      }
+    })
+      .catch((): DownloadResult => ({ ok: false, reason: 'disk' }))
+      .then((result) => {
+        if (available !== version) {
+          return;
+        }
+        if (result.ok) {
+          savedPath = result.path;
+          download = { phase: 'ready', fileName: result.fileName };
+        } else {
+          download = { phase: 'failed', reason: result.reason };
+        }
+        options.onChange();
+      });
+  }
+
   return {
-    state: () => ({ enabled, available }),
+    state: () => ({ enabled, available, download }),
     setEnabled(value) {
       if (value === enabled) {
         return;
@@ -177,6 +226,8 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
       options.saveEnabled(value);
       if (!enabled && available !== null) {
         available = null;
+        download = { phase: 'idle' };
+        savedPath = null;
         options.onChange();
       }
       schedule(enabled ? 0 : CHECK_INTERVAL_MS);
@@ -185,9 +236,29 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
       if (available === null) {
         return;
       }
-      options.openExternal(
-        which === 'notes' ? releasePageUrl(available) : downloadUrl(available, options.platform, options.arch),
-      );
+      if (which === 'notes') {
+        options.openExternal(releasePageUrl(available));
+        return;
+      }
+      if (which === 'browser' || (which === 'download' && options.downloadInstaller === undefined)) {
+        options.openExternal(downloadUrl(available, options.platform, options.arch));
+        return;
+      }
+      if (which === 'open') {
+        if (download.phase === 'ready' && savedPath !== null) {
+          options.openFile?.(savedPath);
+        }
+        return;
+      }
+      // Download: once at a time; once saved, clicking again opens it rather than fetching twice.
+      if (download.phase === 'downloading') {
+        return;
+      }
+      if (download.phase === 'ready' && savedPath !== null) {
+        options.openFile?.(savedPath);
+        return;
+      }
+      startDownload(options.downloadInstaller!, available);
     },
     checkNow,
     start() {

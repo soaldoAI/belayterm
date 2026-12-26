@@ -131,14 +131,14 @@ describe('writing to ~/.ssh: one module, appends and two staged rewrites, always
   it('lets only two files in main import anything that writes: preferences, and host-files', () => {
     const importers = mainSources
       .filter((file) =>
-        [...file.code.matchAll(/import\s*\{([^}]*)\}\s*from\s*'node:fs(\/promises)?'/g)].some((match) =>
+        [...file.code.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]node:fs(\/promises)?['"]/g)].some((match) =>
           WRITERS.test(match[1] ?? ''),
         ),
       )
       .map((file) => file.rel);
     expect(importers.sort()).toEqual(['src/main/appearance.ts', 'src/main/host-files.ts']);
     for (const file of mainSources) {
-      expect(/import\s+\*\s+as\s+\w+\s+from\s+'node:fs|require\(\s*'(node:)?fs/.test(file.code), file.rel).toBe(false);
+      expect(/import\s+\*\s+as\s+\w+\s+from\s+['"]node:fs|require\(\s*['"](node:)?fs/.test(file.code), file.rel).toBe(false);
     }
   });
 

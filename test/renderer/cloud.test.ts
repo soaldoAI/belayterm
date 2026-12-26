@@ -108,7 +108,7 @@ function install(hosts: HostSummary[]): Harness {
     settings: {
       getAppearance: () => Promise.resolve('dark'),
       setAppearance: () => Promise.resolve(),
-      getUpdates: () => Promise.resolve({ enabled: false, available: null }),
+      getUpdates: () => Promise.resolve({ enabled: false, available: null, download: { phase: 'idle' as const } }),
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current', available: null }),

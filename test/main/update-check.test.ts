@@ -125,7 +125,7 @@ describe('the checker', () => {
     const h = harness();
     await h.checker.checkNow();
     expect(h.fetched).toEqual([LATEST_RELEASE_API]);
-    expect(h.checker.state()).toEqual({ enabled: true, available: '0.1.5' });
+    expect(h.checker.state()).toEqual({ enabled: true, available: '0.1.5', download: { phase: 'idle' } });
     expect(h.changes()).toBe(1);
     await h.checker.checkNow();
     expect(h.changes()).toBe(1);
@@ -174,7 +174,7 @@ describe('the checker', () => {
     expect(h.checker.state().available).toBe('0.1.5');
     h.checker.setEnabled(false);
     expect(h.saved).toEqual([true, false]);
-    expect(h.checker.state()).toEqual({ enabled: false, available: null });
+    expect(h.checker.state()).toEqual({ enabled: false, available: null, download: { phase: 'idle' } });
   });
 
   it('answers what it found, and checks once when asked by hand even while switched off', async () => {
@@ -205,6 +205,104 @@ describe('the checker', () => {
 
 // 0.1.9: a private repository (or none released yet) answered "could not reach GitHub, check
 // your internet", sending the user to look for a fault they did not have.
+describe('downloading in the app', () => {
+  type Fetch = NonNullable<UpdateCheckerOptions['downloadInstaller']>;
+  function withDownload(): {
+    h: ReturnType<typeof harness>;
+    files: string[];
+    asked: string[];
+    finish: (result: Awaited<ReturnType<Fetch>>) => void;
+    progress: (received: number, total: number | null) => void;
+  } {
+    const files: string[] = [];
+    const asked: string[] = [];
+    let finish: (result: Awaited<ReturnType<Fetch>>) => void = () => undefined;
+    let progress: (received: number, total: number | null) => void = () => undefined;
+    const h = harness({
+      downloadInstaller: (version, onProgress) => {
+        asked.push(version);
+        progress = onProgress;
+        return new Promise((resolve) => (finish = resolve));
+      },
+      openFile: (path) => files.push(path),
+    });
+    return { h, files, asked, finish: (result) => finish(result), progress: (r, t) => progress(r, t) };
+  }
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('fetches the installer itself instead of opening the browser, once at a time', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    d.h.checker.open('download');
+    expect(d.asked).toEqual(['0.1.5']);
+    expect(d.h.opened).toEqual([]);
+    expect(d.h.checker.state().download).toEqual({ phase: 'downloading', percent: null });
+  });
+
+  it('reports progress a percent at a time, not a chunk at a time', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    const before = d.h.changes();
+    d.progress(10, 1000);
+    d.progress(11, 1000);
+    d.progress(500, 1000);
+    expect(d.h.checker.state().download).toEqual({ phase: 'downloading', percent: 50 });
+    expect(d.h.changes() - before).toBe(2);
+  });
+
+  it('gives the page the file name only, and opens the saved file on the next click', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    d.finish({ ok: true, path: '/home/alice/Downloads/belayterm-0.1.5-mac-arm64.dmg', fileName: 'belayterm-0.1.5-mac-arm64.dmg' });
+    await flush();
+    expect(d.h.checker.state().download).toEqual({ phase: 'ready', fileName: 'belayterm-0.1.5-mac-arm64.dmg' });
+    expect(JSON.stringify(d.h.checker.state())).not.toContain('/home/alice');
+    d.h.checker.open('open');
+    d.h.checker.open('download');
+    expect(d.files).toEqual(['/home/alice/Downloads/belayterm-0.1.5-mac-arm64.dmg', '/home/alice/Downloads/belayterm-0.1.5-mac-arm64.dmg']);
+    expect(d.asked).toHaveLength(1);
+  });
+
+  it('opens nothing before a file is saved', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('open');
+    d.h.checker.open('download');
+    d.h.checker.open('open');
+    expect(d.files).toEqual([]);
+  });
+
+  it('says why it failed, lets the user try again, or use the browser instead', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    d.finish({ ok: false, reason: 'checksum' });
+    await flush();
+    expect(d.h.checker.state().download).toEqual({ phase: 'failed', reason: 'checksum' });
+    d.h.checker.open('browser');
+    expect(d.h.opened).toEqual([`${HOME}/releases/download/v0.1.5/belayterm-mac-arm64.dmg`]);
+    d.h.checker.open('download');
+    expect(d.asked).toEqual(['0.1.5', '0.1.5']);
+  });
+
+  it('forgets a download when a newer version is announced, and ignores the old one finishing', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    d.h.answer(release('v0.1.6'));
+    await d.h.checker.checkNow();
+    expect(d.h.checker.state()).toEqual({ enabled: true, available: '0.1.6', download: { phase: 'idle' } });
+    d.finish({ ok: true, path: '/home/alice/Downloads/belayterm-0.1.5-mac-arm64.dmg', fileName: 'belayterm-0.1.5-mac-arm64.dmg' });
+    await flush();
+    expect(d.h.checker.state().download).toEqual({ phase: 'idle' });
+    d.h.checker.open('open');
+    expect(d.files).toEqual([]);
+  });
+});
+
 describe('no public release', () => {
   it('is told apart from a network failure, and announces nothing', async () => {
     const h = harness();

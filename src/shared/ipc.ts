@@ -317,7 +317,28 @@ export interface UpdateState {
   enabled: boolean;
   /** A newer version, x.y.z, or null. */
   available: string | null;
+  /** The installer of `available`, being fetched by main into the Downloads folder (update-download.ts). */
+  download: UpdateDownload;
 }
+
+/** Why fetching the installer stopped short. Every one leaves no file behind. */
+export type UpdateDownloadFailure =
+  /** No answer, a dropped connection, or GitHub answered with an error. */
+  | 'network'
+  /** The file did not match the release's SHA256SUMS.txt, or the release lists no sum for it. */
+  | 'checksum'
+  /** Far larger than any installer, or GitHub sent it from a host it never uses. */
+  | 'refused'
+  /** It could not be saved in the Downloads folder. */
+  | 'disk';
+
+export type UpdateDownload =
+  | { phase: 'idle' }
+  /** `percent` is null when GitHub does not say how large the file is. */
+  | { phase: 'downloading'; percent: number | null }
+  /** Saved and checked. The file's name only, never a path: the page has no use for one. */
+  | { phase: 'ready'; fileName: string }
+  | { phase: 'failed'; reason: UpdateDownloadFailure };
 
 /** What asking once, by hand, found: a newer version, nothing newer, or no answer. */
 export interface UpdateCheckResult {
@@ -327,7 +348,12 @@ export interface UpdateCheckResult {
   available: string | null;
 }
 
-export const UPDATE_LINKS = ['notes', 'download'] as const;
+/**
+ * The words the update notice may send. `download` fetches the installer in main; `open`
+ * opens the one it saved; `browser` hands the installer's link to the browser instead, for
+ * when fetching it here failed.
+ */
+export const UPDATE_LINKS = ['notes', 'download', 'open', 'browser'] as const;
 export type UpdateLink = (typeof UPDATE_LINKS)[number];
 
 export const APPEARANCES: readonly Appearance[] = ['system', 'light', 'dark'];
@@ -720,7 +746,11 @@ export interface BelaytermApi {
     getUpdates(): Promise<UpdateState>;
     /** Rejects unless `enabled` is a boolean. */
     setUpdateCheck(enabled: boolean): Promise<void>;
-    /** Opens the newer release's notes or its installer in the browser. Rejects any other word. */
+    /**
+     * `notes` opens the release page; `download` fetches the installer into Downloads and
+     * checks it; `open` opens what was saved; `browser` opens the installer's link instead.
+     * Rejects any other word.
+     */
     openUpdate(which: UpdateLink): Promise<void>;
     /** Asks GitHub for the latest release now, even with the daily check off. Takes nothing. */
     checkUpdates(): Promise<UpdateCheckResult>;

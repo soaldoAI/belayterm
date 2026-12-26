@@ -89,7 +89,7 @@ function install(): Harness {
     setCalls: [],
     getCalls: 0,
     mainAppearance: 'dark',
-    mainUpdates: { enabled: true, available: null },
+    mainUpdates: { enabled: true, available: null, download: { phase: 'idle' } },
     updateSwitches: [],
     updateOpens: [],
     checkResult: { outcome: 'current', available: null },
@@ -192,7 +192,7 @@ function install(): Harness {
       getUpdates: () => Promise.resolve(structuredClone(h.mainUpdates)),
       setUpdateCheck: (...args: unknown[]) => {
         h.updateSwitches.push(args);
-        h.mainUpdates = { enabled: args[0] as boolean, available: null };
+        h.mainUpdates = { enabled: args[0] as boolean, available: null, download: { phase: 'idle' } };
         return Promise.resolve();
       },
       openUpdate: (...args: unknown[]) => {
@@ -527,7 +527,7 @@ describe('the update notice', () => {
     [...notice()!.querySelectorAll('button')].find((candidate) => candidate.textContent === label)!;
 
   async function announce(version: string): Promise<void> {
-    harness.mainUpdates = { enabled: true, available: version };
+    harness.mainUpdates = { enabled: true, available: version, download: { phase: 'idle' } };
     harness.menu('menu:updatesChanged');
     await settle();
   }
@@ -547,6 +547,43 @@ describe('the update notice', () => {
     act(() => button("What's new").click());
     await settle();
     expect(harness.updateOpens).toEqual([['download'], ['notes']]);
+  });
+
+  async function downloadIs(version: string, download: UpdateState['download']): Promise<void> {
+    harness.mainUpdates = { enabled: true, available: version, download };
+    harness.menu('menu:updatesChanged');
+    await settle();
+  }
+
+  it('shows the download under way, then offers to open what main saved', async () => {
+    await downloadIs('0.1.11', { phase: 'downloading', percent: 42 });
+    expect(notice()?.textContent).toContain('Downloading belayterm 0.1.11 — 42%');
+    expect(notice()?.querySelector('progress')?.value).toBe(42);
+    await downloadIs('0.1.11', { phase: 'ready', fileName: 'belayterm-0.1.11-mac-arm64.dmg' });
+    expect(notice()?.textContent).toContain('belayterm-0.1.11-mac-arm64.dmg');
+    act(() => button('Open installer').click());
+    await settle();
+    expect(harness.updateOpens).toEqual([['open']]);
+  });
+
+  it('says why a download failed, and offers to try again or use the browser', async () => {
+    await downloadIs('0.1.11', { phase: 'failed', reason: 'checksum' });
+    expect(notice()?.textContent).toContain("did not match the release's checksum");
+    act(() => button('Try again').click());
+    act(() => button('Use the browser').click());
+    await settle();
+    expect(harness.updateOpens).toEqual([['download'], ['browser']]);
+  });
+
+  // Main reports every percent; each report must not undo the user's Later.
+  it('stays hidden after Later while the download runs, and comes back once it is saved', async () => {
+    await downloadIs('0.1.11', { phase: 'downloading', percent: 10 });
+    act(() => button('Later').click());
+    expect(notice()).toBeNull();
+    await downloadIs('0.1.11', { phase: 'downloading', percent: 11 });
+    expect(notice()).toBeNull();
+    await downloadIs('0.1.11', { phase: 'ready', fileName: 'belayterm-0.1.11-mac-arm64.dmg' });
+    expect(notice()).not.toBeNull();
   });
 
   it('hides on Later, and comes back for a newer version', async () => {
@@ -597,7 +634,7 @@ describe('About: is there a newer version?', () => {
   });
 
   it('shows a version main already found without asking GitHub again', async () => {
-    harness.mainUpdates = { enabled: true, available: '0.1.8' };
+    harness.mainUpdates = { enabled: true, available: '0.1.8', download: { phase: 'idle' } };
     harness.menu('menu:updatesChanged');
     await settle();
     await openAbout();
@@ -625,7 +662,7 @@ describe('About: is there a newer version?', () => {
   });
 
   it('asks nobody by itself when the daily check is switched off: only on Check now', async () => {
-    harness.mainUpdates = { enabled: false, available: null };
+    harness.mainUpdates = { enabled: false, available: null, download: { phase: 'idle' } };
     harness.menu('menu:updatesChanged');
     await settle();
     await openAbout();
