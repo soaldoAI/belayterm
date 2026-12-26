@@ -712,9 +712,9 @@ describe('the sidebar order channels (RTM F-12c)', () => {
 
 describe('the update notice channels', () => {
   it('reads the state, and switches the check off and on', () => {
-    expect(call('settings:getUpdates')).toEqual({ enabled: true, available: null });
+    expect(call('settings:getUpdates')).toEqual({ enabled: true, available: null, download: { phase: 'idle' } });
     expect(attempt('settings:setUpdateCheck', false).refused).toBe(false);
-    expect(call('settings:getUpdates')).toEqual({ enabled: false, available: null });
+    expect(call('settings:getUpdates')).toEqual({ enabled: false, available: null, download: { phase: 'idle' } });
     expect(attempt('settings:setUpdateCheck', true).refused).toBe(false);
   });
 
@@ -725,12 +725,14 @@ describe('the update notice channels', () => {
     },
   );
 
-  it('opens only by one of two words: a URL from the page is refused', () => {
-    expect(attempt('settings:openUpdate', 'download').refused).toBe(false);
-    expect(attempt('settings:openUpdate', 'notes').refused).toBe(false);
+  it('acts only on one of its four words: a URL or a path from the page is refused', () => {
+    for (const word of ['download', 'notes', 'open', 'browser']) {
+      expect(attempt('settings:openUpdate', word).refused, word).toBe(false);
+    }
     for (const value of [
       'https://evil.example.com/belayterm.dmg',
       'https://example.com/releases/belayterm.dmg',
+      '/Users/alice/Downloads/belayterm.dmg',
       'Download',
       '',
       null,

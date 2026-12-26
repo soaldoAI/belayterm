@@ -410,7 +410,10 @@ Passwords are not supported — keys through an agent only.
 - **No telemetry. No accounts. No cloud.** Logs never contain hostnames, usernames or IPs.
 - **One update check, and you can turn it off.** Every four hours belayterm asks GitHub for the
   number of the latest release, sending nothing about you or your hosts. If there is a newer
-  one, a notice offers **Download**; nothing installs by itself. About shows whether you are up to date. Switch it off in
+  one, a notice offers **Download**: belayterm saves that release's installer for your system
+  in your Downloads folder, checks it against the release's published SHA-256 sums, and deletes
+  it if it does not match. Nothing installs by itself: **Open installer** is your click. About
+  shows whether you are up to date. Switch it off in
   **Settings → Updates**, or check by hand with **Help → Check for Updates…**.
 
 Found a security problem? Please report it privately through GitHub's

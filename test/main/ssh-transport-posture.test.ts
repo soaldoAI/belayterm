@@ -121,24 +121,60 @@ describe('host key verification cannot be forgotten', () => {
  * with a backup"): rewriting one block of belayterm.conf, belayterm's own file. Pinned the same
  * way: a backup that can never replace a file, a staged copy, one rename over belayterm.conf.
  * ~/.ssh/config is still only ever prefixed with the Include, once; nothing is ever deleted.
+ *
+ * Extended with the owner's approval (2026-12-26, "yes add the downloader"): the in-app update
+ * download, main/update-download.ts, may write ONE file, the checked installer, in the user's
+ * Downloads folder and nowhere else. Pinned below, in its own describe: a `.part` created new
+ * beside it, renamed over only once its SHA-256 matched the release's sums. It touches no
+ * ~/.ssh file, and these SSH tests still hold every other module to reading only.
  */
+describe('the update download writes one checked installer, in Downloads, and nothing else (owner 2026-12-26)', () => {
+  const mainSources = readSources('src/main', ['.ts']);
+  const download = mainSources.find((file) => file.rel === 'src/main/update-download.ts')?.code ?? '';
+  const index = mainSources.find((file) => file.rel === 'src/main/index.ts')?.code ?? '';
+
+  it('imports only open, rename, rm and chmod, and touches only its .part and the final file', () => {
+    expect(download.match(/import\s*\{([^}]*)\}\s*from\s*['"]node:fs\/promises['"]/)?.[1]?.split(',').map((name) => name.trim()).filter(Boolean).sort()).toEqual(
+      ['chmod', 'open', 'rename', 'rm'],
+    );
+    expect(/from\s*['"]node:fs['"]/.test(download)).toBe(false);
+    const calls = [...download.matchAll(/\b(open|rename|rm|chmod)\(\s*([^,)]+)/g)].map((match) => `${match[1] ?? ''} ${(match[2] ?? '').trim()}`);
+    expect([...new Set(calls)].sort()).toEqual(['chmod partPath', 'open partPath', 'rename partPath', 'rm partPath']);
+    expect(/rename\(partPath, finalPath\)/.test(download)).toBe(true);
+  });
+
+  it('names its file from the given directory and a fixed name, and opens it new, never over one', () => {
+    expect(/const finalPath = join\(options\.directory, fileName\);/.test(download)).toBe(true);
+    expect(/const partPath = `\$\{finalPath\}\.part`;/.test(download)).toBe(true);
+    expect(/open\(partPath, "wx", 0o644\)/.test(download)).toBe(true);
+    // The version is part of the name: three numbers only, so no slash or `..` reaches it.
+    expect(download.includes('const PLAIN_VERSION = /^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$/;')).toBe(true);
+    expect(/if \(!PLAIN_VERSION\.test\(options\.version\)\)/.test(download)).toBe(true);
+  });
+
+  it('is given the Downloads folder by main, and no other', () => {
+    const directories = [...index.matchAll(/directory:\s*([^,\n]+)/g)].map((match) => (match[1] ?? '').trim());
+    expect(directories).toEqual(['app.getPath("downloads")']);
+  });
+});
+
 describe('writing to ~/.ssh: one module, appends and two staged rewrites, always after the user said yes', () => {
   const mainSources = readSources('src/main', ['.ts']);
   const hostFiles = mainSources.find((file) => file.rel === 'src/main/host-files.ts');
   const hostService = sshSources.find((file) => file.rel === 'src/main/ssh/host-service.ts');
   const WRITERS = /\b(writeFile|appendFile|createWriteStream|copyFile|rename|mkdir|truncate|unlink|rm|rmdir|chmod|chown|symlink|link|cp)(Sync)?\b/;
 
-  it('lets only two files in main import anything that writes: preferences, and host-files', () => {
+  it('lets only three files in main import anything that writes: preferences, host-files and the update download', () => {
     const importers = mainSources
       .filter((file) =>
-        [...file.code.matchAll(/import\s*\{([^}]*)\}\s*from\s*'node:fs(\/promises)?'/g)].some((match) =>
+        [...file.code.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]node:fs(\/promises)?['"]/g)].some((match) =>
           WRITERS.test(match[1] ?? ''),
         ),
       )
       .map((file) => file.rel);
-    expect(importers.sort()).toEqual(['src/main/appearance.ts', 'src/main/host-files.ts']);
+    expect(importers.sort()).toEqual(['src/main/appearance.ts', 'src/main/host-files.ts', 'src/main/update-download.ts']);
     for (const file of mainSources) {
-      expect(/import\s+\*\s+as\s+\w+\s+from\s+'node:fs|require\(\s*'(node:)?fs/.test(file.code), file.rel).toBe(false);
+      expect(/import\s+\*\s+as\s+\w+\s+from\s+['"]node:fs|require\(\s*['"](node:)?fs/.test(file.code), file.rel).toBe(false);
     }
   });
 
