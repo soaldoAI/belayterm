@@ -329,3 +329,14 @@ describe('on Windows', () => {
     expect(mac.made[0]?.options.useConptyDll).toBeUndefined();
   });
 });
+
+describe.skipIf(process.platform === 'win32')('node-pty as installed', () => {
+  // Regression: node-pty 1.1.0 ships spawn-helper without its execute bit, and every shell on
+  // macOS failed to start ("posix_spawnp failed"). scripts/node-pty-helper.mjs fixes it.
+  it('has an executable macOS spawn-helper, so a Mac can start a shell', async () => {
+    const { statSync } = await import('node:fs');
+    for (const arch of ['darwin-arm64', 'darwin-x64']) {
+      expect(statSync(`node_modules/node-pty/prebuilds/${arch}/spawn-helper`).mode & 0o111).toBe(0o111);
+    }
+  });
+});
