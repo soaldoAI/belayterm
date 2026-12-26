@@ -141,7 +141,10 @@ describe('the name and the path', () => {
   });
 });
 
-describe('the save script, run by a real sh', () => {
+// The script runs on the remote host, which is always a POSIX shell; a Windows runner has no
+// /bin/sh to try it with (CI failed with spawnSync /bin/sh ENOENT after 0.1.10). The real-sshd
+// integration test covers it end to end.
+describe.skipIf(process.platform === 'win32')('the save script, run by a real sh', () => {
   const home = mkdtempSync(join(tmpdir(), 'belayterm-paste-'));
   afterAll(() => rmSync(home, { recursive: true, force: true }));
   const name = 'paste-20261226-090507-0a1b2c3d';
