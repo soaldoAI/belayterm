@@ -46,6 +46,9 @@ export const EXPECTED_CHANNELS = [
   'hosts:list',
   // Which hosts to show (0.1.10, RTM F-12): { all: true } or { aliases }. Writes only preferences.
   'hosts:setShown',
+  // RTM F-12c. Listed host ids only, and a boolean. Writes belayterm's own preferences.
+  'hosts:setOrder',
+  'hosts:setConnectedFirst',
   'hosts:connect',
   'hosts:disconnect',
   // Add host and trust on first use (2026-12-23). A NewHost's fields (never config text; main
@@ -174,6 +177,8 @@ export const EXPECTED_ATTACHED_WINDOW_KEYS = ['id', 'index', 'name', 'active', '
 export const EXPECTED_HOSTS_KEYS = [
   'list',
   'setShown',
+  'setOrder',
+  'setConnectedFirst',
   'connect',
   'disconnect',
   'onState',

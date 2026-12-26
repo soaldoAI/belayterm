@@ -40,7 +40,8 @@
  * Toggle Sidebar.
  */
 @media (max-width: 60rem) {
-  .bt-app {
+  /* Only the usual width: a width the user dragged to is theirs (RTM F-12c). */
+  .bt-app:not([data-sidebar-width='custom']) {
     grid-template-columns: 13.5rem minmax(0, 1fr);
   }
 }

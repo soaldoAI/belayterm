@@ -406,3 +406,20 @@
 .bt-tree__cloud .bt-tree__reason {
   padding-left: 0;
 }
+
+/* "Connected first" (RTM F-12c): a line where the hosts not connected begin. */
+.bt-tree__host[data-group-start='not-connected'] {
+  border-top: 1px solid var(--bt-border);
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+}
+
+.bt-connected-first {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.bt-connected-first[aria-pressed='true'] {
+  color: var(--bt-accent);
+  font-weight: 600;
+}

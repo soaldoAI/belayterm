@@ -19,8 +19,8 @@
  * once. An unanswered request is a window the user cannot close.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, JSX } from 'react';
 import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, UpdateState } from '../shared/ipc';
 import {
   attachCalls,
@@ -63,6 +63,7 @@ import { isHostKeyAlarm } from './hostStatus';
 import { TerminalFeed } from './terminal/feed';
 import { documentTokenReader, terminalTheme } from './terminal/theme';
 import type { CloseChoice, CloseResolution, CloseTarget, Host, TmuxSession, TmuxWindow } from './types';
+import { loadSidebarWidth, saveSidebarWidth, SidebarResizer } from './components/SidebarResizer';
 import './App.css';
 
 /** The skip link's target, and the tab strip's `aria-controls`. */
@@ -196,7 +197,7 @@ export function App(): JSX.Element {
    * and an alert that replaced it would leave the window unable to close.
    */
   const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
-  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud } = useHosts((event) => {
+  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud, connectedFirst, chooseOrder, chooseConnectedFirst } = useHosts((event) => {
     if (isHostKeyAlarm(event.reason)) {
       setHostKeyAlertId(event.id);
     }
@@ -212,6 +213,7 @@ export function App(): JSX.Element {
   });
   /** The hosts the user chose to show (RTM F-12); Settings still lists them all. */
   const shownHosts = useMemo(() => hosts.filter((host) => host.shown), [hosts]);
+  const allHostIds = useMemo(() => hosts.map((host) => host.id), [hosts]);
   // RTM F-65: switched-on cloud servers, shown or not, so Settings and the sidebar agree.
   const cloud = useCloud(hosts);
   /**
@@ -257,6 +259,12 @@ export function App(): JSX.Element {
   const [askBeforeDetach, setAskBeforeDetach] = useState(true);
   /** View → Toggle Sidebar. Only ever changed by that command; nothing collapses on its own. */
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  /** RTM F-12c: the Hosts column's width as the user dragged it; null is the usual width. */
+  const [sidebarWidth, setSidebarWidth] = useState<number | null>(loadSidebarWidth);
+  const resizeSidebar = useCallback((px: number | null): void => {
+    setSidebarWidth(px);
+    saveSidebarWidth(px);
+  }, []);
 
   /**
    * Guards the "answer exactly once" invariant. A ref, not state: the answer must go out on
@@ -882,7 +890,12 @@ export function App(): JSX.Element {
   const askHostChoice = listStatus.status === 'ready' && listStatus.choice === 'unset' && hosts.length > 0 && dialog === null;
 
   return (
-    <div className="bt-app" data-sidebar={sidebarVisible ? 'visible' : 'hidden'}>
+    <div
+      className="bt-app"
+      data-sidebar={sidebarVisible ? 'visible' : 'hidden'}
+      data-sidebar-width={sidebarWidth === null ? 'usual' : 'custom'}
+      style={sidebarWidth === null ? undefined : ({ '--bt-sidebar-width': `${String(sidebarWidth)}px` } as CSSProperties)}
+    >
       <a className="bt-skip-link" href={`#${TERMINAL_PANEL_ID}`}>
         Skip to terminal
       </a>
@@ -910,7 +923,12 @@ export function App(): JSX.Element {
         onTrustHost={trustHost}
         trustNotes={trustNotes}
         cloud={cloud}
+        connectedFirst={connectedFirst}
+        onSetConnectedFirst={(on) => void chooseConnectedFirst(on)}
+        onSaveOrder={(ids) => void chooseOrder(ids)}
+        allHostIds={allHostIds}
       />
+      <SidebarResizer width={sidebarWidth} onResize={resizeSidebar} />
 
       <main className="bt-main">
         <SessionHeader

@@ -44,7 +44,7 @@ function install(): void {
     trusts: [],
     addAnswer: { ok: true, backup: true },
     parseAnswer: { ok: false, problem: 'not set' },
-    list: { configProblem: null, choice: 'all', hosts: [] },
+    list: { configProblem: null, choice: 'all', connectedFirst: false, hosts: [] },
   };
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
@@ -52,6 +52,8 @@ function install(): void {
     onMenuCommand: () => () => undefined,
     hosts: {
       list: () => Promise.resolve(structuredClone(main.list)),
+      setOrder: () => Promise.reject(new Error('not in this test')),
+      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
       setShown: () => Promise.resolve(structuredClone(main.list)),
       connect: () => Promise.resolve(),
       disconnect: () => Promise.resolve(),
@@ -95,7 +97,7 @@ function install(): void {
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
@@ -289,7 +291,7 @@ describe('a server not seen before', () => {
   it('offers "Check identity and trust…", which looks the key up then hands main back its fingerprint', async () => {
     main.list = {
       configProblem: null,
-      choice: 'all',
+      choice: 'all', connectedFirst: false,
       hosts: [
         {
           id: 'new-box',

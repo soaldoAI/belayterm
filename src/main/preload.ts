@@ -166,6 +166,8 @@ const api: BelaytermApi = {
   hosts: {
     list: () => invoke('hosts:list') as Promise<HostList>,
     setShown: (choice: HostChoice) => invoke('hosts:setShown', choice) as Promise<HostList>,
+    setOrder: (ids: string[]) => invoke('hosts:setOrder', ids) as Promise<HostList>,
+    setConnectedFirst: (on: boolean) => invoke('hosts:setConnectedFirst', on) as Promise<HostList>,
     /*
      * An id and nothing else. The renderer has no way to say WHERE to connect — no address,
      * port, user or command crosses this bridge in either function.

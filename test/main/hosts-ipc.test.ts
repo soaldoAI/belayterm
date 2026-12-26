@@ -690,6 +690,26 @@ describe('adding a host and trusting a key: what the page may send', () => {
   });
 });
 
+describe('the sidebar order channels (RTM F-12c)', () => {
+  it('takes distinct listed host ids for the order, and a boolean for "Connected first"', async () => {
+    const ids = (await list()).hosts.map((host) => host.id);
+    const first = ids[0] ?? '';
+    expect(attempt('hosts:setOrder').refused).toBe(true);
+    expect(attempt('hosts:setOrder', first).refused).toBe(true);
+    expect(attempt('hosts:setOrder', [first, first]).refused).toBe(true);
+    expect(attempt('hosts:setOrder', ['not-a-host']).refused).toBe(true);
+    expect(attempt('hosts:setOrder', [{ id: first }]).refused).toBe(true);
+    expect(attempt('hosts:setOrder', ids, ids).refused).toBe(true);
+    const after = (await call('hosts:setOrder', [...ids].reverse())) as { hosts: { id: string }[] };
+    expect(after.hosts.map((host) => host.id)).toEqual([...ids].reverse());
+
+    expect(attempt('hosts:setConnectedFirst').refused).toBe(true);
+    expect(attempt('hosts:setConnectedFirst', 'yes').refused).toBe(true);
+    expect(attempt('hosts:setConnectedFirst', 1).refused).toBe(true);
+    expect(((await call('hosts:setConnectedFirst', true)) as { connectedFirst: boolean }).connectedFirst).toBe(true);
+  });
+});
+
 describe('the update notice channels', () => {
   it('reads the state, and switches the check off and on', () => {
     expect(call('settings:getUpdates')).toEqual({ enabled: true, available: null });

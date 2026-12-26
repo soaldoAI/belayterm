@@ -42,7 +42,7 @@ import {
   type UpdateState,
 } from '../../shared/ipc.js';
 import { AttachmentRegistry } from '../attachments.js';
-import { parseHostChoice } from '../host-choice.js';
+import { MAX_CHOSEN_HOSTS, parseHostChoice } from '../host-choice.js';
 import type { Attachment } from '../tmux/attachment.js';
 import { isWindowName } from '../tmux/control-commands.js';
 import { MAX_INPUT_BYTES } from '../tmux/attachment.js';
@@ -258,6 +258,37 @@ function listedHostId(channel: IpcChannel, args: readonly unknown[]): string {
     throw new Error(`IPC rejected: ${channel} expects the id of a host returned by hosts:list`);
   }
   return id;
+}
+
+/**
+ * RTM F-12c: the sidebar order. Exactly one array of distinct listed host ids, and nothing
+ * else: no alias main has not handed out reaches the preferences file.
+ */
+function handleSetOrder(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+  assertTrustedSender(event);
+  assertArgumentCount('hosts:setOrder', args, 1);
+  const ids = args[0];
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_CHOSEN_HOSTS ||
+    new Set(ids).size !== ids.length ||
+    !ids.every((id) => {
+      const parsed = parseHostId(id);
+      return parsed !== null && hostService().knows(parsed);
+    })
+  ) {
+    throw new Error('IPC rejected: hosts:setOrder expects distinct ids of hosts returned by hosts:list');
+  }
+  return hostService().setOrder(ids as string[]);
+}
+
+function handleSetConnectedFirst(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+  assertTrustedSender(event);
+  assertArgumentCount('hosts:setConnectedFirst', args, 1);
+  if (typeof args[0] !== 'boolean') {
+    throw new Error('IPC rejected: hosts:setConnectedFirst expects a boolean');
+  }
+  return hostService().setConnectedFirst(args[0]);
 }
 
 function handleConnectHost(event: IpcMainInvokeEvent, ...args: unknown[]): void {
@@ -649,6 +680,8 @@ const INVOKE_HANDLERS = {
   'window:setSessionMenu': handleSetSessionMenu,
   'hosts:list': handleListHosts,
   'hosts:setShown': handleSetShown,
+  'hosts:setOrder': handleSetOrder,
+  'hosts:setConnectedFirst': handleSetConnectedFirst,
   'hosts:connect': handleConnectHost,
   'hosts:disconnect': handleDisconnectHost,
   'hosts:previewNew': handlePreviewNewHost,

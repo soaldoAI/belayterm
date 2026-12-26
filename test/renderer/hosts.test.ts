@@ -469,7 +469,7 @@ function installBridge(list: HostList): Bridge {
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
@@ -511,6 +511,17 @@ function installBridge(list: HostList): Bridge {
         bridge.calls.push({ method: 'list', args });
         return Promise.resolve(structuredClone(list));
       },
+      // RTM F-12c: as main does, the list comes back in the order asked for.
+      setOrder: (ids: string[]) => {
+        bridge.calls.push({ method: 'setOrder', args: [ids] });
+        list = { ...list, hosts: ids.map((id) => list.hosts.find((host) => host.id === id)).filter((host) => host !== undefined) };
+        return Promise.resolve(structuredClone(list));
+      },
+      setConnectedFirst: (on: boolean) => {
+        bridge.calls.push({ method: 'setConnectedFirst', args: [on] });
+        list = { ...list, connectedFirst: on };
+        return Promise.resolve(structuredClone(list));
+      },
       setShown: (choice) => {
         bridge.calls.push({ method: 'setShown', args: [choice] });
         list = applyChoice(list, choice);
@@ -546,7 +557,7 @@ async function renderApp(): Promise<void> {
 
 // RTM F-12 (owner, 2026-12-23): on first start, show all hosts or choose; changeable later.
 describe('choosing which hosts to show', () => {
-  const unanswered: HostList = { configProblem: null, choice: 'unset', hosts: [summary('web'), summary('db')] };
+  const unanswered: HostList = { configProblem: null, choice: 'unset', connectedFirst: false, hosts: [summary('web'), summary('db')] };
   const sidebarHosts = (): string[] =>
     [...container.querySelectorAll('.bt-tree__host > .bt-tree__row .bt-tree__name')].map((node) => node.textContent ?? '');
   const dialogButton = (label: string): HTMLButtonElement | undefined =>
@@ -581,7 +592,7 @@ describe('choosing which hosts to show', () => {
   });
 
   it('does not ask once answered, or when there are no hosts to ask about', async () => {
-    installBridge({ ...unanswered, choice: 'chosen', hosts: [summary('web'), summary('db', { shown: false })] });
+    installBridge({ ...unanswered, choice: 'chosen', connectedFirst: false, hosts: [summary('web'), summary('db', { shown: false })] });
     await renderApp();
     expect(document.querySelector('.bt-dialog')).toBeNull();
     expect(sidebarHosts()).toEqual(['web']);
@@ -593,14 +604,14 @@ describe('choosing which hosts to show', () => {
   });
 
   it('says where to change it when every host is hidden, rather than "no hosts"', async () => {
-    installBridge({ configProblem: null, choice: 'chosen', hosts: [summary('web', { shown: false })] });
+    installBridge({ configProblem: null, choice: 'chosen', connectedFirst: false, hosts: [summary('web', { shown: false })] });
     await renderApp();
     expect(container.textContent).toContain('Every host in ~/.ssh/config is hidden');
   });
 });
 
 describe('the app, against the bridge', () => {
-  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('db')] };
+  const list: HostList = { configProblem: null, choice: 'all', connectedFirst: false, hosts: [summary('web'), summary('db')] };
 
   it('lists the hosts main returns, in the order main returns them', async () => {
     const bridge = installBridge(list);
@@ -613,14 +624,14 @@ describe('the app, against the bridge', () => {
   });
 
   it('shows no invented hosts: with nothing from main there is nothing in the list', async () => {
-    installBridge({ configProblem: null, choice: 'all', hosts: [] });
+    installBridge({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] });
     await renderApp();
     expect(container.querySelectorAll('.bt-tree__host')).toHaveLength(0);
     expect(container.querySelector('.bt-tree__empty')?.textContent).toContain('~/.ssh/config');
   });
 
   it('explains a config that was refused for its permissions', async () => {
-    installBridge({ configProblem: 'unsafe-permissions', choice: 'all', hosts: [] });
+    installBridge({ configProblem: 'unsafe-permissions', choice: 'all', connectedFirst: false, hosts: [] });
     await renderApp();
     expect(container.querySelector('.bt-tree__empty')?.textContent).toContain('writable by other users');
   });
@@ -651,7 +662,7 @@ describe('the app, against the bridge', () => {
   });
 
   it('asks main to disconnect with the host id and nothing else', async () => {
-    const bridge = installBridge({ configProblem: null, choice: 'all', hosts: [summary('web', { state: 'connected' })] });
+    const bridge = installBridge({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [summary('web', { state: 'connected' })] });
     await renderApp();
     press(row('web'), 'Delete');
     expect(bridge.calls.at(-1)).toEqual({ method: 'disconnect', args: ['web'] });
@@ -668,7 +679,7 @@ describe('the app, against the bridge', () => {
 });
 
 describe('a changed host key', () => {
-  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('inner')] };
+  const list: HostList = { configProblem: null, choice: 'all', connectedFirst: false, hosts: [summary('web'), summary('inner')] };
 
   it('raises a blocking alert that names the host', async () => {
     const bridge = installBridge(list);
@@ -721,7 +732,7 @@ describe('a changed host key', () => {
 });
 
 describe('tmux sessions (phase 3)', () => {
-  const list: HostList = { configProblem: null, choice: 'all', hosts: [summary('web'), summary('db')] };
+  const list: HostList = { configProblem: null, choice: 'all', connectedFirst: false, hosts: [summary('web'), summary('db')] };
   const session = (
     id: string,
     name: string,
@@ -1064,6 +1075,9 @@ describe('tmux sessions (phase 3)', () => {
         ['New session with a name…', false],
         ['Refresh sessions', false],
         ['Disconnect', false],
+        // RTM F-12c: the top host can only go down.
+        ['Move up', true],
+        ['Move down', false],
       ]);
       await act(async () => {
         items[3]?.click();
@@ -1217,5 +1231,108 @@ describe('tmux sessions (phase 3)', () => {
       ]);
       // test/renderer/attach.test.ts follows it from here.
     });
+  });
+});
+
+describe('the sidebar order (RTM F-12c)', () => {
+  const list: HostList = {
+    configProblem: null,
+    choice: 'all',
+    connectedFirst: false,
+    hosts: [summary('web'), summary('db'), summary('build')],
+  };
+  const drawnNames = (): string[] =>
+    [...container.querySelectorAll('.bt-tree__host > .bt-tree__row .bt-tree__name, .bt-tree__host .bt-tree__name')]
+      .filter((node) => node.closest('.bt-tree__session') === null)
+      .map((node) => node.textContent ?? '');
+
+  function pressAlt(element: HTMLElement, key: string): void {
+    act(() => {
+      element.focus();
+    });
+    act(() => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true }));
+    });
+  }
+
+  it('moves a host with Alt+Down, and saves every host id in the new order', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    expect(drawnNames()).toEqual(['web', 'db', 'build']);
+    await act(async () => {
+      pressAlt(row('web'), 'ArrowDown');
+      await Promise.resolve();
+    });
+    expect(drawnNames()).toEqual(['db', 'web', 'build']);
+    expect(bridge.calls.filter((call) => call.method === 'setOrder')).toEqual([{ method: 'setOrder', args: [['db', 'web', 'build']] }]);
+  });
+
+  it('moves a host from its right-click menu', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    act(() => {
+      row('build').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    });
+    const moveUp = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === 'Move up');
+    await act(async () => {
+      moveUp?.click();
+      await Promise.resolve();
+    });
+    expect(drawnNames()).toEqual(['web', 'build', 'db']);
+    expect(bridge.calls.some((call) => call.method === 'setOrder')).toBe(true);
+  });
+
+  it('lists connected hosts first when asked, but not while the pointer is over the list', async () => {
+    const bridge = installBridge(list);
+    await renderApp();
+    const sidebar = container.querySelector<HTMLElement>('.bt-sidebar');
+    const toggle = container.querySelector<HTMLButtonElement>('.bt-connected-first');
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {
+      toggle?.click();
+      await Promise.resolve();
+    });
+    expect(bridge.calls.filter((call) => call.method === 'setConnectedFirst')).toEqual([{ method: 'setConnectedFirst', args: [true] }]);
+    expect(toggle?.getAttribute('aria-pressed')).toBe('true');
+
+    // The user is on the list: build connects, and stays where it is under the cursor.
+    act(() => {
+      sidebar?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    });
+    act(() => {
+      bridge.push({ id: 'build', state: 'connected', reason: null, failedHop: null });
+    });
+    expect(drawnNames()).toEqual(['web', 'db', 'build']);
+
+    // Pointer and focus gone: now it is first, with a line above the hosts not connected.
+    act(() => {
+      sidebar?.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+      toggle?.blur();
+    });
+    expect(drawnNames()).toEqual(['build', 'web', 'db']);
+    expect(row('web').getAttribute('data-group-start')).toBe('not-connected');
+    // The saved order is untouched: "Connected first" only changes what is drawn.
+    expect(bridge.calls.some((call) => call.method === 'setOrder')).toBe(false);
+  });
+});
+
+describe('the Hosts column width (RTM F-12c)', () => {
+  const list: HostList = { configProblem: null, choice: 'all', connectedFirst: false, hosts: [summary('web')] };
+
+  it('widens and narrows from the keyboard, is remembered, and Home puts the usual width back', async () => {
+    window.localStorage.clear();
+    installBridge(list);
+    await renderApp();
+    const app = container.querySelector<HTMLElement>('.bt-app');
+    const edge = container.querySelector<HTMLElement>('[role="separator"]');
+    expect(app?.getAttribute('data-sidebar-width')).toBe('usual');
+    press(edge as HTMLElement, 'ArrowRight');
+    expect(app?.getAttribute('data-sidebar-width')).toBe('custom');
+    expect(app?.style.getPropertyValue('--bt-sidebar-width')).toBe('288px');
+    expect(edge?.getAttribute('aria-valuenow')).toBe('288');
+    expect(window.localStorage.getItem('belayterm.sidebarWidth')).toBe('288');
+    press(edge as HTMLElement, 'Home');
+    expect(app?.getAttribute('data-sidebar-width')).toBe('usual');
+    expect(window.localStorage.getItem('belayterm.sidebarWidth')).toBeNull();
   });
 });
