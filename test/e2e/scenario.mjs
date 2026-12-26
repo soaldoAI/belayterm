@@ -307,15 +307,17 @@ export default async function scenario(ui) {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: screen.x, y: screen.y, deltaX: 0, deltaY: 400 });
   }
 
+  // From here the hidden terminal panel is still in the page, with a tab and a terminal of its
+  // own: count only the session's.
   console.log('+ opens a new tmux window, as a new tab');
   await click('.bt-tabstrip__new');
-  await until('two tabs', `document.querySelectorAll('[role="tab"]').length === 2`);
-  await until('the new tab is the selected one', `document.querySelectorAll('[role="tab"]')[1].getAttribute('aria-selected') === 'true'`);
-  await until('its terminal is ready', `document.querySelectorAll('.bt-xterm[data-ready="true"]').length === 2`);
+  await until('two tabs', `document.querySelectorAll('.bt-tabstrip [role="tab"]').length === 2`);
+  await until('the new tab is the selected one', `document.querySelectorAll('.bt-tabstrip [role="tab"]')[1].getAttribute('aria-selected') === 'true'`);
+  await until('its terminal is ready', `document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]').length === 2`);
   await shot('second-window');
 
   console.log('Double-clicking a tab renames that tmux window');
-  const box = await js(`(() => { const r = document.querySelectorAll('[role="tab"]')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const box = await js(`(() => { const r = document.querySelectorAll('.bt-tabstrip [role="tab"]')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   for (const clickCount of [1, 2]) {
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount });
@@ -324,7 +326,7 @@ export default async function scenario(ui) {
   await typeText('api server');
   await key('Enter', 'Enter', 13);
   // The tab changes only when tmux itself reports the new name.
-  await until('the tab has tmux\'s new name', `[...document.querySelectorAll('[role="tab"] .bt-tab__name')].map((n) => n.textContent).includes('api server')`);
+  await until('the tab has tmux\'s new name', `[...document.querySelectorAll('.bt-tabstrip [role="tab"] .bt-tab__name')].map((n) => n.textContent).includes('api server')`);
   await shot('tab-renamed');
 
   // RTM F-27: a session started in another folder splits the host's list into folders.
