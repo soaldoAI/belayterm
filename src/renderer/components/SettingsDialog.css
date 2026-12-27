@@ -211,3 +211,50 @@
   gap: 0.5rem;
   margin: 0.5rem 0;
 }
+
+/* Settings → AI (RTM F-48): one labelled field per line, buttons in a wrapping row. */
+.bt-ai__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+}
+
+.bt-ai__field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+}
+
+.bt-ai__label {
+  flex: 0 0 auto;
+  min-width: 11rem;
+  color: var(--bt-text-muted);
+}
+
+.bt-ai__input,
+.bt-ai__select {
+  font: inherit;
+  font-size: 12px;
+  color: var(--bt-text);
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 4px;
+  padding: 0.25rem 0.4rem;
+}
+
+.bt-ai__address {
+  flex: 1 1 auto;
+  font-family: var(--bt-font-mono);
+}
+
+.bt-ai__limit {
+  width: 6rem;
+}
+
+.bt-ai__input:focus-visible,
+.bt-ai__select:focus-visible {
+  outline: 2px solid var(--bt-accent);
+  outline-offset: 0;
+}

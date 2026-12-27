@@ -18,6 +18,7 @@ import { HOST_STATE_GLYPH, HOST_STATE_LABEL, describeReason } from '../hostStatu
 import { PASTE_CHECKS, type PasteCheck } from '../paste-check';
 import type { Host } from '../types';
 import { AgentBridgeSettings } from './AgentBridgeSettings';
+import { AiSettings } from './AiSettings';
 import { Dialog } from './Dialog';
 import { advanceTest, startTest, TEST_CONCURRENCY, type HostTest } from './host-tests';
 import './SettingsDialog.css';
@@ -532,6 +533,8 @@ export function SettingsDialog({
           <CloudServers hosts={cloudHosts} onSetCloudEnabled={onSetCloudEnabled} />
         </section>
       ) : null}
+
+      <AiSettings />
 
       <AgentBridgeSettings />
     </Dialog>

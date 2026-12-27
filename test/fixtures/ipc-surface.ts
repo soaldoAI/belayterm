@@ -90,6 +90,14 @@ export const EXPECTED_CHANNELS = [
   'bridge:set',
   'bridge:copy',
   'bridge:newToken',
+  'ai:get',
+  'ai:setProvider',
+  'ai:useClipboardKey',
+  'ai:removeKey',
+  'ai:setModel',
+  'ai:findLocalModels',
+  'ai:setLocal',
+  'ai:setSpendLimit',
   // Phase 4 (decided 2026-12-22). `open` takes a listed host's id and a tmux session id;
   // everything else takes the opaque attachId it returned, plus at most a tmux window id, a
   // size, or keystroke text. No pane id, no tmux command, no address. See
@@ -158,6 +166,9 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'UPDATE_LINKS',
   // The agent bridge's two Copy words, for the same reason.
   'BRIDGE_COPIES',
+  // The AI provider and model words (owner 2026-12-27), for the same reason.
+  'AI_PROVIDERS',
+  'AI_MODELS',
   // The four Add-host template names, for the same reason.
   'HOST_TEMPLATES',
   // The three Session menu flags, so main checks exactly those keys (0.1.8+).
@@ -175,6 +186,7 @@ export const EXPECTED_API_KEYS = [
   'sessions',
   'settings',
   'bridge',
+  'ai',
   'attach',
   'local',
   'cloud',
@@ -185,6 +197,9 @@ export const EXPECTED_LOCAL_KEYS = ['open', 'openOnHost', 'input', 'resize', 'cl
 
 /** The agent bridge. No getter for the token: it never crosses to the page. */
 export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken'] as const;
+
+/** AI settings. No getter for the key, and no way to hand one over: main reads the clipboard. */
+export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'removeKey', 'setModel', 'findLocalModels', 'setLocal', 'setSpendLimit'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 

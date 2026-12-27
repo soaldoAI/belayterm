@@ -135,7 +135,7 @@ export function electronMock(): Record<string, unknown> {
     nativeTheme: { shouldUseDarkColors: false, on: returnsSelf },
     powerMonitor: { on: returnsSelf },
     nativeImage: { createFromPath: (): unknown => ({ isEmpty: () => true }) },
-    clipboard: { writeText: noop, readText: (): string => '' },
+    clipboard: { writeText: noop, readText: (): string => '', clear: noop },
     // No keychain in a test: the agent bridge keeps its token in memory only.
     safeStorage: {
       isEncryptionAvailable: (): boolean => false,
