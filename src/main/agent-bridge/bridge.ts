@@ -62,20 +62,53 @@ export function mcpConfig(port: number, token: string): string {
 export class AgentBridge {
   private server: BridgeServer | null = null;
   private problem: BridgeState['problem'] = null;
-  private token: string;
-  private kept: BridgeState['tokenKept'];
+  /** Made, or unsealed, the first time the bridge is used: see `ensureToken`. */
+  private token: string | null = null;
+  private kept: BridgeState['tokenKept'] | null = null;
   private readonly pending = new Map<string, Promise<boolean>>();
   private quietUntil = 0;
   private readonly now: () => number;
 
   constructor(private readonly options: BridgeOptions) {
     this.now = options.now ?? Date.now;
-    const saved = loadBridgePreferences(options.userDataDir);
-    const opened = saved.sealedToken !== null && options.keychain.available() ? options.keychain.open(saved.sealedToken) : null;
-    this.kept = options.keychain.available() ? 'keychain' : 'until-quit';
-    this.token = opened ?? newToken();
+  }
+
+  /**
+   * The token, unsealed or made the first time the bridge is switched on or used, and never
+   * at start-up while it is off. Regression (0.1.13's macOS release check: "the installed app
+   * never opened a window"): sealing in the constructor touched the macOS keychain on every
+   * start, which can ask for the user's password and blocked the app on a fresh Mac, for a
+   * feature nobody had switched on.
+   */
+  private ensureToken(): string {
+    if (this.token !== null) {
+      return this.token;
+    }
+    const keychain = this.options.keychain;
+    let usable = false;
+    try {
+      usable = keychain.available();
+    } catch {
+      usable = false;
+    }
+    const saved = loadBridgePreferences(this.options.userDataDir);
+    const opened = saved.sealedToken !== null && usable ? keychain.open(saved.sealedToken) : null;
+    this.kept = usable ? 'keychain' : 'until-quit';
+    const token = opened ?? newToken();
+    this.token = token;
     if (opened === null) {
       this.remember(saved.enabled);
+    }
+    return token;
+  }
+
+  /** Sealed by the keychain, or nothing: the token itself is never written. */
+  private sealed(token: string): string | null {
+    try {
+      return this.kept === 'keychain' ? this.options.keychain.seal(token) : null;
+    } catch {
+      this.kept = 'until-quit';
+      return null;
     }
   }
 
@@ -88,7 +121,8 @@ export class AgentBridge {
     saveBridgePreferences(this.options.userDataDir, {
       enabled,
       port: saved.port,
-      sealedToken: this.kept === 'keychain' ? this.options.keychain.seal(this.token) : null,
+      // Before the bridge is first used there is no token in memory: what was kept stays.
+      sealedToken: this.token === null ? saved.sealedToken : this.sealed(this.token),
     });
   }
 
@@ -103,10 +137,11 @@ export class AgentBridge {
     if (this.server !== null) {
       return;
     }
+    this.ensureToken();
     try {
       this.server = await startBridgeServer({
         port: this.port(),
-        token: () => this.token,
+        token: () => this.ensureToken(),
         context: { source: this.options.source, approve: (session) => this.approve(session), version: this.options.version },
       });
       this.problem = null;
@@ -144,6 +179,9 @@ export class AgentBridge {
   }
 
   async setEnabled(enabled: boolean): Promise<BridgeState> {
+    if (enabled) {
+      this.ensureToken();
+    }
     this.remember(enabled);
     if (enabled) {
       await this.start();
@@ -156,6 +194,7 @@ export class AgentBridge {
 
   /** A new token: every agent holding the old one is cut off and must be given the new one. */
   renewToken(): Promise<BridgeState> {
+    this.ensureToken();
     this.token = newToken();
     this.remember(loadBridgePreferences(this.options.userDataDir).enabled);
     this.server?.forgetSessions();
@@ -165,7 +204,8 @@ export class AgentBridge {
 
   async copy(which: BridgeCopy): Promise<void> {
     const port = this.server?.port ?? this.port();
-    await this.options.copy(which === 'claude-code' ? claudeCodeCommand(port, this.token) : mcpConfig(port, this.token));
+    const token = this.ensureToken();
+    await this.options.copy(which === 'claude-code' ? claudeCodeCommand(port, token) : mcpConfig(port, token));
   }
 
   state(): BridgeState {
@@ -174,7 +214,8 @@ export class AgentBridge {
       running: this.server !== null,
       port: this.server?.port ?? this.port(),
       problem: this.problem,
-      tokenKept: this.kept,
+      // Shown only while the bridge is on, when the token exists; before that, the safe guess.
+      tokenKept: this.kept ?? 'until-quit',
       allowedAgents: this.server?.allowedCount() ?? 0,
     };
   }
