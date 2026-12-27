@@ -50,7 +50,7 @@ const DB_FIELDS: NewHost = {
 
 const HOSTS: HostList = {
   configProblem: null,
-  choice: 'all', connectedFirst: false,
+  choice: 'all', sort: 'own',
   hosts: [
     // One of the user's own, which belayterm could copy: its Edit copies it first.
     summary('web', { port: 2222, keyFiles: ['id_ed25519'], state: 'connected', adoptable: true }),
@@ -153,7 +153,7 @@ function install(): Harness {
       onEvent: () => () => undefined,
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', sort: 'own', hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
@@ -176,7 +176,7 @@ function install(): Harness {
     hosts: {
       list: () => Promise.resolve(structuredClone(list)),
       setOrder: () => Promise.reject(new Error('not in this test')),
-      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
+      setSort: () => Promise.reject(new Error('not in this test')),
       setShown: (choice) => {
         h.hostCalls.push({ method: 'setShown', args: [choice] });
         list = applyChoice(list, choice);

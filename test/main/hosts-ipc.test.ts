@@ -734,7 +734,7 @@ describe('adding a host and trusting a key: what the page may send', () => {
 });
 
 describe('the sidebar order channels (RTM F-12c)', () => {
-  it('takes distinct listed host ids for the order, and a boolean for "Connected first"', async () => {
+  it('takes distinct listed host ids for the order, and one of the named sorts', async () => {
     const ids = (await list()).hosts.map((host) => host.id);
     const first = ids[0] ?? '';
     expect(attempt('hosts:setOrder').refused).toBe(true);
@@ -746,10 +746,14 @@ describe('the sidebar order channels (RTM F-12c)', () => {
     const after = (await call('hosts:setOrder', [...ids].reverse())) as { hosts: { id: string }[] };
     expect(after.hosts.map((host) => host.id)).toEqual([...ids].reverse());
 
-    expect(attempt('hosts:setConnectedFirst').refused).toBe(true);
-    expect(attempt('hosts:setConnectedFirst', 'yes').refused).toBe(true);
-    expect(attempt('hosts:setConnectedFirst', 1).refused).toBe(true);
-    expect(((await call('hosts:setConnectedFirst', true)) as { connectedFirst: boolean }).connectedFirst).toBe(true);
+    expect(attempt('hosts:setSort').refused).toBe(true);
+    expect(attempt('hosts:setSort', 'loudest').refused).toBe(true);
+    expect(attempt('hosts:setSort', true).refused).toBe(true);
+    expect(attempt('hosts:setSort', 1).refused).toBe(true);
+    expect(attempt('hosts:setSort', 'name', 'name').refused).toBe(true);
+    for (const sort of ['connected', 'name', 'own']) {
+      expect(((await call('hosts:setSort', sort)) as { sort: string }).sort).toBe(sort);
+    }
   });
 });
 

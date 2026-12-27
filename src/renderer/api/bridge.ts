@@ -34,6 +34,7 @@ import type {
   CloudResult,
   HostChoice,
   HostList,
+  HostSort,
   LocalEvent,
   LocalOpenResult,
   OpenLinkResult,
@@ -161,10 +162,10 @@ export function setHostOrder(ids: string[]): Promise<HostList | undefined> {
     : Promise.resolve(undefined);
 }
 
-export function setConnectedFirst(on: boolean): Promise<HostList | undefined> {
+export function setHostSort(sort: HostSort): Promise<HostList | undefined> {
   const api = hostsApi();
-  return api !== undefined && bridgeHasFunction(api, "setConnectedFirst")
-    ? api.setConnectedFirst(on).catch(() => undefined)
+  return api !== undefined && bridgeHasFunction(api, "setSort")
+    ? api.setSort(sort).catch(() => undefined)
     : Promise.resolve(undefined);
 }
 

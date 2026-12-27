@@ -50,7 +50,7 @@ export const EXPECTED_CHANNELS = [
   'hosts:setShown',
   // RTM F-12c. Listed host ids only, and a boolean. Writes belayterm's own preferences.
   'hosts:setOrder',
-  'hosts:setConnectedFirst',
+  'hosts:setSort',
   'hosts:connect',
   'hosts:disconnect',
   // Add host and trust on first use (2026-12-23). A NewHost's fields (never config text; main
@@ -152,6 +152,8 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'LOCAL_EVENTS',
   // The three appearance words, so main validates against the same list the type is made of.
   'APPEARANCES',
+  // The three Sort words (owner 2026-12-27), for the same reason.
+  'HOST_SORTS',
   // The two update-notice words ('notes', 'download'), for the same reason.
   'UPDATE_LINKS',
   // The agent bridge's two Copy words, for the same reason.
@@ -209,7 +211,7 @@ export const EXPECTED_HOSTS_KEYS = [
   'list',
   'setShown',
   'setOrder',
-  'setConnectedFirst',
+  'setSort',
   'connect',
   'disconnect',
   'onState',

@@ -21,11 +21,18 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, JSX, KeyboardEvent } from 'react';
-import type { SessionListResult } from '../../shared/ipc';
+import { HOST_SORTS, type HostSort, type SessionListResult } from '../../shared/ipc';
+
+/** The Sort menu's words (owner 2026-12-27). */
+const SORT_LABELS: Record<HostSort, string> = {
+  own: 'Your order',
+  connected: 'Connected first',
+  name: 'Name A–Z',
+};
 import { describeReason, HOST_STATE_GLYPH, HOST_STATE_LABEL, isHostKeyAlarm, SESSION_PROBLEM_TEXT } from '../hostStatus';
 import type { Host, TmuxSession } from '../types';
 import { groupByFolder } from '../hosts-folders';
-import { displayOrder, isLive, movedOrder } from '../host-order';
+import { canMove, displayOrder, isHostSort, isLive, movedOrder } from '../host-order';
 import { AgentStatusHint } from './AgentStatusHint';
 import { HostContextMenu } from './HostContextMenu';
 import { CLOUD_PROBLEM_TEXT, cloudStateText, mayBeStopped, type CloudControls } from '../api/useCloud';
@@ -77,9 +84,9 @@ interface SidebarProps {
   /** Shows or hides the terminal panel (owner 2026-12-26). Optional so older harnesses need not pass it. */
   onToggleTerminalPanel?: () => void;
   terminalPanelOpen?: boolean;
-  /** RTM F-12c: connected hosts above the others. Optional so older harnesses need not pass it. */
-  connectedFirst?: boolean;
-  onSetConnectedFirst?: (on: boolean) => void;
+  /** RTM F-12c: the Sort menu (owner 2026-12-27). Optional so older harnesses need not pass it. */
+  sort?: HostSort;
+  onSetSort?: (sort: HostSort) => void;
   /**
    * Saves the user's own order. Called with every host id, hidden ones too (`allHostIds`), so
    * moving a shown host never loses a hidden one's place.
@@ -207,25 +214,27 @@ export function Sidebar({
   onAllowCloud,
   onToggleTerminalPanel,
   terminalPanelOpen = false,
-  connectedFirst = false,
-  onSetConnectedFirst,
+  sort = 'own',
+  onSetSort,
   onSaveOrder,
   allHostIds,
 }: SidebarProps): JSX.Element {
   /*
-   * "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
+   * Sorted "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
    * in it, each host stays in the group it was in when the user arrived. Moves still show at
    * once, since they change the order within a group, not the groups.
    */
   const [holding, setHolding] = useState(false);
   const heldGroups = useRef(new Map<string, boolean>());
+  const connectedFirst = sort === 'connected';
   const drawn = useMemo(() => {
     if (!connectedFirst) {
-      return hosts;
+      // A name never changes while the list is in use, so A to Z cannot jump under the pointer.
+      return displayOrder(hosts, sort);
     }
     if (!holding) {
       heldGroups.current = new Map(hosts.map((host) => [host.id, isLive(host)]));
-      return displayOrder(hosts, true);
+      return displayOrder(hosts, 'connected');
     }
     // A host first seen while holding (or "Connected first" just switched on) is held as it is now.
     for (const host of hosts) {
@@ -235,7 +244,7 @@ export function Sidebar({
     }
     const live = (host: Host): boolean => heldGroups.current.get(host.id) ?? isLive(host);
     return [...hosts.filter(live), ...hosts.filter((host) => !live(host))];
-  }, [hosts, connectedFirst, holding]);
+  }, [hosts, sort, connectedFirst, holding]);
   /** Which group each drawn host is in, as drawn: what Move up and Move down respect. */
   const drawnGroups = useMemo(
     () => drawn.map((host) => ({ id: host.id, state: (heldGroups.current.get(host.id) ?? isLive(host)) ? ('connected' as const) : ('idle' as const) })),
@@ -244,7 +253,7 @@ export function Sidebar({
   const firstNotLive = connectedFirst ? drawnGroups.findIndex((host) => host.state === 'idle') : -1;
 
   function moveTarget(id: string, direction: 'up' | 'down'): string[] | null {
-    if (onSaveOrder === undefined) {
+    if (onSaveOrder === undefined || !canMove(sort)) {
       return null;
     }
     // The saved order holds every host; the drawn list only the shown ones, in their groups.
@@ -586,20 +595,23 @@ export function Sidebar({
         <h2 className="bt-sidebar__title" id="bt-hosts-heading">
           Hosts
         </h2>
-        {onSetConnectedFirst !== undefined ? (
-          <button
-            type="button"
-            className="bt-textbutton bt-connected-first"
-            aria-pressed={connectedFirst}
-            title={
-              connectedFirst
-                ? 'Connected hosts are listed first. Click to keep your own order.'
-                : 'List connected hosts first, the others below.'
-            }
-            onClick={() => onSetConnectedFirst(!connectedFirst)}
-          >
-            Connected first
-          </button>
+        {onSetSort !== undefined ? (
+          <label className="bt-host-sort" title="How the hosts are listed. Your order is the one Move up and Move down set.">
+            <span className="bt-host-sort__label">Sort</span>
+            <select
+              className="bt-host-sort__select"
+              value={sort}
+              onChange={(event) => {
+                if (isHostSort(event.target.value)) onSetSort(event.target.value);
+              }}
+            >
+              {HOST_SORTS.map((each) => (
+                <option key={each} value={each}>
+                  {SORT_LABELS[each]}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
         <button type="button" className="bt-iconbutton bt-add-host" title="Add host" onClick={onAddHost}>
           <span aria-hidden="true">+</span>

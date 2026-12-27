@@ -49,8 +49,11 @@ export const IPC_CHANNELS = [
    * in the order wanted. Writes only belayterm's preferences, never `~/.ssh/config`.
    */
   'hosts:setOrder',
-  /** "Connected first" on or off: one boolean, kept in belayterm's preferences. */
-  'hosts:setConnectedFirst',
+  /**
+   * How the sidebar sorts its hosts (owner 2026-12-27, replacing the "Connected first" switch):
+   * one of HOST_SORTS, kept in belayterm's preferences.
+   */
+  'hosts:setSort',
   /**
    * Start, or drop, the SSH connection to ONE LISTED HOST, named by the `id` that
    * `hosts:list` handed out. That is the whole input. There is deliberately no channel that
@@ -617,9 +620,19 @@ export interface HostList {
   configProblem: HostConfigProblem | null;
   /** Whether the user has chosen which hosts to show, and how. */
   choice: HostChoiceKind;
-  /** The sidebar lists connected hosts above the others (RTM F-12c). Off until switched on. */
-  connectedFirst: boolean;
+  /** How the sidebar sorts its hosts (RTM F-12c). 'own' until changed. */
+  sort: HostSort;
 }
+
+/**
+ * The sidebar's Sort menu (owner 2026-12-27: "instead of connected first put sort"):
+ * - `own`: the user's own order, set with Move up / Move down;
+ * - `connected`: connected hosts first, each group in the user's order;
+ * - `name`: by name, A to Z.
+ * Sorting only changes what is drawn, never the saved order.
+ */
+export const HOST_SORTS = ['own', 'connected', 'name'] as const;
+export type HostSort = (typeof HOST_SORTS)[number];
 
 /**
  * DESIGN §5, "AI agent awareness". Hints, derived in main from tmux's pane metadata and the
@@ -824,7 +837,7 @@ export interface BelaytermApi {
     setShown(choice: HostChoice): Promise<HostList>;
     /** Every listed host id, in the order wanted; resolves with the list in that order. */
     setOrder(ids: string[]): Promise<HostList>;
-    setConnectedFirst(on: boolean): Promise<HostList>;
+    setSort(sort: HostSort): Promise<HostList>;
     /** Rejects if `id` is not a host `list()` returned. Resolves once accepted, not once connected. */
     connect(id: string): Promise<void>;
     disconnect(id: string): Promise<void>;
