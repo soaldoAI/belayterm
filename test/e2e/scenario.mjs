@@ -437,6 +437,10 @@ export default async function scenario(ui) {
   await until('a new session under elsewhere', `[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere')?.querySelectorAll('.bt-tree__session').length === 2`, 20_000);
   check('the folder + started a session in that folder', (await js(`${sessionNames('box')}.length`)) === before + 1);
   await shot('folder-new-session');
+  // The + also OPENS the new session. Detaching before that open has landed raced it (CI,
+  // 2026-12-27: "timed out waiting for: nothing attached"), so wait until it is the one shown.
+  const fresh = await js(`[...[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere').querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent).find((name) => name !== 'away')`);
+  await until('the new session is open', `document.querySelector('.bt-session-header')?.textContent.includes(${JSON.stringify(String(fresh))}) && document.querySelector('.bt-xterm:not([hidden])[data-ready="true"]') !== null`, 20_000);
 
   console.log('Detach leaves the session on the server');
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
