@@ -21,6 +21,7 @@ import type {
   AttachEventChannel,
   AttachOpenResult,
   BelaytermApi,
+  BridgeConnectResult,
   BridgeState,
   CloseResolution,
   HostEvent,
@@ -93,6 +94,7 @@ export const EXPECTED_CHANNELS = [
   'bridge:set',
   'bridge:copy',
   'bridge:newToken',
+  'bridge:connect',
   'ai:get',
   'ai:setProvider',
   'ai:useClipboardKey',
@@ -173,6 +175,7 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'UPDATE_LINKS',
   // The agent bridge's two Copy words, for the same reason.
   'BRIDGE_COPIES',
+  'BRIDGE_AGENTS',
   // The two attention notification switches (owner 2026-12-27), for the same reason.
   'ATTENTION_SWITCHES',
   // The AI provider and model words (owner 2026-12-27), for the same reason.
@@ -205,7 +208,7 @@ export const EXPECTED_API_KEYS = [
 export const EXPECTED_LOCAL_KEYS = ['open', 'openOnHost', 'input', 'resize', 'close', 'onEvent'] as const;
 
 /** The agent bridge. No getter for the token: it never crosses to the page. */
-export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken'] as const;
+export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken', 'connect'] as const;
 
 /** AI settings. No getter for the key, and no way to hand one over: main reads the clipboard. */
 export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'removeKey', 'setModel', 'findLocalModels', 'setLocal', 'setSpendLimit', 'prepareAway', 'sendAway', 'dropAway'] as const;
@@ -356,9 +359,16 @@ export type AssertHostsKeysMatch = Expect<
 export type AssertBridgeKeysMatch = Expect<
   Equals<keyof BelaytermApi['bridge'], (typeof EXPECTED_BRIDGE_KEYS)[number]>
 >;
-/** Nothing the page can call answers with the token: every result is the state or nothing. */
+/**
+ * Nothing the page can call answers with the token: every result is the state, Connect's
+ * outcome, or nothing.
+ */
 export type AssertBridgeNeverReturnsTheToken = Expect<
-  Equals<Awaited<ReturnType<BelaytermApi['bridge'][keyof BelaytermApi['bridge']]>>, BridgeState | void>
+  Equals<Awaited<ReturnType<BelaytermApi['bridge'][keyof BelaytermApi['bridge']]>>, BridgeState | BridgeConnectResult | void>
+>;
+/** Connect's outcome holds no free text (a path, output or the token): a flag and a fixed word. */
+export type AssertConnectResultHoldsNoText = Expect<
+  Equals<BridgeConnectResult, { ok: true } | { ok: false; problem: 'not-found' | 'cannot-edit' | 'failed' }>
 >;
 export type AssertLocalKeysMatch = Expect<
   Equals<keyof BelaytermApi['local'], (typeof EXPECTED_LOCAL_KEYS)[number]>

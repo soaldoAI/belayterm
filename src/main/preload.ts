@@ -37,6 +37,8 @@ type AiModel = import('../shared/ipc.js').AiModel;
 type AiProvider = import('../shared/ipc.js').AiProvider;
 type AiState = import('../shared/ipc.js').AiState;
 type BridgeCopy = import('../shared/ipc.js').BridgeCopy;
+type BridgeAgent = import('../shared/ipc.js').BridgeAgent;
+type BridgeConnectResult = import('../shared/ipc.js').BridgeConnectResult;
 type AttentionSettings = import('../shared/ipc.js').AttentionSettings;
 type AttentionSwitch = import('../shared/ipc.js').AttentionSwitch;
 type BridgeState = import('../shared/ipc.js').BridgeState;
@@ -255,6 +257,7 @@ const api: BelaytermApi = {
     // A word: main builds what is copied, token and all, and the token never comes back here.
     copy: (which: BridgeCopy) => invoke('bridge:copy', which) as Promise<void>,
     newToken: () => invoke('bridge:newToken') as Promise<BridgeState>,
+    connect: (which: BridgeAgent) => invoke('bridge:connect', which) as Promise<BridgeConnectResult>,
   },
   ai: {
     get: () => invoke('ai:get') as Promise<AiState>,

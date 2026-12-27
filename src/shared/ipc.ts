@@ -168,6 +168,12 @@ export const IPC_CHANNELS = [
   'bridge:copy',
   'bridge:newToken',
   /**
+   * One-click Connect (owner 2026-12-27): takes one of BRIDGE_AGENTS. Main switches the bridge
+   * on if it is off and adds belayterm to that agent itself (agent-bridge/connect.ts); answers
+   * BridgeConnectResult, which holds no path, token or output.
+   */
+  'bridge:connect',
+  /**
    * AI settings (RTM F-48; owner 2026-12-27, "start with AI settings"). Off until the user
    * chooses a provider. `get` takes nothing. `setProvider` takes one of `AI_PROVIDERS`.
    * `useClipboardKey` takes NOTHING: main reads an Anthropic key from the clipboard itself,
@@ -730,6 +736,17 @@ export const BRIDGE_COPIES = ['claude-code', 'codex', 'gemini', 'grok', 'cursor'
 /** What Copy puts on the clipboard: a `claude mcp add` command, or an `mcpServers` config. */
 export type BridgeCopy = (typeof BRIDGE_COPIES)[number];
 
+/** The agents Connect can set up by itself: every copy but the generic 'config'. */
+export const BRIDGE_AGENTS = ['claude-code', 'codex', 'gemini', 'grok', 'cursor'] as const;
+
+export type BridgeAgent = (typeof BRIDGE_AGENTS)[number];
+
+/**
+ * not-found: the agent's CLI is not in any usual place. cannot-edit: its settings file holds
+ * something belayterm will not rewrite. failed: the agent's command or the write failed.
+ */
+export type BridgeConnectResult = { ok: true } | { ok: false; problem: 'not-found' | 'cannot-edit' | 'failed' };
+
 /** The two notification switches of Needs attention. */
 export const ATTENTION_SWITCHES = ['needs', 'done'] as const;
 
@@ -1043,6 +1060,8 @@ export interface BelaytermApi {
     set(enabled: boolean): Promise<BridgeState>;
     /** Rejects anything but one of `BRIDGE_COPIES`. */
     copy(which: BridgeCopy): Promise<void>;
+    /** Rejects anything but one of `BRIDGE_AGENTS`. */
+    connect(which: BridgeAgent): Promise<BridgeConnectResult>;
     newToken(): Promise<BridgeState>;
   };
   /** AI settings. The key stays in main: `useClipboardKey` reads it from the clipboard there. */

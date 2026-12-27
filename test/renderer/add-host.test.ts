@@ -103,6 +103,7 @@ function install(): void {
       get: () => new Promise<never>(() => undefined),
       set: () => new Promise<never>(() => undefined),
       copy: () => Promise.resolve(),
+      connect: () => Promise.resolve({ ok: false as const, problem: 'not-found' as const }),
       newToken: () => new Promise<never>(() => undefined),
     },
     ai: {

@@ -34,6 +34,8 @@ import type {
   Appearance,
   AttentionSettings,
   AttentionSwitch,
+  BridgeAgent,
+  BridgeConnectResult,
   BridgeCopy,
   BridgeState,
   AttachEvent,
@@ -296,6 +298,15 @@ export function copyAgentBridge(which: BridgeCopy): Promise<boolean> {
       () => false,
     ) ?? Promise.resolve(false)
   );
+}
+
+/** Connect (owner 2026-12-27): null where the bridge cannot answer. */
+export function connectAgentBridge(which: BridgeAgent): Promise<BridgeConnectResult | null> {
+  const api = agentBridgeApi();
+  if (api === undefined || typeof api.connect !== "function") {
+    return Promise.resolve(null);
+  }
+  return api.connect(which).catch(() => null);
 }
 
 export function renewAgentBridgeToken(): Promise<BridgeState | null> {

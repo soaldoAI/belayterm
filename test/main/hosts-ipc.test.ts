@@ -892,3 +892,12 @@ describe('the Needs attention notification switches (owner 2026-12-27)', () => {
     expect(attempt('settings:getAttention', 'x').refused).toBe(true);
   });
 });
+
+describe('bridge:connect (owner 2026-12-27)', () => {
+  it('takes one agent word, and not the generic config', () => {
+    for (const args of [[], ['config'], ['claude'], [1], ['codex', 'extra']]) {
+      expect(attempt('bridge:connect', ...args).refused, JSON.stringify(args)).toBe(true);
+    }
+    expect(attempt('bridge:connect', 'codex').refused).toBe(false);
+  });
+});

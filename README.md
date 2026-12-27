@@ -189,8 +189,8 @@ maintained, cross-platform, auditable one.
   so you can read later what an agent did overnight. Off by default.
 - **Agent bridge (MCP), read-only.** Let your own agents (Claude Code, Codex, Gemini CLI, Grok
   Build, Cursor or any MCP tool) see your sessions: which windows are running or waiting for
-  you, and the last lines on screen, with secrets blanked out. Switch it on in **Settings →
-  Agent bridge**, pick your agent and press **Copy**; belayterm says where to paste it. Then ask
+  you, and the last lines on screen, with secrets blanked out. In **Settings → Advanced →
+  Agent bridge**, pick your agent and press **Connect**: belayterm adds itself to it. Then ask
   your agent "what happened while I was away?" (or use its `while_away` prompt): it runs on your
   agent's own subscription, no API key needed. It is for programs on this computer
   only (127.0.0.1, with a token, and never for web pages), belayterm asks you before each new
