@@ -160,6 +160,24 @@ export const IPC_CHANNELS = [
   'bridge:copy',
   'bridge:newToken',
   /**
+   * AI settings (RTM F-48; owner 2026-12-27, "start with AI settings"). Off until the user
+   * chooses a provider. `get` takes nothing. `setProvider` takes one of `AI_PROVIDERS`.
+   * `useClipboardKey` takes NOTHING: main reads an Anthropic key from the clipboard itself,
+   * checks it with one free request, seals it in the OS keychain and clears the clipboard,
+   * so the key never reaches the page. `removeKey` takes nothing. `setModel` takes one of
+   * `AI_MODELS`. `findLocalModels` takes an address on THIS computer (http, loopback only)
+   * and answers the model names its server lists. `setLocal` takes that address and one
+   * model name. `setSpendLimit` takes whole US dollars, 1 to 1000.
+   */
+  'ai:get',
+  'ai:setProvider',
+  'ai:useClipboardKey',
+  'ai:removeKey',
+  'ai:setModel',
+  'ai:findLocalModels',
+  'ai:setLocal',
+  'ai:setSpendLimit',
+  /**
    * Phase 4 (DESIGN §3 "Attachment"). `open` takes a listed host's id and a tmux session id
    * (`$3`) and starts a control-mode client over the host's existing connection; it answers
    * with an opaque `attachId`. Every other attach channel takes that id first, and where a
@@ -692,6 +710,52 @@ export const BRIDGE_COPIES = ['claude-code', 'config'] as const;
 /** What Copy puts on the clipboard: a `claude mcp add` command, or an `mcpServers` config. */
 export type BridgeCopy = (typeof BRIDGE_COPIES)[number];
 
+/** Who answers belayterm's AI features: nobody (the default), Claude, or a model on this computer. */
+export const AI_PROVIDERS = ['off', 'anthropic', 'local'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+/** The Claude models Settings offers, most capable first. The first is the default. */
+export const AI_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'] as const;
+export type AiModel = (typeof AI_MODELS)[number];
+
+/** What Settings → AI shows. Never the key, nor any part of it. */
+export interface AiState {
+  provider: AiProvider;
+  /** An Anthropic key is held: sealed in the keychain, or in memory until quit. */
+  keySaved: boolean;
+  /** Where a key is kept: the OS keychain, or memory only where there is none. */
+  keyKept: 'keychain' | 'until-quit';
+  model: AiModel;
+  /** The local server, as `http://127.0.0.1:11434`; null until one is chosen. */
+  localAddress: string | null;
+  localModel: string | null;
+  /** Whole US dollars a calendar month, for Claude. */
+  limitUsd: number;
+  /** Spent on Claude this calendar month, by belayterm's own count. */
+  spentUsd: number;
+}
+
+/** How `ai:useClipboardKey` went. */
+export type AiKeyResult =
+  | 'saved'
+  /** The clipboard held nothing shaped like an Anthropic key. */
+  | 'no-key'
+  /** Anthropic said the key is not valid, or not allowed. */
+  | 'rejected'
+  /** Anthropic could not be reached. Nothing was saved. */
+  | 'unreachable'
+  | 'failed';
+
+export interface AiKeyAnswer {
+  result: AiKeyResult;
+  state: AiState;
+}
+
+export type AiLocalModels =
+  | { ok: true; models: string[] }
+  /** `not-local`: the address is not http on this computer. `unreachable`: nothing answered. `bad-answer`: it did not list models. */
+  | { ok: false; problem: 'not-local' | 'unreachable' | 'bad-answer' };
+
 /** Why the sessions of a host could not be listed or a session could not be started. */
 export type SessionProblem =
   /** The host is not connected (any more). Connect first. */
@@ -917,6 +981,23 @@ export interface BelaytermApi {
     /** Rejects anything but one of `BRIDGE_COPIES`. */
     copy(which: BridgeCopy): Promise<void>;
     newToken(): Promise<BridgeState>;
+  };
+  /** AI settings. The key stays in main: `useClipboardKey` reads it from the clipboard there. */
+  ai: {
+    get(): Promise<AiState>;
+    /** Rejects anything but one of `AI_PROVIDERS`. */
+    setProvider(provider: AiProvider): Promise<AiState>;
+    /** Takes nothing. */
+    useClipboardKey(): Promise<AiKeyAnswer>;
+    removeKey(): Promise<AiState>;
+    /** Rejects anything but one of `AI_MODELS`. */
+    setModel(model: AiModel): Promise<AiState>;
+    /** Rejects a non-string or one over 200 characters; answers `not-local` for any address off this computer. */
+    findLocalModels(address: string): Promise<AiLocalModels>;
+    /** Rejects an address off this computer or a model name that is not a plain name. */
+    setLocal(address: string, model: string): Promise<AiState>;
+    /** Rejects anything but a whole number from 1 to 1000. */
+    setSpendLimit(usd: number): Promise<AiState>;
   };
   /** Phase 4. Every function but `open` and `onEvent` takes the `attachId` `open` returned. */
   attach: {

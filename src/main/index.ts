@@ -28,6 +28,8 @@ import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
+import { AiService } from "./ai/ai-service.js";
+import { createClaudeClient } from "./ai/anthropic.js";
 import {
   loadAppearance,
   loadHostChoice,
@@ -843,6 +845,19 @@ void app.whenReady().then(() => {
   });
   void agentBridge.startIfEnabled();
 
+  // Settings → AI. Nothing here runs until the user picks a provider; the key is read from
+  // the clipboard in main and kept only sealed by the keychain (ai/ai-service.ts).
+  const ai = new AiService({
+    userDataDir: app.getPath("userData"),
+    keychain,
+    // Electron's own networking, so Claude requests follow the system's proxy settings.
+    claude: createClaudeClient((input, init) => net.fetch(input instanceof URL ? input.href : input, init)),
+    // A model on this computer: loopback only (local-address.ts), so Node's fetch, no proxy.
+    localFetch: (url, init) => fetch(url, init),
+    readClipboard: () => clipboard.readText(),
+    clearClipboard: () => clipboard.clear(),
+  });
+
   registerIpcHandlers(
     hostService,
     {
@@ -857,6 +872,7 @@ void app.whenReady().then(() => {
     openLinkInBrowser,
     localTerminals,
     agentBridge,
+    ai,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

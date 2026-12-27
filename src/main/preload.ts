@@ -29,6 +29,11 @@ type AttachEventChannel = import('../shared/ipc.js').AttachEventChannel;
 type AttachOpenResult = import('../shared/ipc.js').AttachOpenResult;
 type Appearance = import('../shared/ipc.js').Appearance;
 type BelaytermApi = import('../shared/ipc.js').BelaytermApi;
+type AiKeyAnswer = import('../shared/ipc.js').AiKeyAnswer;
+type AiLocalModels = import('../shared/ipc.js').AiLocalModels;
+type AiModel = import('../shared/ipc.js').AiModel;
+type AiProvider = import('../shared/ipc.js').AiProvider;
+type AiState = import('../shared/ipc.js').AiState;
 type BridgeCopy = import('../shared/ipc.js').BridgeCopy;
 type BridgeState = import('../shared/ipc.js').BridgeState;
 type CloseResolution = import('../shared/ipc.js').CloseResolution;
@@ -243,6 +248,17 @@ const api: BelaytermApi = {
     // A word: main builds what is copied, token and all, and the token never comes back here.
     copy: (which: BridgeCopy) => invoke('bridge:copy', which) as Promise<void>,
     newToken: () => invoke('bridge:newToken') as Promise<BridgeState>,
+  },
+  ai: {
+    get: () => invoke('ai:get') as Promise<AiState>,
+    setProvider: (provider: AiProvider) => invoke('ai:setProvider', provider) as Promise<AiState>,
+    // No argument, on purpose: main reads the key from the clipboard, so it never passes here.
+    useClipboardKey: () => invoke('ai:useClipboardKey') as Promise<AiKeyAnswer>,
+    removeKey: () => invoke('ai:removeKey') as Promise<AiState>,
+    setModel: (model: AiModel) => invoke('ai:setModel', model) as Promise<AiState>,
+    findLocalModels: (address: string) => invoke('ai:findLocalModels', address) as Promise<AiLocalModels>,
+    setLocal: (address: string, model: string) => invoke('ai:setLocal', address, model) as Promise<AiState>,
+    setSpendLimit: (usd: number) => invoke('ai:setSpendLimit', usd) as Promise<AiState>,
   },
   attach: {
     // Ids and text only. Main decides which pane keystrokes reach and writes every tmux line.

@@ -24,6 +24,11 @@
  */
 
 import type {
+  AiKeyAnswer,
+  AiLocalModels,
+  AiModel,
+  AiProvider,
+  AiState,
   Appearance,
   BridgeCopy,
   BridgeState,
@@ -291,6 +296,47 @@ export function copyAgentBridge(which: BridgeCopy): Promise<boolean> {
 
 export function renewAgentBridgeToken(): Promise<BridgeState | null> {
   return agentBridgeApi()?.newToken().catch(() => null) ?? Promise.resolve(null);
+}
+
+/** Settings → AI's controls, or undefined when this build's preload predates them. */
+function aiApi(): BelaytermApi["ai"] | undefined {
+  const api = getBelaytermApi() as unknown as { ai?: BelaytermApi["ai"] } | undefined;
+  return api?.ai !== undefined && bridgeHasFunction(api.ai, "get") ? api.ai : undefined;
+}
+
+/** Null when there is no bridge to ask, or main refused. Never the key: main keeps it. */
+export function getAi(): Promise<AiState | null> {
+  return aiApi()?.get().catch(() => null) ?? Promise.resolve(null);
+}
+
+export function setAiProvider(provider: AiProvider): Promise<AiState | null> {
+  return aiApi()?.setProvider(provider).catch(() => null) ?? Promise.resolve(null);
+}
+
+/** Main reads the key from the clipboard itself; nothing is passed from here. */
+export function takeAiKeyFromClipboard(): Promise<AiKeyAnswer | null> {
+  return aiApi()?.useClipboardKey().catch(() => null) ?? Promise.resolve(null);
+}
+
+export function removeAiKey(): Promise<AiState | null> {
+  return aiApi()?.removeKey().catch(() => null) ?? Promise.resolve(null);
+}
+
+export function setAiModel(model: AiModel): Promise<AiState | null> {
+  return aiApi()?.setModel(model).catch(() => null) ?? Promise.resolve(null);
+}
+
+export function findLocalAiModels(address: string): Promise<AiLocalModels> {
+  const unreachable: AiLocalModels = { ok: false, problem: "unreachable" };
+  return aiApi()?.findLocalModels(address).catch(() => unreachable) ?? Promise.resolve(unreachable);
+}
+
+export function setLocalAi(address: string, model: string): Promise<AiState | null> {
+  return aiApi()?.setLocal(address, model).catch(() => null) ?? Promise.resolve(null);
+}
+
+export function setAiSpendLimit(usd: number): Promise<AiState | null> {
+  return aiApi()?.setSpendLimit(usd).catch(() => null) ?? Promise.resolve(null);
 }
 
 /** The `settings` part of the bridge, or undefined when this build's preload predates it. */

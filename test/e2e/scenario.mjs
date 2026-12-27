@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 
 /**
  * What a user does, in order. Each block is one thing they would try; each check is one thing
@@ -563,6 +563,45 @@ export default async function scenario(ui) {
   await until('switched on', `document.querySelector('.bt-settings__cloud-switch').checked`);
   await js(`document.querySelector('#bt-settings-cloud').scrollIntoView({ block: 'start' })`);
   await shot('settings-cloud');
+
+  // Owner 2026-12-27, "start with AI settings" (RTM F-48). Off at first. Claude reads the key
+  // from the clipboard in main: what is on it now is the copied agent-bridge command, not a key,
+  // so it is refused without a word to Anthropic. A model on this computer is found through a
+  // stand-in local server on 127.0.0.1, the same requests Ollama and LM Studio answer.
+  console.log('Settings → AI is off; Claude refuses a clipboard with no key; a local model is found and chosen');
+  const localModels = createServer((request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(request.url === '/v1/models' ? JSON.stringify({ data: [{ id: 'llama3.2:3b' }, { id: 'qwen3:8b' }] }) : '{}');
+  });
+  await new Promise((resolve) => localModels.listen(0, '127.0.0.1', resolve));
+  const localAddress = `http://127.0.0.1:${String(localModels.address().port)}`;
+  try {
+    await js(`document.querySelector('#bt-settings-ai').scrollIntoView({ block: 'start' })`);
+    check('AI starts off', await js(`document.querySelector('.bt-ai__provider--off').checked && document.querySelector('.bt-ai__state').textContent.startsWith('Off.')`));
+    await js(`document.querySelector('.bt-ai__provider--anthropic').click()`);
+    await until('Claude chosen, with no key', `document.querySelector('.bt-ai__state')?.textContent.includes('no key yet')`);
+    await js(`document.querySelector('.bt-ai__use-key').click()`);
+    await until('a clipboard with no key, refused', `document.querySelector('.bt-ai__note')?.textContent.includes('has no Anthropic key on it')`);
+    await shot('settings-ai-claude');
+    await js(`document.querySelector('.bt-ai__provider--local').click()`);
+    await until('the local address field', `document.querySelector('.bt-ai__address') !== null`);
+    await js(`(() => { const input = document.querySelector('.bt-ai__address'); input.focus(); input.select(); })()`);
+    await typeText(localAddress);
+    await js(`document.querySelector('.bt-ai__find').click()`);
+    await until('two local models found', `document.querySelector('.bt-ai__note')?.textContent === 'Found 2 models.'`);
+    await js(`(() => {
+      const select = document.querySelector('.bt-ai__local-model');
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(select, 'qwen3:8b');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await until('the local model chosen', `document.querySelector('.bt-ai__state')?.textContent === 'Using qwen3:8b on this computer. Nothing leaves this computer.'`);
+    await shot('settings-ai-local');
+    await js(`document.querySelector('.bt-ai__provider--off').click()`);
+    await until('AI off again', `document.querySelector('.bt-ai__state')?.textContent.startsWith('Off.')`);
+  } finally {
+    localModels.close();
+  }
   await js(`[...document.querySelectorAll('.bt-dialog--wide button')].find((b) => b.textContent === 'Done').click()`);
   await until('settings closed', `document.querySelector('.bt-dialog--wide') === null`);
 

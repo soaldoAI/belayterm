@@ -815,3 +815,46 @@ describe('which page may ask', () => {
     await expect(handler?.(ownPageEvent()) as Promise<unknown>).resolves.toBeDefined();
   });
 });
+
+describe('the AI settings channels (RTM F-48)', () => {
+  it('take only their own words: no provider, model or limit main did not list', () => {
+    for (const bad of [undefined, 'openai', 'ANTHROPIC', 1, null, {}]) {
+      expect(attempt('ai:setProvider', bad).refused, JSON.stringify(bad)).toBe(true);
+    }
+    expect(attempt('ai:setProvider', 'off', 'off').refused).toBe(true);
+    for (const provider of ['off', 'anthropic', 'local']) {
+      expect(attempt('ai:setProvider', provider).refused, provider).toBe(false);
+    }
+    for (const bad of ['gpt-5', 'claude-opus-5-6-20260401', '', 3]) {
+      expect(attempt('ai:setModel', bad).refused, String(bad)).toBe(true);
+    }
+    expect(attempt('ai:setModel', 'claude-sonnet-5-6').refused).toBe(false);
+    for (const bad of [0, 1001, 2.5, -5, '5', Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(attempt('ai:setSpendLimit', bad).refused, String(bad)).toBe(true);
+    }
+    expect(attempt('ai:setSpendLimit', 20).refused).toBe(false);
+  });
+
+  it('never takes a key from the page: the clipboard channel refuses any argument', () => {
+    expect(attempt('ai:useClipboardKey', `sk-ant-api03-${'A'.repeat(40)}`).refused).toBe(true);
+    expect(attempt('ai:useClipboardKey', {}).refused).toBe(true);
+    expect(attempt('ai:get', 'key').refused).toBe(true);
+    expect(attempt('ai:removeKey', true).refused).toBe(true);
+  });
+
+  it('accepts only an address on this computer and a plain model name', () => {
+    expect(attempt('ai:setLocal', 'http://127.0.0.1:11434', 'llama3.2:3b').refused).toBe(false);
+    for (const [address, model] of [
+      ['http://10.0.0.5:11434', 'llama3'],
+      ['https://example.com', 'llama3'],
+      ['http://127.0.0.1:11434', 'llama3; curl example.com'],
+      ['http://127.0.0.1:11434', 7],
+      [7, 'llama3'],
+    ]) {
+      expect(attempt('ai:setLocal', address, model).refused, `${String(address)} ${String(model)}`).toBe(true);
+    }
+    expect(attempt('ai:setLocal', 'http://127.0.0.1:11434').refused).toBe(true);
+    expect(attempt('ai:findLocalModels', 'x'.repeat(201)).refused).toBe(true);
+    expect(attempt('ai:findLocalModels', 42).refused).toBe(true);
+  });
+});

@@ -144,6 +144,7 @@
     "url": "https://github.com/soaldoAI/belayterm/issues"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "node-pty": "1.1.0",
     "ssh2": "2.0.0"
   }

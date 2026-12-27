@@ -60,7 +60,8 @@ describe('test fixtures', () => {
   it('name no host but the documented placeholders', () => {
     const testFiles = readSources('test', ['.ts', '.md']).filter((file) => file.rel !== SELF);
     for (const file of testFiles) {
-      const hosts = [...file.text.matchAll(/\b(?:https?|wss?|ssh|ftp):\/\/([^/\s'"`)\]]+)/gi)].map(
+      // A bracketed IPv6 host (`[::1]`) is read whole, so its `]` does not cut it short.
+      const hosts = [...file.text.matchAll(/\b(?:https?|wss?|ssh|ftp):\/\/((?:[^/\s'"`)\]@]*@)?\[[^\]\s]*\](?::\d+)?|[^/\s'"`)\]]+)/gi)].map(
         (match) => (match[1] ?? '').replace(/^[^@]*@/, ''),
       );
       for (const host of hosts) {

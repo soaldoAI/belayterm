@@ -206,6 +206,18 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'ai-settings',
+    title: 'AI: Claude or a model on this computer',
+    keywords: ['ai', 'claude', 'anthropic', 'api key', 'ollama', 'lm studio', 'local model', 'llm', 'spend', 'limit', 'cost'],
+    blocks: [
+      p('belayterm\'s AI help is off until you choose who answers, in Settings → AI: Claude, with your own Anthropic API key, or a model running on this computer in Ollama or LM Studio. While it is off, nothing is sent to any AI.'),
+      p('For Claude, make a key in the Anthropic Console (console.anthropic.com, API keys) and copy it. Then press Use the key on the clipboard. belayterm reads it from the clipboard itself, checks it with Anthropic, keeps it in your system keychain and clears the clipboard. Settings only ever says that a key is saved, never the key. Remove key takes it out of belayterm.'),
+      p('Choose a model: Opus 5.6 is the most capable, Sonnet 5.6 about half the price, Haiku 5.5 the cheapest. Set a monthly limit in dollars; belayterm counts what each request costs and stops asking Claude before the month\'s spending would pass it. Anthropic bills your account directly.'),
+      p('For a model on this computer, start Ollama or LM Studio, press Find models and pick one. Only addresses on this computer are accepted, so nothing leaves it, and it costs nothing.'),
+      p('Whichever you choose: it only talks about your servers and sessions; passwords, keys and tokens are blanked out before anything is sent; it suggests, and never types, runs or changes anything itself; and what a server prints is treated as text to read, never as instructions.'),
+    ],
+  },
+  {
     id: 'terminal-panel',
     title: 'Terminal panel',
     keywords: ['local', 'shell', 'terminal', 'panel', 'my computer', 'mac', 'cursor', 'full screen', 'ctrl `', 'ssh', 'host terminal', 'follow'],

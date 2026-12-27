@@ -163,3 +163,15 @@ export function loadBridgePreferences(userDataDir: string): BridgePreferences {
 export function saveBridgePreferences(userDataDir: string, preferences: BridgePreferences): void {
   writePreference(userDataDir, 'agentBridge', preferences);
 }
+
+/**
+ * One preference, unchecked, for a module that keeps its own parser beside its own logic
+ * (ai/ai-settings.ts). The caller must check every field it reads back.
+ */
+export function loadPreference(userDataDir: string, key: string): unknown {
+  return readPreferences(userDataDir)[key];
+}
+
+export function savePreference(userDataDir: string, key: string, value: unknown): void {
+  writePreference(userDataDir, key, value);
+}

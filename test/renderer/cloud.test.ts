@@ -93,6 +93,16 @@ function install(hosts: HostSummary[]): Harness {
       copy: () => Promise.resolve(),
       newToken: () => new Promise<never>(() => undefined),
     },
+    ai: {
+      get: () => new Promise<never>(() => undefined),
+      setProvider: () => new Promise<never>(() => undefined),
+      useClipboardKey: () => new Promise<never>(() => undefined),
+      removeKey: () => new Promise<never>(() => undefined),
+      setModel: () => new Promise<never>(() => undefined),
+      findLocalModels: () => new Promise<never>(() => undefined),
+      setLocal: () => new Promise<never>(() => undefined),
+      setSpendLimit: () => new Promise<never>(() => undefined),
+    },
     local: {
       open: () => new Promise<never>(() => undefined),
       openOnHost: () => new Promise<never>(() => undefined),

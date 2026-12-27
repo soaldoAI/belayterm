@@ -39,6 +39,13 @@ import {
   type UpdateLink,
   BRIDGE_COPIES,
   type BridgeCopy,
+  AI_MODELS,
+  AI_PROVIDERS,
+  type AiKeyAnswer,
+  type AiLocalModels,
+  type AiModel,
+  type AiProvider,
+  type AiState,
   type BridgeState,
   type UpdateCheckResult,
   type LocalOpenResult,
@@ -50,6 +57,8 @@ import {
   HOST_SORTS,
 } from '../../shared/ipc.js';
 import { isHostSort } from '../appearance.js';
+import { DEFAULT_LIMIT_USD, isAiModel, isAiProvider, isSpendLimit, MAX_LIMIT_USD } from '../ai/ai-service.js';
+import { isLocalModelName, parseLocalAddress } from '../ai/local-address.js';
 import { AttachmentRegistry } from '../attachments.js';
 import { MAX_CHOSEN_HOSTS, parseHostChoice } from '../host-choice.js';
 import type { Attachment } from '../tmux/attachment.js';
@@ -859,6 +868,110 @@ function handleBridgeNewToken(event: IpcMainInvokeEvent, ...args: unknown[]): Pr
   return bridgeControl.renewToken();
 }
 
+/** Settings → AI (ai/ai-service.ts). The key is never an argument: main reads the clipboard. */
+export interface AiControl {
+  state(): AiState;
+  setProvider(provider: AiProvider): AiState;
+  useClipboardKey(): Promise<AiKeyAnswer>;
+  removeKey(): AiState;
+  setModel(model: AiModel): AiState;
+  findLocalModels(address: string): Promise<AiLocalModels>;
+  setLocal(address: string, model: string): AiState;
+  setSpendLimit(usd: number): AiState;
+}
+
+function memoryAi(): AiControl {
+  let state: AiState = {
+    provider: 'off',
+    keySaved: false,
+    keyKept: 'until-quit',
+    model: AI_MODELS[0],
+    localAddress: null,
+    localModel: null,
+    limitUsd: DEFAULT_LIMIT_USD,
+    spentUsd: 0,
+  };
+  const set = (change: Partial<AiState>): AiState => (state = { ...state, ...change });
+  return {
+    state: () => state,
+    setProvider: (provider) => set({ provider }),
+    useClipboardKey: () => Promise.resolve({ result: 'no-key', state }),
+    removeKey: () => set({ keySaved: false }),
+    setModel: (model) => set({ model }),
+    findLocalModels: () => Promise.resolve({ ok: false, problem: 'unreachable' }),
+    setLocal: (localAddress, localModel) => set({ localAddress, localModel }),
+    setSpendLimit: (limitUsd) => set({ limitUsd }),
+  };
+}
+
+let aiControl: AiControl = memoryAi();
+
+function handleAiGet(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertNoArguments('ai:get', args);
+  return aiControl.state();
+}
+
+function handleAiSetProvider(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertArgumentCount('ai:setProvider', args, 1);
+  if (!isAiProvider(args[0])) {
+    throw new Error(`IPC rejected: ai:setProvider expects one of ${AI_PROVIDERS.join(', ')}`);
+  }
+  return aiControl.setProvider(args[0]);
+}
+
+/** No argument, so no key can ever arrive from the page: main reads the clipboard itself. */
+function handleAiUseClipboardKey(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AiKeyAnswer> {
+  assertTrustedSender(event);
+  assertNoArguments('ai:useClipboardKey', args);
+  return aiControl.useClipboardKey();
+}
+
+function handleAiRemoveKey(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertNoArguments('ai:removeKey', args);
+  return aiControl.removeKey();
+}
+
+function handleAiSetModel(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertArgumentCount('ai:setModel', args, 1);
+  if (!isAiModel(args[0])) {
+    throw new Error(`IPC rejected: ai:setModel expects one of ${AI_MODELS.join(', ')}`);
+  }
+  return aiControl.setModel(args[0]);
+}
+
+function handleAiFindLocalModels(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AiLocalModels> {
+  assertTrustedSender(event);
+  assertArgumentCount('ai:findLocalModels', args, 1);
+  const address = args[0];
+  if (typeof address !== 'string' || address.length > 200) {
+    throw new Error('IPC rejected: ai:findLocalModels expects an address of at most 200 characters');
+  }
+  return aiControl.findLocalModels(address);
+}
+
+function handleAiSetLocal(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertArgumentCount('ai:setLocal', args, 2);
+  const [address, model] = args;
+  if (parseLocalAddress(address) === null || !isLocalModelName(model)) {
+    throw new Error('IPC rejected: ai:setLocal expects an http address on this computer and a model name');
+  }
+  return aiControl.setLocal(address as string, model);
+}
+
+function handleAiSetSpendLimit(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
+  assertTrustedSender(event);
+  assertArgumentCount('ai:setSpendLimit', args, 1);
+  if (!isSpendLimit(args[0])) {
+    throw new Error(`IPC rejected: ai:setSpendLimit expects whole dollars from 1 to ${String(MAX_LIMIT_USD)}`);
+  }
+  return aiControl.setSpendLimit(args[0]);
+}
+
 const INVOKE_HANDLERS = {
   'app:getInfo': handleGetInfo,
   'window:resolveClose': handleResolveClose,
@@ -894,6 +1007,14 @@ const INVOKE_HANDLERS = {
   'bridge:set': handleBridgeSet,
   'bridge:copy': handleBridgeCopy,
   'bridge:newToken': handleBridgeNewToken,
+  'ai:get': handleAiGet,
+  'ai:setProvider': handleAiSetProvider,
+  'ai:useClipboardKey': handleAiUseClipboardKey,
+  'ai:removeKey': handleAiRemoveKey,
+  'ai:setModel': handleAiSetModel,
+  'ai:findLocalModels': handleAiFindLocalModels,
+  'ai:setLocal': handleAiSetLocal,
+  'ai:setSpendLimit': handleAiSetSpendLimit,
   'settings:openUpdate': handleOpenUpdate,
   'settings:checkUpdates': handleCheckUpdates,
   'attach:open': handleAttachOpen,
@@ -949,8 +1070,10 @@ export function registerIpcHandlers(
   openLink: (url: URL, seen: boolean) => Promise<OpenLinkResult> = () => Promise.resolve('cancelled'),
   locals: LocalTerminals = new LocalTerminals(() => undefined, () => null),
   bridge: BridgeControl = memoryBridge(),
+  ai: AiControl = memoryAi(),
 ): void {
   bridgeControl = bridge;
+  aiControl = ai;
   localTerminals = locals;
   sessionMenu = onSessionMenu;
   readClipboardPng = clipboardPng;

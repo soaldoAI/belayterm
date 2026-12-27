@@ -194,6 +194,13 @@ maintained, cross-platform, auditable one.
   only (127.0.0.1, with a token, and never for web pages), belayterm asks you before each new
   agent reads anything, and it can never type, connect, start, stop or change anything. Off by
   default.
+- **AI settings: Claude or a model on this computer.** Choose who answers belayterm's AI help
+  in **Settings → AI**: Claude with your own Anthropic API key, or a model in Ollama or LM
+  Studio on this computer (nothing leaves it). belayterm reads the key from the clipboard
+  itself, checks it, keeps it in your system keychain and clears the clipboard; the window
+  never sees it. Pick Opus 5.6, Sonnet 5.6 or Haiku 5.5, and a monthly spend limit that
+  belayterm enforces before each request. Secrets are blanked out before anything is sent,
+  and AI only ever suggests: it never types, runs or changes anything. Off by default.
 
 ### Safety first
 - **Host keys are always checked** against your `known_hosts`. A new server is trusted only
