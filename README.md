@@ -461,7 +461,7 @@ Passwords are not supported — keys through an agent only.
   number of the latest release, sending nothing about you or your hosts. If there is a newer
   one, a notice offers **Download**: belayterm saves that release's installer for your system
   in your Downloads folder, checks it against the release's published SHA-256 sums, and deletes
-  it if it does not match. Nothing installs by itself: **Open installer** is your click. About
+  it if it does not match. Nothing installs by itself: **Install** is your click (on macOS and Windows it opens the installer and closes belayterm so it can be replaced; your sessions keep running on the servers). About
   shows whether you are up to date. Switch it off in
   **Settings → Updates**, or check by hand with **Help → Check for Updates…**.
 

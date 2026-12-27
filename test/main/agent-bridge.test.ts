@@ -410,15 +410,48 @@ describe('the controller: off by default, token in the keychain only', () => {
     off.state();
     await off.setEnabled(false);
     expect(touched).toBe(0);
-    // Switched on, it is used; and a restart with it on uses it at once, as the user chose.
+    // Switched on, it is used once Settings copies a setup.
     await off.setEnabled(true);
+    await off.copy('claude-code');
     expect(touched).toBeGreaterThan(0);
     await off.shutdown();
+  });
+
+  // Regression (owner 2026-12-27, 0.1.17 on macOS): with the bridge left on, every launch after
+  // an update asked for the login keychain password ("belayterm Safe Storage"), and Deny was the
+  // only way on. Now the keychain is opened only when an agent first connects.
+  it('does not touch the keychain at start-up while it is on, only when an agent first connects', async () => {
+    let touched = 0;
+    const counting: Keychain = {
+      available: () => {
+        touched += 1;
+        return true;
+      },
+      seal: (text) => {
+        touched += 1;
+        return Buffer.from(sealedPrefix + text).toString('base64');
+      },
+      open: (sealed) => {
+        touched += 1;
+        const text = Buffer.from(sealed, 'base64').toString();
+        return text.startsWith(sealedPrefix) ? text.slice(sealedPrefix.length) : null;
+      },
+    };
+    const options = { userDataDir: dir, source: fakeSource(), keychain: counting, ask: () => Promise.resolve(false), copy: () => undefined, version: '0.0.0', port: 0 };
+    const first = new AgentBridge(options);
+    await first.setEnabled(true);
+    await first.copy('claude-code');
+    await first.shutdown();
     touched = 0;
-    const on = new AgentBridge(options);
-    await on.startIfEnabled();
+    const restarted = new AgentBridge(options);
+    await restarted.startIfEnabled();
+    const state = restarted.state();
+    expect(state.running).toBe(true);
+    expect(state.tokenKept).toBe('keychain');
+    expect(touched).toBe(0);
+    await post(state.port, INIT, { authorization: `Bearer ${'T'.repeat(43)}` });
     expect(touched).toBeGreaterThan(0);
-    await on.shutdown();
+    await restarted.shutdown();
   });
 
   it('keeps the token sealed by the keychain, never as it is, and the same after a restart', async () => {
