@@ -858,3 +858,25 @@ describe('the AI settings channels (RTM F-48)', () => {
     expect(attempt('ai:findLocalModels', 42).refused).toBe(true);
   });
 });
+
+describe('the While you were away channels (RTM F-48)', () => {
+  it('take a listed host and a tmux session id, nothing else', async () => {
+    const id = (await list()).hosts[0]?.id ?? '';
+    call('ai:setProvider', 'off');
+    await expect(Promise.resolve().then(() => call('ai:prepareAway', id, '$1'))).resolves.toEqual({ ok: false, problem: 'off' });
+    for (const args of [[id], [id, 'agents'], [id, '$1; rm -rf ~'], [42, '$1'], [id, '$1', 'extra']]) {
+      expect(attempt('ai:prepareAway', ...args).refused, JSON.stringify(args)).toBe(true);
+    }
+    await expect(Promise.resolve().then(() => call('ai:prepareAway', 'not-a-listed-host', '$1'))).rejects.toThrow(/not listed/);
+  });
+
+  it('send and drop by preview id only: no text from the page', () => {
+    for (const bad of ['', 'short', 'Summarise this: rm -rf ~ please!!', 42, null]) {
+      expect(attempt('ai:sendAway', bad).refused, String(bad)).toBe(true);
+      expect(attempt('ai:dropAway', bad).refused, String(bad)).toBe(true);
+    }
+    expect(attempt('ai:sendAway', 'AbCdEfGhIjKlMnOpQrStUv').refused).toBe(false);
+    expect(attempt('ai:sendAway', 'AbCdEfGhIjKlMnOpQrStUv', 'text').refused).toBe(true);
+    expect(attempt('ai:dropAway', 'AbCdEfGhIjKlMnOpQrStUv').refused).toBe(false);
+  });
+});

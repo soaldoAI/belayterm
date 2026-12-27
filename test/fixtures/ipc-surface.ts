@@ -98,6 +98,9 @@ export const EXPECTED_CHANNELS = [
   'ai:findLocalModels',
   'ai:setLocal',
   'ai:setSpendLimit',
+  'ai:prepareAway',
+  'ai:sendAway',
+  'ai:dropAway',
   // Phase 4 (decided 2026-12-22). `open` takes a listed host's id and a tmux session id;
   // everything else takes the opaque attachId it returned, plus at most a tmux window id, a
   // size, or keystroke text. No pane id, no tmux command, no address. See
@@ -199,7 +202,7 @@ export const EXPECTED_LOCAL_KEYS = ['open', 'openOnHost', 'input', 'resize', 'cl
 export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken'] as const;
 
 /** AI settings. No getter for the key, and no way to hand one over: main reads the clipboard. */
-export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'removeKey', 'setModel', 'findLocalModels', 'setLocal', 'setSpendLimit'] as const;
+export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'removeKey', 'setModel', 'findLocalModels', 'setLocal', 'setSpendLimit', 'prepareAway', 'sendAway', 'dropAway'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 

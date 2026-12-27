@@ -30,6 +30,8 @@ type AttachOpenResult = import('../shared/ipc.js').AttachOpenResult;
 type Appearance = import('../shared/ipc.js').Appearance;
 type BelaytermApi = import('../shared/ipc.js').BelaytermApi;
 type AiKeyAnswer = import('../shared/ipc.js').AiKeyAnswer;
+type AwayAnswer = import('../shared/ipc.js').AwayAnswer;
+type AwayPrepare = import('../shared/ipc.js').AwayPrepare;
 type AiLocalModels = import('../shared/ipc.js').AiLocalModels;
 type AiModel = import('../shared/ipc.js').AiModel;
 type AiProvider = import('../shared/ipc.js').AiProvider;
@@ -259,6 +261,10 @@ const api: BelaytermApi = {
     findLocalModels: (address: string) => invoke('ai:findLocalModels', address) as Promise<AiLocalModels>,
     setLocal: (address: string, model: string) => invoke('ai:setLocal', address, model) as Promise<AiState>,
     setSpendLimit: (usd: number) => invoke('ai:setSpendLimit', usd) as Promise<AiState>,
+    // Ids only. Main reads the windows itself, and sends only what it showed under that id.
+    prepareAway: (hostId: string, sessionId: string) => invoke('ai:prepareAway', hostId, sessionId) as Promise<AwayPrepare>,
+    sendAway: (previewId: string) => invoke('ai:sendAway', previewId) as Promise<AwayAnswer>,
+    dropAway: (previewId: string) => invoke('ai:dropAway', previewId) as Promise<void>,
   },
   attach: {
     // Ids and text only. Main decides which pane keystrokes reach and writes every tmux line.

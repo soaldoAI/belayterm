@@ -46,6 +46,8 @@ import {
   type AiModel,
   type AiProvider,
   type AiState,
+  type AwayAnswer,
+  type AwayPrepare,
   type BridgeState,
   type UpdateCheckResult,
   type LocalOpenResult,
@@ -59,6 +61,9 @@ import {
 import { isHostSort } from '../appearance.js';
 import { DEFAULT_LIMIT_USD, isAiModel, isAiProvider, isSpendLimit, MAX_LIMIT_USD } from '../ai/ai-service.js';
 import { isLocalModelName, parseLocalAddress } from '../ai/local-address.js';
+
+/** 16 random bytes, base64url: what away.ts hands out. */
+const AWAY_PREVIEW_ID = /^[A-Za-z0-9_-]{22}$/;
 import { AttachmentRegistry } from '../attachments.js';
 import { MAX_CHOSEN_HOSTS, parseHostChoice } from '../host-choice.js';
 import type { Attachment } from '../tmux/attachment.js';
@@ -878,6 +883,9 @@ export interface AiControl {
   findLocalModels(address: string): Promise<AiLocalModels>;
   setLocal(address: string, model: string): AiState;
   setSpendLimit(usd: number): AiState;
+  prepareAway(hostId: string, sessionId: string): Promise<AwayPrepare>;
+  sendAway(previewId: string): Promise<AwayAnswer>;
+  dropAway(previewId: string): void;
 }
 
 function memoryAi(): AiControl {
@@ -901,6 +909,9 @@ function memoryAi(): AiControl {
     findLocalModels: () => Promise.resolve({ ok: false, problem: 'unreachable' }),
     setLocal: (localAddress, localModel) => set({ localAddress, localModel }),
     setSpendLimit: (limitUsd) => set({ limitUsd }),
+    prepareAway: () => Promise.resolve({ ok: false, problem: state.provider === 'off' ? 'off' : 'not-connected' }),
+    sendAway: () => Promise.resolve({ ok: false, problem: 'expired' }),
+    dropAway: () => undefined,
   };
 }
 
@@ -963,6 +974,45 @@ function handleAiSetLocal(event: IpcMainInvokeEvent, ...args: unknown[]): AiStat
   return aiControl.setLocal(address as string, model);
 }
 
+/** A listed host and a tmux session id; main reads the windows itself. */
+function handleAiPrepareAway(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AwayPrepare> {
+  // Shape first, synchronously; whether the host is listed needs the list, so it follows.
+  assertTrustedSender(event);
+  assertArgumentCount('ai:prepareAway', args, 2);
+  const [hostId, sessionId] = args;
+  if (typeof hostId !== 'string' || !isSessionId(sessionId)) {
+    throw new Error('IPC rejected: ai:prepareAway expects a host id and a tmux session id');
+  }
+  return hostService()
+    .list()
+    .then((listed) => {
+      if (!listed.hosts.some((host) => host.id === hostId)) {
+        throw new Error('IPC rejected: ai:prepareAway names a host that is not listed');
+      }
+      return aiControl.prepareAway(hostId, sessionId);
+    });
+}
+
+function previewIdArgument(channel: IpcChannel, args: unknown[]): string {
+  assertArgumentCount(channel, args, 1);
+  const id = args[0];
+  if (typeof id !== 'string' || !AWAY_PREVIEW_ID.test(id)) {
+    throw new Error(`IPC rejected: ${channel} expects a preview id`);
+  }
+  return id;
+}
+
+/** The id only: what is sent is the text main kept under it, never anything from the page. */
+function handleAiSendAway(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AwayAnswer> {
+  assertTrustedSender(event);
+  return aiControl.sendAway(previewIdArgument('ai:sendAway', args));
+}
+
+function handleAiDropAway(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  aiControl.dropAway(previewIdArgument('ai:dropAway', args));
+}
+
 function handleAiSetSpendLimit(event: IpcMainInvokeEvent, ...args: unknown[]): AiState {
   assertTrustedSender(event);
   assertArgumentCount('ai:setSpendLimit', args, 1);
@@ -1015,6 +1065,9 @@ const INVOKE_HANDLERS = {
   'ai:findLocalModels': handleAiFindLocalModels,
   'ai:setLocal': handleAiSetLocal,
   'ai:setSpendLimit': handleAiSetSpendLimit,
+  'ai:prepareAway': handleAiPrepareAway,
+  'ai:sendAway': handleAiSendAway,
+  'ai:dropAway': handleAiDropAway,
   'settings:openUpdate': handleOpenUpdate,
   'settings:checkUpdates': handleCheckUpdates,
   'attach:open': handleAttachOpen,

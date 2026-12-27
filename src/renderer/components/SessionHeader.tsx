@@ -31,6 +31,8 @@ interface SessionHeaderProps {
   onRenameSession?: ((name: string) => Promise<SessionListResult>) | undefined;
   /** Goes up by one each time Session → Rename Session… is chosen: opens the name editor. */
   renameRequest?: number;
+  /** Opens "While you were away" for this session (RTM F-48); absent where not offered. */
+  onWhileAway?: (() => void) | undefined;
 }
 
 export function SessionHeader({
@@ -42,6 +44,7 @@ export function SessionHeader({
   onKillSession,
   onRenameSession,
   renameRequest = 0,
+  onWhileAway,
 }: SessionHeaderProps): JSX.Element {
   const [renaming, setRenaming] = useState(false);
   useEffect(() => {
@@ -87,6 +90,16 @@ export function SessionHeader({
             )}
           </h1>
           <div className="bt-session-header__actions">
+            {onWhileAway === undefined ? null : (
+              <button
+                type="button"
+                className="bt-button bt-button--quiet bt-session-header__away"
+                title="Ask AI what happened in this session. You see exactly what would be sent first."
+                onClick={onWhileAway}
+              >
+                While you were away
+              </button>
+            )}
             {journal === null ? null : (
               <button
                 type="button"

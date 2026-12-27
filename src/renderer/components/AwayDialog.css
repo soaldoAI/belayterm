@@ -1,0 +1,57 @@
+/* While you were away (RTM F-48). The preview is the exact text to be sent: shown as-is. */
+.bt-away__who {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.bt-away__preview {
+  max-height: 45vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  font-family: var(--bt-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--bt-text);
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius);
+}
+
+.bt-away__preview:focus-visible {
+  outline: 2px solid var(--bt-accent);
+}
+
+.bt-away__summary {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  margin: 0 0 0.75rem;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.bt-away__risky {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--bt-status-failed);
+  border-left-width: 4px;
+  border-radius: var(--bt-radius);
+  color: var(--bt-text);
+}
+
+.bt-away__risky ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.bt-away__risky code {
+  font-family: var(--bt-font-mono);
+  font-size: 11px;
+  color: var(--bt-status-failed);
+}
+
+.bt-away__problem {
+  margin: 0;
+}

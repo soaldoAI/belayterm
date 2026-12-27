@@ -519,3 +519,29 @@ describe('source checks', () => {
     expect(text).not.toMatch(/process\.env/);
   });
 });
+
+describe('the quote a preview shows', () => {
+  it('names who would answer and the most it costs, sending nothing and opening no keychain', async () => {
+    const ai = service();
+    expect(ai.quote(100, 4000)).toEqual({ ok: false, problem: 'off' });
+    ai.setProvider('anthropic');
+    expect(ai.quote(100, 4000)).toEqual({ ok: false, problem: 'no-key' });
+    await ai.useClipboardKey();
+    const later = service();
+    keychain.touched = 0;
+    const quote = later.quote(2000, 4000);
+    expect(quote).toEqual({ ok: true, provider: 'anthropic', model: 'claude-opus-5-6', maxUsd: (1000 * 4 + 4000 * 20) / 1_000_000 });
+    expect(keychain.touched).toBe(0);
+    later.setSpendLimit(1);
+    expect(later.quote(10_000_000, 4000)).toEqual({ ok: false, problem: 'over-limit' });
+    expect(claude.questions).toEqual([]);
+  });
+
+  it('costs nothing for a model on this computer', () => {
+    const ai = service();
+    ai.setProvider('local');
+    expect(ai.quote(10, 10)).toEqual({ ok: false, problem: 'no-local-model' });
+    ai.setLocal('http://127.0.0.1:11434', 'qwen3:8b');
+    expect(ai.quote(10, 10)).toEqual({ ok: true, provider: 'local', model: 'qwen3:8b', maxUsd: null });
+  });
+});
