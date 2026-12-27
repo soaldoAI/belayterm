@@ -23,7 +23,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import nodePath from 'node:path';
 
 import type { BridgeAgent, BridgeConnectResult } from '../../shared/ipc.js';
 
@@ -45,6 +45,9 @@ export interface ConnectDeps {
   run(file: string, args: readonly string[], pathValue: string): Promise<number>;
 }
 
+/** Paths in the style of the platform given, so the logic is the same, and testable, on any. */
+const pathFor = (platform: NodeJS.Platform): typeof nodePath.posix => (platform === 'win32' ? nodePath.win32 : nodePath.posix);
+
 const CLI_NAME: Partial<Record<BridgeAgent, string>> = { 'claude-code': 'claude', gemini: 'gemini', grok: 'grok' };
 
 /**
@@ -53,6 +56,7 @@ const CLI_NAME: Partial<Record<BridgeAgent, string>> = { 'claude-code': 'claude'
  */
 async function searchDirs(deps: ConnectDeps): Promise<string[]> {
   const home = deps.home;
+  const path = pathFor(deps.platform);
   const dirs = deps.pathEnv.split(deps.platform === 'win32' ? ';' : ':').filter((dir) => dir !== '');
   dirs.push(
     path.join(home, '.local', 'bin'),
@@ -81,6 +85,7 @@ async function searchDirs(deps: ConnectDeps): Promise<string[]> {
  */
 export async function findCli(name: string, deps: ConnectDeps): Promise<{ file: string; dirs: string[] } | null> {
   const dirs = await searchDirs(deps);
+  const path = pathFor(deps.platform);
   const fileName = deps.platform === 'win32' ? `${name}.exe` : name;
   for (const dir of dirs) {
     const file = path.join(dir, fileName);
@@ -165,6 +170,7 @@ export function mergeCursorConfig(existing: string | null, port: number, token: 
 }
 
 export async function connectAgent(which: BridgeAgent, port: number, token: string, deps: ConnectDeps): Promise<BridgeConnectResult> {
+  const path = pathFor(deps.platform);
   if (which === 'codex' || which === 'cursor') {
     const file = which === 'codex' ? path.join(deps.home, '.codex', 'config.toml') : path.join(deps.home, '.cursor', 'mcp.json');
     const existing = await deps.readFile(file);
@@ -227,7 +233,7 @@ export function nodeConnectDeps(): ConnectDeps {
       }
     },
     writeFile: async (file, text) => {
-      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.mkdir(nodePath.dirname(file), { recursive: true, mode: 0o700 });
       let mode = 0o600;
       try {
         mode = (await fs.stat(file)).mode & 0o777;
