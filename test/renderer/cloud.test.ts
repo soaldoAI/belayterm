@@ -150,6 +150,8 @@ function install(hosts: HostSummary[]): Harness {
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current', available: null }),
+      getAttention: () => Promise.resolve({ needs: true, done: false }),
+      setAttention: () => Promise.resolve({ needs: true, done: false }),
     },
     attach: {
       open: () => new Promise(() => undefined),

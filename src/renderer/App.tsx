@@ -43,6 +43,7 @@ import {
   trustHostKey,
   getEditableHost,
   adoptHost,
+  getAi,
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
 import { useHosts, type HostListStatus } from './api/useHosts';
@@ -57,6 +58,8 @@ import { CloseSessionDialog } from './components/CloseSessionDialog';
 import { HostKeyAlertDialog } from './components/HostKeyAlertDialog';
 import { SessionHeader } from './components/SessionHeader';
 import { AwayDialog } from './components/AwayDialog';
+import { AttentionPanel } from './components/AttentionPanel';
+import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem } from './attention';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
@@ -86,6 +89,8 @@ type DialogState =
   | { kind: 'about' }
   | { kind: 'settings' }
   | { kind: 'add-host' }
+  /** Needs attention (owner 2026-12-27): the sidebar entry, View → Needs Attention, or a notification. */
+  | { kind: 'attention' }
   /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
   | { kind: 'guide'; section?: string }
   /** RTM F-12b: from Settings; back to Settings when done. */
@@ -247,6 +252,9 @@ export function App(): JSX.Element {
   const [renameRequest, setRenameRequest] = useState(0);
   /** While you were away is open for this session (RTM F-48). */
   const [away, setAway] = useState<{ hostId: string; sessionId: string; sessionName: string } | null>(null);
+  const [attention, setAttention] = useState(emptyAttention);
+  /** Whether Settings → AI has someone to ask: Summarise is offered only then. */
+  const [aiReady, setAiReady] = useState(false);
   /** The same, for the event handler, which must not see a stale render's value. */
   const attachmentRef = useRef<AttachmentState | null>(null);
   attachmentRef.current = attachment;
@@ -552,6 +560,8 @@ export function App(): JSX.Element {
 
   /** Opens a session here, leaving whatever was open before running on its server. */
   function openSession(host: Host, session: TmuxSession): void {
+    // Opening it is reading it: its "finished" notes have done their job.
+    setAttention((state) => openedAttention(state, host.id, session.id));
     const current = attachmentRef.current;
     if (current !== null && current.sessionId === session.id && current.hostId === host.id && current.ended === null) {
       terminalRef.current?.focus();
@@ -608,6 +618,37 @@ export function App(): JSX.Element {
   }
 
   const live = attachment !== null && attachment.ended === null ? attachment : null;
+
+  // Needs attention: recomputed from every host listing (attention.ts). No AI involved.
+  useEffect(() => {
+    setAttention((state) => nextAttention(state, hosts, Date.now()));
+  }, [hosts]);
+  const attentionList = useMemo(() => attentionItems(attention, hosts), [attention, hosts]);
+  // Summarise is offered only when Settings → AI has someone to ask; checked as the panel opens.
+  useEffect(() => {
+    if (dialog?.kind !== 'attention') return;
+    let live = true;
+    void getAi().then((state) => {
+      if (live) setAiReady(state !== null && state.provider !== 'off');
+    });
+    return () => {
+      live = false;
+    };
+  }, [dialog?.kind]);
+
+  /** Opens the item's session at its window; if that session is already open, just the window. */
+  function openAttentionItem(item: AttentionItem): void {
+    setDialog(null);
+    const current = attachmentRef.current;
+    if (current !== null && current.hostId === item.host.id && current.sessionId === item.session.id && current.ended === null) {
+      setAttention((state) => openedAttention(state, item.host.id, item.session.id));
+      selectWindow(item.windowId);
+      terminalRef.current?.focus();
+      return;
+    }
+    openSession(item.host, item.session);
+    setPreferredWindowId(item.windowId);
+  }
   /** The session the header, the tabs and the close dialog act on: open and not ended. */
   const attachedFound = live === null ? null : findSession(hosts, live.hostId, live.sessionId);
   // From the last session listing: a window too new to have been listed has no hint yet.
@@ -782,6 +823,9 @@ export function App(): JSX.Element {
         break;
       case 'menu:showShortcuts':
         setDialog((current) => (current?.kind === 'close' ? current : { kind: 'guide', section: SHORTCUTS_SECTION }));
+        break;
+      case 'menu:showAttention':
+        setDialog((current) => (current?.kind === 'close' ? current : { kind: 'attention' }));
         break;
       case 'menu:addHost':
         setDialog((current) => (current?.kind === 'close' ? current : { kind: 'add-host' }));
@@ -1002,6 +1046,8 @@ export function App(): JSX.Element {
         onSetSort={(next) => void chooseSort(next)}
         onSaveOrder={(ids) => void chooseOrder(ids)}
         allHostIds={allHostIds}
+        attentionCount={attentionList.length}
+        onShowAttention={() => setDialog({ kind: 'attention' })}
       />
       <SidebarResizer width={sidebarWidth} onResize={resizeSidebar} />
 
@@ -1118,6 +1164,26 @@ export function App(): JSX.Element {
         />
       ) : null}
 
+      {dialog?.kind === 'attention' ? (
+        <AttentionPanel
+          items={attentionList}
+          running={runningCount(hosts)}
+          connectedHosts={hosts.filter((host) => host.state === 'connected').length}
+          now={Date.now()}
+          onOpen={openAttentionItem}
+          onDismiss={(item) => setAttention((state) => dismissAttention(state, item))}
+          onSummarise={
+            aiReady
+              ? (item) => {
+                  setDialog(null);
+                  setAway({ hostId: item.host.id, sessionId: item.session.id, sessionName: item.session.name });
+                }
+              : undefined
+          }
+          onShowSettings={() => setDialog({ kind: 'settings' })}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
       {away !== null ? (
         <AwayDialog hostId={away.hostId} sessionId={away.sessionId} sessionName={away.sessionName} onClose={() => setAway(null)} />
       ) : null}

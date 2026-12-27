@@ -93,6 +93,9 @@ interface SidebarProps {
    */
   onSaveOrder?: (ids: string[]) => void;
   allHostIds?: readonly string[];
+  /** Needs attention (owner 2026-12-27): how many items, and opening the panel. */
+  attentionCount?: number;
+  onShowAttention?: () => void;
 }
 
 /** A switched-on cloud host whose server EC2 last called stopped. */
@@ -218,6 +221,8 @@ export function Sidebar({
   onSetSort,
   onSaveOrder,
   allHostIds,
+  attentionCount,
+  onShowAttention,
 }: SidebarProps): JSX.Element {
   /*
    * Sorted "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
@@ -618,6 +623,19 @@ export function Sidebar({
           <span className="bt-sr-only">Add host</span>
         </button>
       </div>
+
+      {onShowAttention !== undefined ? (
+        <button
+          type="button"
+          className="bt-attention-entry"
+          data-count={String(attentionCount ?? 0)}
+          onClick={onShowAttention}
+          title="Windows on your connected hosts that may be waiting for you, failed, or just finished"
+        >
+          <span>{(attentionCount ?? 0) === 0 ? 'Nothing needs you' : 'Needs attention'}</span>
+          {(attentionCount ?? 0) > 0 ? <span className="bt-attention-entry__count">{String(attentionCount)}</span> : null}
+        </button>
+      ) : null}
 
       <ul
         role="tree"

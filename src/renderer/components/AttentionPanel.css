@@ -1,0 +1,103 @@
+/* Needs attention (owner 2026-12-27). Glyph carries the colour, words carry the meaning. */
+.bt-attention__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.bt-attention__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.25rem;
+  border-bottom: 1px solid var(--bt-border);
+}
+
+.bt-attention__glyph {
+  flex: 0 0 auto;
+  width: 1.2rem;
+  text-align: center;
+}
+
+.bt-attention__item[data-kind='awaiting'] .bt-attention__glyph {
+  color: var(--bt-status-awaiting);
+}
+
+.bt-attention__item[data-kind='failed'] .bt-attention__glyph {
+  color: var(--bt-status-failed);
+}
+
+.bt-attention__item[data-kind='done'] .bt-attention__glyph {
+  color: var(--bt-status-finished);
+}
+
+.bt-attention__what {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bt-attention__place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-attention__host,
+.bt-attention__kind {
+  color: var(--bt-text-muted);
+}
+
+.bt-attention__kind {
+  font-size: 12px;
+  margin-top: 0.15rem;
+}
+
+.bt-attention__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.bt-attention__empty {
+  margin: 0.5rem 0 1rem;
+}
+
+.bt-attention__note {
+  margin-top: 0.75rem;
+}
+
+/* The sidebar's entry: plain text and a number, never a coloured pill (DESIGN §5). */
+.bt-attention-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% - 1rem);
+  margin: 0 0.5rem 0.5rem;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 12px;
+  color: var(--bt-text);
+  background: transparent;
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+  cursor: pointer;
+}
+
+.bt-attention-entry:hover {
+  background: var(--bt-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.bt-attention-entry:focus-visible {
+  outline: 2px solid var(--bt-accent);
+}
+
+.bt-attention-entry[data-count='0'] {
+  color: var(--bt-text-muted);
+}
+
+.bt-attention-entry__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

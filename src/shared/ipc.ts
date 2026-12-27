@@ -149,6 +149,14 @@ export const IPC_CHANNELS = [
   'settings:openUpdate',
   'settings:checkUpdates',
   /**
+   * Needs attention (owner 2026-12-27): whether to show a system notification when a session
+   * needs the user (`needs`: waiting for input, or failed) and when something finishes
+   * (`done`). `getAttention` takes nothing; `setAttention` takes one of ATTENTION_SWITCHES and
+   * true or false.
+   */
+  'settings:getAttention',
+  'settings:setAttention',
+  /**
    * The agent bridge (DESIGN §6, RTM F-48h): a read-only MCP endpoint on 127.0.0.1 for the
    * user's own agents. `get` takes nothing. `set` takes true or false. `copy` takes one of
    * BRIDGE_COPIES (an agent, or 'config') and puts a command or config holding the token on the
@@ -301,6 +309,8 @@ export const MAIN_EVENTS = [
   'menu:addHost',
   /** View → Terminal Panel (Ctrl+`): shows or hides the panel of local terminals. */
   'menu:toggleTerminalPanel',
+  /** View → Needs Attention, and a click on an attention notification: opens the panel. */
+  'menu:showAttention',
 ] as const;
 
 export type MainEvent = (typeof MAIN_EVENTS)[number];
@@ -720,6 +730,14 @@ export const BRIDGE_COPIES = ['claude-code', 'codex', 'gemini', 'grok', 'cursor'
 /** What Copy puts on the clipboard: a `claude mcp add` command, or an `mcpServers` config. */
 export type BridgeCopy = (typeof BRIDGE_COPIES)[number];
 
+/** The two notification switches of Needs attention. */
+export const ATTENTION_SWITCHES = ['needs', 'done'] as const;
+
+export type AttentionSwitch = (typeof ATTENTION_SWITCHES)[number];
+
+/** Which attention notifications are on. `needs` is on until switched off; `done` is off. */
+export type AttentionSettings = Record<AttentionSwitch, boolean>;
+
 /** Who answers belayterm's AI features: nobody (the default), Claude, or a model on this computer. */
 export const AI_PROVIDERS = ['off', 'anthropic', 'local'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
@@ -1014,6 +1032,9 @@ export interface BelaytermApi {
     openUpdate(which: UpdateLink): Promise<void>;
     /** Asks GitHub for the latest release now, even with the daily check off. Takes nothing. */
     checkUpdates(): Promise<UpdateCheckResult>;
+    getAttention(): Promise<AttentionSettings>;
+    /** Rejects unless `which` is one of ATTENTION_SWITCHES and `on` a boolean. */
+    setAttention(which: AttentionSwitch, on: boolean): Promise<AttentionSettings>;
   };
   /** The agent bridge. The token stays in main: `copy` puts it on the clipboard. */
   bridge: {

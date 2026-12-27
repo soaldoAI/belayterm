@@ -86,6 +86,9 @@ export const EXPECTED_CHANNELS = [
   'settings:openUpdate',
   // About asks once, by hand (2026-12-23). No argument: nothing from the page reaches GitHub.
   'settings:checkUpdates',
+  // Needs attention (owner 2026-12-27): one of two words and a boolean.
+  'settings:getAttention',
+  'settings:setAttention',
   'bridge:get',
   'bridge:set',
   'bridge:copy',
@@ -143,6 +146,7 @@ export const EXPECTED_MAIN_EVENTS = [
   'menu:showShortcuts',
   'menu:addHost',
   'menu:toggleTerminalPanel',
+  'menu:showAttention',
 ] as const;
 
 /** Main → renderer, with a payload. Separate from the menu commands, which carry none. */
@@ -169,6 +173,8 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   'UPDATE_LINKS',
   // The agent bridge's two Copy words, for the same reason.
   'BRIDGE_COPIES',
+  // The two attention notification switches (owner 2026-12-27), for the same reason.
+  'ATTENTION_SWITCHES',
   // The AI provider and model words (owner 2026-12-27), for the same reason.
   'AI_PROVIDERS',
   'AI_MODELS',
@@ -247,7 +253,7 @@ export const EXPECTED_HOSTS_KEYS = [
 
 export const EXPECTED_SESSIONS_KEYS = ['list', 'create', 'rename'] as const;
 
-export const EXPECTED_SETTINGS_KEYS = ['getAppearance', 'setAppearance', 'getUpdates', 'setUpdateCheck', 'openUpdate', 'checkUpdates'] as const;
+export const EXPECTED_SETTINGS_KEYS = ['getAppearance', 'setAppearance', 'getUpdates', 'setUpdateCheck', 'openUpdate', 'checkUpdates', 'getAttention', 'setAttention'] as const;
 
 /** Every field that crosses about a tmux session. Same reasoning as the host summary below. */
 export const EXPECTED_SESSION_SUMMARY_KEYS = [

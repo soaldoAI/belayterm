@@ -278,3 +278,13 @@
   outline: 2px solid var(--bt-accent);
   outline-offset: 0;
 }
+
+/* Advanced (owner 2026-12-27): the agent bridge, closed until opened. */
+.bt-settings__advanced {
+  margin-top: 1rem;
+}
+
+.bt-settings__advanced-summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
