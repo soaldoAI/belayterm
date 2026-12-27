@@ -209,7 +209,7 @@ export function App(): JSX.Element {
    * and an alert that replaced it would leave the window unable to close.
    */
   const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
-  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud, connectedFirst, chooseOrder, chooseConnectedFirst } = useHosts((event) => {
+  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud, sort, chooseOrder, chooseSort } = useHosts((event) => {
     if (isHostKeyAlarm(event.reason)) {
       setHostKeyAlertId(event.id);
     }
@@ -995,8 +995,8 @@ export function App(): JSX.Element {
         onToggleTerminalPanel={togglePanel}
         terminalPanelOpen={panelOpen}
         onAllowCloud={(host) => void chooseCloud(host.id, true)}
-        connectedFirst={connectedFirst}
-        onSetConnectedFirst={(on) => void chooseConnectedFirst(on)}
+        sort={sort}
+        onSetSort={(next) => void chooseSort(next)}
         onSaveOrder={(ids) => void chooseOrder(ids)}
         allHostIds={allHostIds}
       />

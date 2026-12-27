@@ -94,7 +94,7 @@ maintained, cross-platform, auditable one.
 - **Edit any host in Settings.** Edit a host from your own `~/.ssh/config` and belayterm first asks to
   copy it into its own file, `~/.ssh/belayterm.conf`, then edits that copy. Your `~/.ssh/config` is not changed.
 - **Your own order.** Move a host up or down from its right-click menu (or Alt+↑ / Alt+↓), and
-  switch on **Connected first** to see the hosts you are using at the top. Drag the edge of the
+  or use **Sort** at the top of the list: your order, connected hosts first, or by name A–Z. Drag the edge of the
   Hosts column to make it wider when names are cut off. Your `~/.ssh/config` is never touched.
 - **Add a host in a few clicks** — a plain server, a jump host, AWS Session Manager or Google
   Cloud IAP — or paste in what an AI assistant wrote for you. It is written as ordinary SSH

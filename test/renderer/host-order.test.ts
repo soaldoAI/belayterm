@@ -1,17 +1,29 @@
 // RTM F-12c: what the sidebar draws, and where Move up / Move down put a host.
 import { describe, expect, it } from 'vitest';
 
-import { clampSidebarWidth, displayOrder, movedOrder, SIDEBAR_DEFAULT_PX, SIDEBAR_MAX_PX, SIDEBAR_MIN_PX } from '../../src/renderer/host-order';
+import { canMove, clampSidebarWidth, displayOrder, movedOrder, SIDEBAR_DEFAULT_PX, SIDEBAR_MAX_PX, SIDEBAR_MIN_PX } from '../../src/renderer/host-order';
 
-const host = (id: string, state: 'connected' | 'connecting' | 'idle' | 'failed' | 'offline' = 'idle') => ({ id, state });
+const host = (id: string, state: 'connected' | 'connecting' | 'idle' | 'failed' | 'offline' = 'idle') => ({ id, alias: id, state });
 
 describe('displayOrder', () => {
   const hosts = [host('a'), host('b', 'connected'), host('c', 'offline'), host('d', 'connecting')];
-  it('is the user order as it is, when "Connected first" is off', () => {
-    expect(displayOrder(hosts, false).map((each) => each.id)).toEqual(['a', 'b', 'c', 'd']);
+  it('is the user order as it is, sorted "Your order"', () => {
+    expect(displayOrder(hosts, 'own').map((each) => each.id)).toEqual(['a', 'b', 'c', 'd']);
   });
   it('lifts connected and connecting hosts above the rest, each group in the user order', () => {
-    expect(displayOrder(hosts, true).map((each) => each.id)).toEqual(['b', 'd', 'a', 'c']);
+    expect(displayOrder(hosts, 'connected').map((each) => each.id)).toEqual(['b', 'd', 'a', 'c']);
+  });
+  it('sorts by name as people read it: case ignored, web2 before web10, ties in the user order', () => {
+    const named = ['web10', 'Db', 'web2', 'api', 'db'].map((id, index) => ({ id: `${index}`, alias: id, state: 'idle' as const }));
+    expect(displayOrder(named, 'name').map((each) => each.alias)).toEqual(['api', 'Db', 'db', 'web2', 'web10']);
+  });
+  it('does not change the list it is given', () => {
+    const given = [host('b'), host('a')];
+    displayOrder(given, 'name');
+    expect(given.map((each) => each.id)).toEqual(['b', 'a']);
+  });
+  it('lets Move up / Move down work except when sorted by name', () => {
+    expect([canMove('own'), canMove('connected'), canMove('name')]).toEqual([true, true, false]);
   });
 });
 
@@ -31,7 +43,7 @@ describe('movedOrder', () => {
     const drawn = [host('a'), host('b')];
     expect(movedOrder(['a', 'hidden', 'b'], drawn, 'b', 'up', false)).toEqual(['b', 'a', 'hidden']);
   });
-  it('with "Connected first", moves only within the host\'s own group', () => {
+  it('sorted "Connected first", moves only within the host\'s own group', () => {
     const drawn = [host('b', 'connected'), host('a'), host('c')];
     expect(movedOrder(['a', 'b', 'c'], drawn, 'a', 'up', true)).toBeNull();
     expect(movedOrder(['a', 'b', 'c'], drawn, 'b', 'down', true)).toBeNull();

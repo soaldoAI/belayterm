@@ -47,7 +47,9 @@ import {
   type SessionMenuState,
   SESSION_MENU_KEYS,
   type UpdateState,
+  HOST_SORTS,
 } from '../../shared/ipc.js';
+import { isHostSort } from '../appearance.js';
 import { AttachmentRegistry } from '../attachments.js';
 import { MAX_CHOSEN_HOSTS, parseHostChoice } from '../host-choice.js';
 import type { Attachment } from '../tmux/attachment.js';
@@ -292,13 +294,13 @@ function handleSetOrder(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<
   return hostService().setOrder(ids as string[]);
 }
 
-function handleSetConnectedFirst(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
+function handleSetSort(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<HostList> {
   assertTrustedSender(event);
-  assertArgumentCount('hosts:setConnectedFirst', args, 1);
-  if (typeof args[0] !== 'boolean') {
-    throw new Error('IPC rejected: hosts:setConnectedFirst expects a boolean');
+  assertArgumentCount('hosts:setSort', args, 1);
+  if (!isHostSort(args[0])) {
+    throw new Error(`IPC rejected: hosts:setSort expects one of ${HOST_SORTS.join(', ')}`);
   }
-  return hostService().setConnectedFirst(args[0]);
+  return hostService().setSort(args[0]);
 }
 
 function handleConnectHost(event: IpcMainInvokeEvent, ...args: unknown[]): void {
@@ -864,7 +866,7 @@ const INVOKE_HANDLERS = {
   'hosts:list': handleListHosts,
   'hosts:setShown': handleSetShown,
   'hosts:setOrder': handleSetOrder,
-  'hosts:setConnectedFirst': handleSetConnectedFirst,
+  'hosts:setSort': handleSetSort,
   'hosts:connect': handleConnectHost,
   'hosts:disconnect': handleDisconnectHost,
   'hosts:previewNew': handlePreviewNewHost,

@@ -44,7 +44,7 @@ function install(): void {
     trusts: [],
     addAnswer: { ok: true, backup: true },
     parseAnswer: { ok: false, problem: 'not set' },
-    list: { configProblem: null, choice: 'all', connectedFirst: false, hosts: [] },
+    list: { configProblem: null, choice: 'all', sort: 'own', hosts: [] },
   };
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
@@ -53,7 +53,7 @@ function install(): void {
     hosts: {
       list: () => Promise.resolve(structuredClone(main.list)),
       setOrder: () => Promise.reject(new Error('not in this test')),
-      setConnectedFirst: () => Promise.reject(new Error('not in this test')),
+      setSort: () => Promise.reject(new Error('not in this test')),
       setShown: () => Promise.resolve(structuredClone(main.list)),
       connect: () => Promise.resolve(),
       disconnect: () => Promise.resolve(),
@@ -112,7 +112,7 @@ function install(): void {
       onEvent: () => () => undefined,
     },
     cloud: {
-      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', connectedFirst: false, hosts: [] }),
+      setEnabled: () => Promise.resolve({ configProblem: null, choice: 'all', sort: 'own', hosts: [] }),
       status: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       start: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
       stop: () => Promise.resolve({ ok: false, problem: 'not-enabled' }),
@@ -308,7 +308,7 @@ describe('a server not seen before', () => {
   it('offers "Check identity and trust…", which looks the key up then hands main back its fingerprint', async () => {
     main.list = {
       configProblem: null,
-      choice: 'all', connectedFirst: false,
+      choice: 'all', sort: 'own',
       hosts: [
         {
           id: 'new-box',

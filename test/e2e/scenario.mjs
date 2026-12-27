@@ -31,6 +31,20 @@ export default async function scenario(ui) {
   );
   await shot('start');
 
+  // Owner 2026-12-27: "instead of connected first put sort". Sorting changes only what is drawn.
+  console.log('Sort lists the hosts by name, and Your order puts them back');
+  const hostNames = `[...document.querySelectorAll('.bt-tree__host .bt-tree__name')].map((n) => n.textContent)`;
+  const chooseSort = (value) =>
+    js(`(() => { const s = document.querySelector('.bt-host-sort__select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  check('the Sort menu replaces Connected first', await js(`document.querySelector('.bt-host-sort__select')?.value === 'own' && document.querySelector('.bt-connected-first') === null`));
+  await chooseSort('name');
+  await until('sorted A to Z', `JSON.stringify(${hostNames}) === ${JSON.stringify(JSON.stringify(['box', 'changed', 'cloud-box', 'never-trusted', 'refused']))}`);
+  check('Name A–Z sorts the hosts by name', true);
+  await shot('sort-name');
+  await chooseSort('own');
+  await until('back in config order', `JSON.stringify(${hostNames}) === ${JSON.stringify(JSON.stringify(['box', 'refused', 'changed', 'never-trusted', 'cloud-box']))}`);
+  check('Your order puts them back, so the saved order was never changed', true);
+
   // Owner, 2026-12-23: About says whether a newer version exists. The test machine may have no
   // internet, so any settled answer passes; what must not happen is no line, or one stuck.
   console.log('About says whether this is the latest version');

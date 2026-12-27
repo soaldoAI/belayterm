@@ -17,6 +17,7 @@ import type {
   AdoptHostResult,
   EditHostResult,
   HostList,
+  HostSort,
   PasteImageResult,
   HostStateEvent,
   HostStatus,
@@ -163,7 +164,7 @@ export interface HostService {
   setCloudEnabled(id: string, enabled: boolean): Promise<HostList>;
   /** RTM F-12c: the user's own sidebar order, as listed ids. Unlisted ids are dropped. */
   setOrder(ids: readonly string[]): Promise<HostList>;
-  setConnectedFirst(on: boolean): Promise<HostList>;
+  setSort(sort: HostSort): Promise<HostList>;
   cloudStatus(id: string): Promise<CloudResult>;
   cloudStart(id: string): Promise<CloudResult>;
   cloudStop(id: string): Promise<CloudResult>;
@@ -213,8 +214,8 @@ export interface HostServiceOptions {
   awsRunner?: AwsRunner;
   /** The user's own sidebar order, as aliases (RTM F-12c). Without one, kept in memory. */
   hostOrder?: CloudHostsStore;
-  /** "Connected first" (RTM F-12c). Without one, kept in memory, off. */
-  connectedFirst?: { get(): boolean; set(on: boolean): void };
+  /** The sidebar's sort (RTM F-12c). Without one, kept in memory, 'own'. */
+  hostSort?: { get(): HostSort; set(sort: HostSort): void };
 }
 
 /**
@@ -458,11 +459,11 @@ export function createHostService(options: HostServiceOptions = {}): HostService
   const confirmWrite = options.confirmWrite ?? ((): Promise<boolean> => Promise.resolve(false));
   const cloudHosts = options.cloudHosts ?? memoryCloudHosts();
   const hostOrder = options.hostOrder ?? memoryCloudHosts();
-  let connectedFirstInMemory = false;
-  const connectedFirst = options.connectedFirst ?? {
-    get: () => connectedFirstInMemory,
-    set: (on: boolean) => {
-      connectedFirstInMemory = on;
+  let sortInMemory: HostSort = 'own';
+  const hostSort = options.hostSort ?? {
+    get: () => sortInMemory,
+    set: (sort: HostSort) => {
+      sortInMemory = sort;
     },
   };
   const runAwsCli = options.awsRunner ?? awsRunner(() => proxyCommandEnvironment());
@@ -563,7 +564,7 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       return {
         configProblem: loaded.problem,
         choice: choiceKind(choice),
-        connectedFirst: connectedFirst.get(),
+        sort: hostSort.get(),
         hosts: hosts.map((host) => ({
           // The alias is the id: it is what the user knows the host by, it is unique within
           // a config, and it survives a reload. It is still only ever LOOKED UP, never dialled.
@@ -871,8 +872,8 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       hostOrder.set([...new Set(ids)].filter((id) => known.has(id)));
       return this.list();
     },
-    async setConnectedFirst(on) {
-      connectedFirst.set(on);
+    async setSort(sort) {
+      hostSort.set(sort);
       return this.list();
     },
     async cloudStatus(id) {

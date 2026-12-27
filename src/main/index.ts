@@ -32,10 +32,10 @@ import {
   loadAppearance,
   loadHostChoice,
   loadCloudHosts,
-  loadConnectedFirst,
+  loadHostSort,
   loadHostOrder,
   saveCloudHosts,
-  saveConnectedFirst,
+  saveHostSort,
   saveHostOrder,
   loadUpdateCheck,
   saveAppearance,
@@ -172,14 +172,14 @@ const hostService = createHostService({
     get: () => loadCloudHosts(app.getPath("userData")),
     set: (aliases) => saveCloudHosts(app.getPath("userData"), aliases),
   },
-  // RTM F-12c: the sidebar's order and "Connected first", in the same preferences file.
+  // RTM F-12c: the sidebar's order and its sort, in the same preferences file.
   hostOrder: {
     get: () => loadHostOrder(app.getPath("userData")),
     set: (aliases) => saveHostOrder(app.getPath("userData"), aliases),
   },
-  connectedFirst: {
-    get: () => loadConnectedFirst(app.getPath("userData")),
-    set: (on) => saveConnectedFirst(app.getPath("userData"), on),
+  hostSort: {
+    get: () => loadHostSort(app.getPath("userData")),
+    set: (sort) => saveHostSort(app.getPath("userData"), sort),
   },
 });
 
