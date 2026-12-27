@@ -24,6 +24,7 @@ import {
   type BaseWindow,
 } from "electron";
 import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
+import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import {
   loadAppearance,
@@ -427,20 +428,6 @@ function setAppearance(appearance: Appearance): void {
 }
 
 /**
- * A release file for the in-app download: github.com redirects to its storage host, so
- * redirects are followed here and the final host checked in update-download.ts. No cookies,
- * no credentials; a whole installer on a slow line gets half an hour.
- */
-function fetchReleaseFile(url: string): Promise<Response> {
-  return net.fetch(url, {
-    headers: { "User-Agent": "belayterm" },
-    credentials: "omit",
-    redirect: "follow",
-    signal: AbortSignal.timeout(30 * 60_000),
-  });
-}
-
-/**
  * The release check's one request: GitHub's public API, no cookies, no credentials, a generic
  * User-Agent (GitHub's API requires one), and a size cap on what it will read.
  */
@@ -713,7 +700,9 @@ function createChecker(): UpdateChecker {
         platform: process.platform,
         arch: process.arch,
         directory: app.getPath("downloads"),
-        fetch: fetchReleaseFile,
+        // net.request, not net.fetch: its Response has no URL to check (release-fetch.ts).
+        // ClientRequest's `on` is one long overload list; ReleaseRequest names the three used.
+        fetch: (url) => fetchReleaseFile((options) => net.request(options) as unknown as ReleaseRequest, url),
         onProgress,
       }),
     // The .dmg mounts and the .exe asks before it installs: the system's own handlers. An
