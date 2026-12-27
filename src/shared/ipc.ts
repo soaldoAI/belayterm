@@ -150,8 +150,8 @@ export const IPC_CHANNELS = [
   'settings:checkUpdates',
   /**
    * The agent bridge (DESIGN §6, RTM F-48h): a read-only MCP endpoint on 127.0.0.1 for the
-   * user's own agents. `get` takes nothing. `set` takes true or false. `copy` takes
-   * 'claude-code' or 'config' and puts a command or config holding the token on the
+   * user's own agents. `get` takes nothing. `set` takes true or false. `copy` takes one of
+   * BRIDGE_COPIES (an agent, or 'config') and puts a command or config holding the token on the
    * clipboard: the token itself never reaches the page. `newToken` takes nothing and cuts
    * off every agent holding the old one.
    */
@@ -716,7 +716,7 @@ export interface BridgeState {
   allowedAgents: number;
 }
 
-export const BRIDGE_COPIES = ['claude-code', 'config'] as const;
+export const BRIDGE_COPIES = ['claude-code', 'codex', 'gemini', 'grok', 'cursor', 'config'] as const;
 /** What Copy puts on the clipboard: a `claude mcp add` command, or an `mcpServers` config. */
 export type BridgeCopy = (typeof BRIDGE_COPIES)[number];
 

@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AdoptHostResult, Appearance, BelaytermApi, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
 
+import { BRIDGE_COPIES } from '@shared/ipc';
+
 import { App } from '../../src/renderer/App';
+import { AGENTS } from '../../src/renderer/components/AgentBridgeSettings';
 import { applyChoice } from '../helpers/host-choice-fake';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -781,6 +784,15 @@ describe('About: is there a newer version?', () => {
 });
 
 describe('the agent bridge (RTM F-48h)', () => {
+  it('lists every agent belayterm has a setup for, each with all three steps', () => {
+    expect(AGENTS.map((agent) => agent.id)).toEqual([...BRIDGE_COPIES]);
+    for (const agent of AGENTS) {
+      expect(agent.copyLabel, agent.id).toMatch(/^Copy /);
+      expect(agent.paste.length, agent.id).toBeGreaterThan(20);
+      expect(agent.ask, agent.id).toContain('while I was away');
+    }
+  });
+
   const section = (): HTMLElement | null => dialog()?.querySelector<HTMLElement>('.bt-agent-bridge') ?? null;
   const button = (name: string): HTMLButtonElement | undefined =>
     [...(section()?.querySelectorAll('button') ?? [])].find((each) => each.textContent === name);
@@ -801,10 +813,29 @@ describe('the agent bridge (RTM F-48h)', () => {
     expect(section()?.textContent).toContain('system keychain');
     act(() => button('Copy the Claude Code command')!.click());
     await settle();
+    expect(section()?.textContent).toContain('Copied. Paste it into a terminal');
+    const pick = (id: string): void => {
+      const select = section()!.querySelector<HTMLSelectElement>('.bt-agent-bridge__agent')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, id);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    pick('codex');
+    expect(section()?.querySelector('.bt-agent-bridge__paste')?.textContent).toContain('.codex/config.toml');
+    act(() => button('Copy the Codex settings')!.click());
+    await settle();
+    pick('gemini');
+    expect(section()?.querySelector('.bt-agent-bridge__ask')?.textContent).toContain('/while_away');
+    act(() => button('Copy the Gemini CLI command')!.click());
+    await settle();
+    pick('config');
     act(() => button('Copy MCP config')!.click());
     await settle();
-    expect(harness.bridgeCalls.filter((call) => call.method === 'copy').map((call) => call.args[0])).toEqual(['claude-code', 'config']);
+    expect(harness.bridgeCalls.filter((call) => call.method === 'copy').map((call) => call.args[0])).toEqual(['claude-code', 'codex', 'gemini', 'config']);
     expect(section()?.textContent).toContain('Copied.');
+    // The token is never on the page, whatever is picked.
+    expect(section()?.innerHTML).not.toMatch(/Bearer/);
     act(() => button('New token')!.click());
     await settle();
     expect(harness.bridgeCalls).toContainEqual({ method: 'newToken', args: [] });

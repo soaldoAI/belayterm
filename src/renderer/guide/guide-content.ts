@@ -198,10 +198,11 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'agent-bridge',
     title: 'Agent bridge: let your agents see your sessions',
-    keywords: ['mcp', 'claude code', 'agent', 'bridge', 'ai', 'codex', 'cursor', 'read-only', 'token'],
+    keywords: ['mcp', 'claude code', 'agent', 'bridge', 'ai', 'codex', 'cursor', 'gemini', 'grok', 'subscription', 'while away', 'read-only', 'token'],
     blocks: [
       p('Your own AI agents, such as Claude Code, can see what belayterm sees: the sessions on your connected hosts, which windows are running or waiting for you, and the last lines on screen. It is off until you switch it on in Settings → Agent bridge.'),
-      p('Then press Copy the Claude Code command, and paste it into a terminal on this computer (the terminal panel works). For another tool, Copy MCP config gives the settings to paste into it. The first time an agent asks to read, belayterm asks you; Allow lasts until you quit belayterm.'),
+      p('Then pick your agent: Claude Code, Codex, Gemini CLI, Grok Build, Cursor, or another MCP tool. Press Copy, and belayterm shows where to paste it: a terminal for Claude Code, Gemini and Grok (the terminal panel works), a settings file for Codex and Cursor. Once is enough. The first time an agent asks to read, belayterm asks you; Allow lasts until you quit belayterm.'),
+      p('To catch up after time away, ask your agent "what happened in my belayterm sessions while I was away?". In Claude Code you can also type /mcp__belayterm__while_away, and in Gemini CLI /while_away. It summarises each window and ends with what needs you. This runs on your agent\'s own plan (your Claude, ChatGPT, Gemini or Grok subscription), so no API key is needed in belayterm.'),
       p('It is read-only: an agent can never type into a session, connect a host, start, stop or change anything. Secrets on screen are blanked out before it sees them. Only programs on this computer can use it, never web pages or other machines. New token cuts off every agent that has the old one.'),
     ],
   },
