@@ -6,6 +6,23 @@
 
 **Your tmux sessions on every SSH host, in one window — built for long-running AI coding agents.**
 
+## What is belayterm?
+
+A desktop app for people who run work, and AI coding agents, in **tmux on remote servers**.
+
+- **Every server in one window.** It reads the hosts in your `~/.ssh/config` and lists the
+  tmux sessions on each one, grouped by project folder.
+- **One click to open any session** in a real terminal, with a tab for each tmux window.
+  Closing a tab only detaches: your work keeps running on the server.
+- **Knows what your agents are doing.** Claude Code, Codex, Aider and others: which are
+  working, which finished, which failed, and which have **stopped to wait for you**. With
+  optional AI, it can also summarise what happened while you were away.
+- **Security first.** It never sees your passwords or private keys, sends nothing about you
+  anywhere, and refuses to connect to a server whose identity has changed.
+- **Free and open source** (MIT), for macOS, Windows and Linux.
+
+![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal with two tabs](docs/images/main-window.png)
+
 ## ⬇ Install belayterm
 
 | Your computer | Download | |
@@ -22,21 +39,8 @@ silicon. The first time a Mac opens it, macOS says it "could not verify" the app
 Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
 [full install guide](#install).
 
-**Security first, by design.** belayterm holds the keys to your servers, so it is built to
-deserve them: it never sees your passwords or private keys, sends nothing about you anywhere,
-and refuses to connect to a server whose identity has changed.
-
-belayterm is a free, open-source desktop app for macOS, Windows and Linux. It reads the hosts
-you already have in `~/.ssh/config`, shows the tmux sessions running on each of them side by
-side, and opens any of them in a real terminal with a tab for every tmux window. It also tells
-you which of your agents (Claude Code, Codex, Aider, …) are working and which have stopped to
-wait for you.
-
 tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
 and *reaching* that work.
-
-![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal with two tabs](docs/images/main-window.png)
-
 
 ### 🔒 Why you can trust it with your servers
 
@@ -465,7 +469,7 @@ Passwords are not supported — keys through an agent only.
   number of the latest release, sending nothing about you or your hosts. If there is a newer
   one, a notice offers **Download**: belayterm saves that release's installer for your system
   in your Downloads folder, checks it against the release's published SHA-256 sums, and deletes
-  it if it does not match. Nothing installs by itself: **Open installer** is your click. About
+  it if it does not match. Nothing installs by itself: **Install** is your click (on macOS and Windows it opens the installer and closes belayterm so it can be replaced; your sessions keep running on the servers). About
   shows whether you are up to date. Switch it off in
   **Settings → Updates**, or check by hand with **Help → Check for Updates…**.
 

@@ -28,6 +28,7 @@ import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
 import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
+import { openInstaller } from "./installer-open.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
@@ -757,12 +758,15 @@ function createChecker(): UpdateChecker {
         fetch: (url) => fetchReleaseFile((options) => net.request(options) as unknown as ReleaseRequest, url),
         onProgress,
       }),
-    // The .dmg mounts and the .exe asks before it installs: the system's own handlers. An
-    // AppImage would start straight away, so on Linux the folder opens with it selected.
+    // The .dmg mounts and the .exe asks before it installs: the system's own handlers. Then
+    // belayterm quits, or the install stops at "belayterm is in use" (installer-open.ts).
     openFile: (path) =>
-      process.platform === "linux"
-        ? shell.showItemInFolder(path)
-        : void shell.openPath(path),
+      void openInstaller(path, {
+        platform: process.platform,
+        openPath: (file) => shell.openPath(file),
+        showInFolder: (file) => shell.showItemInFolder(file),
+        quit: () => app.quit(),
+      }),
     onDownloadDone: (outcome) => tellDownloadDone(outcome, downloadAttention()),
   });
   return updateChecker;
