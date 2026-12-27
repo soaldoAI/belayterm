@@ -213,8 +213,10 @@ describe('downloading in the app', () => {
     asked: string[];
     finish: (result: Awaited<ReturnType<Fetch>>) => void;
     progress: (received: number, total: number | null) => void;
+    done: { ok: boolean; version: string }[];
   } {
     const files: string[] = [];
+    const done: { ok: boolean; version: string }[] = [];
     const asked: string[] = [];
     let finish: (result: Awaited<ReturnType<Fetch>>) => void = () => undefined;
     let progress: (received: number, total: number | null) => void = () => undefined;
@@ -225,8 +227,9 @@ describe('downloading in the app', () => {
         return new Promise((resolve) => (finish = resolve));
       },
       openFile: (path) => files.push(path),
+      onDownloadDone: (outcome) => done.push(outcome),
     });
-    return { h, files, asked, finish: (result) => finish(result), progress: (r, t) => progress(r, t) };
+    return { h, files, asked, finish: (result) => finish(result), progress: (r, t) => progress(r, t), done };
   }
   const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -300,6 +303,52 @@ describe('downloading in the app', () => {
     expect(d.h.checker.state().download).toEqual({ phase: 'idle' });
     d.h.checker.open('open');
     expect(d.files).toEqual([]);
+  });
+});
+
+// Owner 2026-12-27: "after download can I be informed". download-notice.ts does the telling.
+describe('the download ending is announced once', () => {
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+  function withDownload(): { h: ReturnType<typeof harness>; finish: (ok: boolean) => void; done: { ok: boolean; version: string }[] } {
+    const done: { ok: boolean; version: string }[] = [];
+    let finish: (ok: boolean) => void = () => undefined;
+    const h = harness({
+      downloadInstaller: () =>
+        new Promise((resolve) => {
+          finish = (ok) =>
+            resolve(ok ? { ok: true, path: '/home/alice/Downloads/b.dmg', fileName: 'b.dmg' } : { ok: false, reason: 'network' });
+        }),
+      onDownloadDone: (outcome) => done.push(outcome),
+    });
+    return { h, finish: (ok) => finish(ok), done };
+  }
+
+  it('when saved, and when it failed, naming the version only', async () => {
+    const saved = withDownload();
+    await saved.h.checker.checkNow();
+    saved.h.checker.open('download');
+    expect(saved.done).toEqual([]);
+    saved.finish(true);
+    await flush();
+    expect(saved.done).toEqual([{ ok: true, version: '0.1.5' }]);
+
+    const failed = withDownload();
+    await failed.h.checker.checkNow();
+    failed.h.checker.open('download');
+    failed.finish(false);
+    await flush();
+    expect(failed.done).toEqual([{ ok: false, version: '0.1.5' }]);
+  });
+
+  it('not for a download a newer version replaced', async () => {
+    const d = withDownload();
+    await d.h.checker.checkNow();
+    d.h.checker.open('download');
+    d.h.answer(release('v0.1.6'));
+    await d.h.checker.checkNow();
+    d.finish(true);
+    await flush();
+    expect(d.done).toEqual([]);
   });
 });
 
