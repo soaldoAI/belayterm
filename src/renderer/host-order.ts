@@ -1,22 +1,43 @@
 /**
- * The sidebar's order (RTM F-12c, owner 2026-12-26): the user's own, kept by main, and
- * optionally "Connected first", which only changes what is drawn, never what is saved.
+ * The sidebar's order (RTM F-12c, owner 2026-12-26): the user's own, kept by main, and the
+ * Sort menu (owner 2026-12-27), which only changes what is drawn, never what is saved.
  */
+import { HOST_SORTS, type HostSort } from '../shared/ipc';
 import type { Host } from './types';
 
-/** On top with "Connected first": a host in use, or on its way to being. */
+/** On top when sorted "Connected first": a host in use, or on its way to being. */
 export function isLive(host: Pick<Host, 'state'>): boolean {
   return host.state === 'connected' || host.state === 'connecting';
 }
 
-/** The hosts as drawn: the user's order, with live ones lifted above the rest when asked. */
-export function displayOrder<T extends Pick<Host, 'state'>>(hosts: readonly T[], connectedFirst: boolean): T[] {
-  return connectedFirst ? [...hosts.filter(isLive), ...hosts.filter((host) => !isLive(host))] : [...hosts];
+/** One of the Sort menu's words: anything else from main or the menu is treated as 'own'. */
+export function isHostSort(value: unknown): value is HostSort {
+  return typeof value === 'string' && (HOST_SORTS as readonly string[]).includes(value);
+}
+
+/** Name order as people read it: case ignored, and web2 before web10. */
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** The hosts as drawn: the user's order, live ones lifted above the rest, or A to Z by name. */
+export function displayOrder<T extends Pick<Host, 'state' | 'alias'>>(hosts: readonly T[], sort: HostSort): T[] {
+  if (sort === 'connected') {
+    return [...hosts.filter(isLive), ...hosts.filter((host) => !isLive(host))];
+  }
+  if (sort === 'name') {
+    // Array.prototype.sort is stable, so equal names keep the user's order.
+    return [...hosts].sort((a, b) => byName.compare(a.alias, b.alias));
+  }
+  return [...hosts];
+}
+
+/** Move up / Move down change the user's own order; sorted by name, they have nothing to do. */
+export function canMove(sort: HostSort): boolean {
+  return sort !== 'name';
 }
 
 /**
  * The new saved order after moving `id` one place up or down the list as drawn: it changes
- * places with its neighbour there. With "Connected first" on, a host moves only within its
+ * places with its neighbour there. Sorted "Connected first", a host moves only within its
  * own group, so the move does what the user saw. Null when there is nowhere to go.
  */
 export function movedOrder(
@@ -24,7 +45,7 @@ export function movedOrder(
   drawn: readonly Pick<Host, 'id' | 'state'>[],
   id: string,
   direction: 'up' | 'down',
-  connectedFirst: boolean,
+  grouped: boolean,
 ): string[] | null {
   const index = drawn.findIndex((host) => host.id === id);
   const neighbour = drawn[direction === 'up' ? index - 1 : index + 1];
@@ -32,7 +53,7 @@ export function movedOrder(
   if (index < 0 || moving === undefined || neighbour === undefined) {
     return null;
   }
-  if (connectedFirst && isLive(moving) !== isLive(neighbour)) {
+  if (grouped && isLive(moving) !== isLive(neighbour)) {
     return null;
   }
   const rest = saved.filter((each) => each !== id);

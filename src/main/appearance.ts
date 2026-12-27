@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { APPEARANCES, type Appearance, type HostChoice } from '../shared/ipc.js';
+import { APPEARANCES, HOST_SORTS, type Appearance, type HostChoice, type HostSort } from '../shared/ipc.js';
 import { parseHostChoice } from './host-choice.js';
 
 export { APPEARANCES, type Appearance };
@@ -108,13 +108,25 @@ export function saveHostOrder(userDataDir: string, aliases: readonly string[]): 
   writePreference(userDataDir, 'hostOrder', [...aliases]);
 }
 
-/** "Connected first" in the sidebar: off unless switched on. */
-export function loadConnectedFirst(userDataDir: string): boolean {
-  return readPreferences(userDataDir)['connectedFirst'] === true;
+/** One of the Sort menu's words, and nothing else: what main stores and accepts over IPC. */
+export function isHostSort(value: unknown): value is HostSort {
+  return typeof value === 'string' && (HOST_SORTS as readonly string[]).includes(value);
 }
 
-export function saveConnectedFirst(userDataDir: string, on: boolean): void {
-  writePreference(userDataDir, 'connectedFirst', on);
+/**
+ * The sidebar's sort: the user's own order unless changed. Before 0.1.15 there was only the
+ * "Connected first" switch, so a saved `connectedFirst: true` still means `connected`.
+ */
+export function loadHostSort(userDataDir: string): HostSort {
+  const saved = readPreferences(userDataDir);
+  if (isHostSort(saved['hostSort'])) {
+    return saved['hostSort'];
+  }
+  return saved['connectedFirst'] === true ? 'connected' : 'own';
+}
+
+export function saveHostSort(userDataDir: string, sort: HostSort): void {
+  writePreference(userDataDir, 'hostSort', sort);
 }
 
 export function loadCloudHosts(userDataDir: string): string[] {

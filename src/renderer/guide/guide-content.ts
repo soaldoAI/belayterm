@@ -79,7 +79,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     keywords: ['move host', 'reorder', 'sort', 'up', 'down', 'connected first', 'wider', 'narrower', 'resize sidebar', 'column width'],
     blocks: [
       p('Right-click a host and choose Move up or Move down, or press Alt+↑ and Alt+↓ in the host list. belayterm remembers the order.'),
-      p('Connected first, above the host list, puts every connected host at the top and the rest below a line. While your pointer is in the list, nothing jumps around under it.'),
+      p('Sort, above the host list, chooses how hosts are listed: Your order (the one Move up and Move down set), Connected first (every connected host at the top and the rest below a line; while your pointer is in the list, nothing jumps around under it), or Name A–Z. Sorting never changes your saved order.'),
       p('Drag the edge between the host list and the session to make the list wider or narrower. Double-click the edge to put it back.'),
     ],
   },

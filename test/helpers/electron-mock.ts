@@ -28,6 +28,13 @@ export function electronMock(): Record<string, unknown> {
     getPath: (): string => '/tmp/belayterm-test',
     getAppPath: (): string => '/tmp/belayterm-test',
     quit: noop,
+    // Real Electron has it on every system (it does nothing off Windows); index.ts calls it at
+    // start-up on Windows so notifications show (download-notice.ts). Missing here, every test
+    // that starts index.ts failed on Windows CI only: "app.setAppUserModelId is not a function".
+    setAppUserModelId: noop,
+    enableSandbox: noop,
+    isReady: (): boolean => false,
+    setBadgeCount: (): boolean => true,
     exit: noop,
     setAboutPanelOptions: noop,
     requestSingleInstanceLock: (): boolean => true,

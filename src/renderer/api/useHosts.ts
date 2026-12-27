@@ -14,7 +14,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import type { HostChoice, HostChoiceKind, HostConfigProblem, HostList, HostStateEvent, SessionListResult, TmuxSessionSummary } from '../../shared/ipc';
+import type { HostChoice, HostChoiceKind, HostConfigProblem, HostList, HostSort, HostStateEvent, SessionListResult, TmuxSessionSummary } from '../../shared/ipc';
+import { isHostSort } from '../host-order';
 import type { Host, SessionsStatus, TmuxSession } from '../types';
 import {
   createSession as createSessionOnHost,
@@ -22,7 +23,7 @@ import {
   setHostsShown,
   setCloudEnabled,
   setHostOrder,
-  setConnectedFirst,
+  setHostSort,
   listSessions,
   renameSession as renameSessionOnHost,
   subscribeToHostState,
@@ -51,10 +52,10 @@ interface UseHosts {
   /** RTM F-65: Start/Stop on or off for one cloud host. Resolves false when main could not take it. */
   chooseCloud: (id: string, enabled: boolean) => Promise<boolean>;
   /** RTM F-12c: list connected hosts above the others. As main last said. */
-  connectedFirst: boolean;
+  sort: HostSort;
   /** Save the user's own order: every listed host id. Resolves false when main could not take it. */
   chooseOrder: (ids: string[]) => Promise<boolean>;
-  chooseConnectedFirst: (on: boolean) => Promise<boolean>;
+  chooseSort: (sort: HostSort) => Promise<boolean>;
 }
 
 function toSession(summary: TmuxSessionSummary): TmuxSession {
@@ -98,7 +99,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
   const hostsRef = useRef(hosts);
   hostsRef.current = hosts;
   const [listStatus, setListStatus] = useState<HostListStatus>({ status: 'loading' });
-  const [connectedFirst, setConnectedFirstState] = useState(false);
+  const [sort, setSortState] = useState<HostSort>('own');
 
   // Fresh handler, stable subscription — the same reasoning as useMenuCommands.
   const handlerRef = useRef(onHostState);
@@ -194,7 +195,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
       (list) => {
         if (mounted.current && request === latestRequest.current) {
           setHosts((previous) => merge(list, previous));
-          setConnectedFirstState(list.connectedFirst === true);
+          setSortState(isHostSort(list.sort) ? list.sort : 'own');
           setListStatus({ status: 'ready', configProblem: list.configProblem, choice: list.choice });
           // Hosts already up: on first load (a reloaded window), and on every return to the
           // window, which is when sessions started from a terminal elsewhere should show up.
@@ -271,7 +272,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
       const list = await pending;
       if (mounted.current && request === latestRequest.current) {
         setHosts((previous) => merge(list, previous));
-          setConnectedFirstState(list.connectedFirst === true);
+          setSortState(isHostSort(list.sort) ? list.sort : 'own');
         setListStatus({ status: 'ready', configProblem: list.configProblem, choice: list.choice });
       }
       return true;
@@ -288,7 +289,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     }
     if (mounted.current && request === latestRequest.current) {
       setHosts((previous) => merge(list, previous));
-          setConnectedFirstState(list.connectedFirst === true);
+          setSortState(isHostSort(list.sort) ? list.sort : 'own');
     }
     return true;
   }, []);
@@ -302,7 +303,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     }
     if (mounted.current && request === latestRequest.current) {
       setHosts((previous) => merge(list, previous));
-      setConnectedFirstState(list.connectedFirst === true);
+      setSortState(isHostSort(list.sort) ? list.sort : 'own');
     }
     return true;
   }, []);
@@ -317,9 +318,9 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     return applyChange(setHostOrder(ids));
   }, [applyChange]);
 
-  const chooseConnectedFirst = useCallback((on: boolean) => {
-    setConnectedFirstState(on);
-    return applyChange(setConnectedFirst(on));
+  const chooseSort = useCallback((next: HostSort) => {
+    setSortState(next);
+    return applyChange(setHostSort(next));
   }, [applyChange]);
 
   return {
@@ -332,8 +333,8 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     reload,
     chooseHosts,
     chooseCloud,
-    connectedFirst,
+    sort,
     chooseOrder,
-    chooseConnectedFirst,
+    chooseSort,
   };
 }

@@ -35,6 +35,7 @@ type CloseResolution = import('../shared/ipc.js').CloseResolution;
 type CloudResult = import('../shared/ipc.js').CloudResult;
 type HostEvent = import('../shared/ipc.js').HostEvent;
 type HostList = import('../shared/ipc.js').HostList;
+type HostSort = import('../shared/ipc.js').HostSort;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
 type PasteImageResult = import('../shared/ipc.js').PasteImageResult;
 type OpenLinkResult = import('../shared/ipc.js').OpenLinkResult;
@@ -180,7 +181,7 @@ const api: BelaytermApi = {
     list: () => invoke('hosts:list') as Promise<HostList>,
     setShown: (choice: HostChoice) => invoke('hosts:setShown', choice) as Promise<HostList>,
     setOrder: (ids: string[]) => invoke('hosts:setOrder', ids) as Promise<HostList>,
-    setConnectedFirst: (on: boolean) => invoke('hosts:setConnectedFirst', on) as Promise<HostList>,
+    setSort: (sort: HostSort) => invoke('hosts:setSort', sort) as Promise<HostList>,
     /*
      * An id and nothing else. The renderer has no way to say WHERE to connect — no address,
      * port, user or command crosses this bridge in either function.

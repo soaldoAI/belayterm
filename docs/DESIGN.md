@@ -297,14 +297,19 @@ keeps only aliases that are in the config, so a name typed in cannot show a host
 A host added in belayterm is shown. Settings → Connections has a **Show** box per host and
 **Show all**. With everything hidden, the sidebar says where to change it.
 
-**Order, "Connected first" and width (0.1.11, RTM F-12c, owner 2026-12-26).** The sidebar
+**Order, Sort and width (0.1.11, RTM F-12c, owner 2026-12-26; Sort 0.1.15).** The sidebar
 lists hosts in the config's order until the user moves one: **Move up** / **Move down** in the
 host's right-click menu, or Alt+↑ / Alt+↓ on its row. The order is a list of aliases in
 `preferences.json`, like the host choice, sent over `hosts:setOrder` as listed ids only (main
 refuses any other id, and duplicates); hosts not in it follow in config order, and a rename
-keeps its place. `~/.ssh/config` is never reordered. **Connected first** (a switch at the top
-of the list, also remembered) draws connected and connecting hosts above the rest, with a line
-between; it changes what is drawn, never the saved order, and Move then works within a group.
+keeps its place. `~/.ssh/config` is never reordered. **Sort** (a menu at the top of the list,
+owner 2026-12-27: "instead of connected first put sort"; remembered as `hostSort`, sent over
+`hosts:setSort` as one of `own`, `connected`, `name` and nothing else) changes what is drawn,
+never the saved order. *Your order* is the saved one. *Connected first* draws connected and
+connecting hosts above the rest, with a line between, and Move then works within a group (a
+saved `connectedFirst: true` from the old switch reads as this). *Name A–Z* sorts by alias,
+case ignored and numbers in number order (web2 before web10); Move up / Move down are off
+there, since they would change an order that is not shown.
 This bends §4.1's "the list holds still" at the user's request, so it keeps the reason behind
 it: while the pointer is over the sidebar or focus is in it, every host stays in the group it
 was in, and the list regroups only once the user moves away. The column's right edge can be
