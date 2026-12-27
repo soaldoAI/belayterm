@@ -1,7 +1,9 @@
 /**
  * The terminal panel under the session (owner 2026-12-26: "a terminal window like Cursor's,
  * and a view option to show it or have the session full screen"). Its tabs are shells on THIS
- * computer, not on a server; main starts them (local-terminals.ts).
+ * computer and, since 2026-12-27, on the host whose session is open ("the terminal panel
+ * follows the host"); main starts them (local-terminals.ts). Each host tab carries the host's
+ * name and a dot, so a shell on a server is never mistaken for one on this computer.
  *
  * The terminals themselves are the session's own TerminalPane, so copying, pasting (with the
  * paste check), keys and fonts behave exactly alike. Closing a tab ends its shell: it is local,
@@ -11,7 +13,7 @@ import { useEffect, useRef } from 'react';
 import type { JSX, KeyboardEvent, PointerEvent } from 'react';
 import type { ITheme } from '@xterm/xterm';
 
-import { LOCAL_PROBLEM_TEXT, type LocalTerminals } from '../api/useLocalTerminals';
+import { LOCAL_PROBLEM_TEXT, type LocalTerminals, type TerminalPlace } from '../api/useLocalTerminals';
 import type { PasteCheck } from '../paste-check';
 import { TerminalPane } from './TerminalPane';
 import './LocalPanel.css';
@@ -71,6 +73,8 @@ interface LocalPanelProps {
    */
   visible: boolean;
   terminals: LocalTerminals;
+  /** The connected host whose session is open, where + opens a terminal; null for none. */
+  place: TerminalPlace;
   theme: ITheme;
   pasteCheck: PasteCheck;
   /** The panel's height; null is the usual one. */
@@ -81,12 +85,12 @@ interface LocalPanelProps {
   shortcut: string;
 }
 
-export function LocalPanel({ visible, terminals, theme, pasteCheck, height, onResize, onHide, shortcut }: LocalPanelProps): JSX.Element {
+export function LocalPanel({ visible, terminals, place, theme, pasteCheck, height, onResize, onHide, shortcut }: LocalPanelProps): JSX.Element {
   const focusRef = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   const current = height ?? LOCAL_PANEL_DEFAULT_PX;
-  const { tabs, activeId, problem } = terminals;
+  const { tabs, visibleTabs, activeId, problem } = terminals;
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
     if (event.button !== 0) return;
@@ -120,12 +124,17 @@ export function LocalPanel({ visible, terminals, theme, pasteCheck, height, onRe
     }
   }, [visible]);
 
-  const active = tabs.find((tab) => tab.id === activeId);
+  const active = visibleTabs.find((tab) => tab.id === activeId);
+  let emptyMessage: string | undefined;
+  if (visibleTabs.length === 0) {
+    if (terminals.starting) emptyMessage = place === null ? 'Starting your shell…' : `Opening a terminal on ${place.name}…`;
+    else emptyMessage = place === null ? 'No terminal open. Press + for a new one.' : `No terminal open. Press + ${place.name} for one on that host.`;
+  }
   return (
     <section
       ref={panel}
       className="bt-local"
-      aria-label="Terminals on this computer"
+      aria-label="Terminal panel"
       hidden={!visible}
       style={{ height: `${String(current)}px` }}
     >
@@ -146,10 +155,16 @@ export function LocalPanel({ visible, terminals, theme, pasteCheck, height, onRe
         onKeyDown={onKeyDown}
       />
       <div className="bt-local__bar">
-        <span className="bt-local__title">This computer</span>
-        <div role="tablist" aria-label="Terminals on this computer" className="bt-local__tabs">
-          {tabs.map((tab) => (
-            <span key={tab.id} className="bt-local__tab" data-active={tab.id === activeId ? 'true' : 'false'}>
+        <div role="tablist" aria-label="Terminals" className="bt-local__tabs">
+          {visibleTabs.map((tab) => (
+            <span
+              key={tab.id}
+              className="bt-local__tab"
+              data-active={tab.id === activeId ? 'true' : 'false'}
+              data-where={tab.hostId === null ? 'here' : 'host'}
+              title={tab.hostId === null ? 'A shell on this computer' : `A shell on ${tab.name.replace(/ \d+$/, '')}, not kept by tmux: closing it or disconnecting ends it`}
+            >
+              {tab.hostId === null ? null : <span className="bt-local__dot" aria-hidden="true" />}
               <button
                 type="button"
                 role="tab"
@@ -173,8 +188,25 @@ export function LocalPanel({ visible, terminals, theme, pasteCheck, height, onRe
             </span>
           ))}
         </div>
-        <button type="button" className="bt-local__new" aria-label="New terminal" title="New terminal on this computer" onClick={() => void terminals.open()}>
-          +
+        {place === null ? null : (
+          <button
+            type="button"
+            className="bt-local__new-host"
+            aria-label={`New terminal on ${place.name}`}
+            title={`New terminal on ${place.name}, over its connection`}
+            onClick={() => void terminals.open(place)}
+          >
+            + {place.name}
+          </button>
+        )}
+        <button
+          type="button"
+          className="bt-local__new"
+          aria-label={place === null ? 'New terminal' : 'New terminal on this computer'}
+          title="New terminal on this computer"
+          onClick={() => void terminals.open()}
+        >
+          {place === null ? '+' : '+ This computer'}
         </button>
         <button type="button" className="bt-local__hide" aria-label="Hide the terminal panel" title={`Hide the terminal panel (${shortcut}); its shells keep running`} onClick={onHide}>
           ⌄
@@ -189,7 +221,7 @@ export function LocalPanel({ visible, terminals, theme, pasteCheck, height, onRe
         id="bt-local-terminal"
         focusRef={focusRef}
         labelledBy={active === undefined ? undefined : `bt-local-tab-${active.id}`}
-        emptyMessage={tabs.length === 0 ? (terminals.starting ? 'Starting your shell…' : 'No terminal open. Press + for a new one.') : undefined}
+        emptyMessage={emptyMessage}
         windows={tabs.map((tab) => ({ id: tab.id, name: tab.name, columns: tab.columns, rows: tab.rows, panes: 1 }))}
         activeWindowId={activeId}
         feed={terminals.feed}

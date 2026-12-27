@@ -274,6 +274,8 @@ const api: BelaytermApi = {
   },
   local: {
     open: (columns: number, rows: number) => invoke('local:open', columns, rows) as Promise<LocalOpenResult>,
+    openOnHost: (hostId: string, columns: number, rows: number) =>
+      invoke('local:openOnHost', hostId, columns, rows) as Promise<LocalOpenResult>,
     input: (termId: string, data: string) => invoke('local:input', termId, data) as Promise<void>,
     resize: (termId: string, columns: number, rows: number) =>
       invoke('local:resize', termId, columns, rows) as Promise<void>,

@@ -277,6 +277,22 @@ export function App(): JSX.Element {
   const local = useLocalTerminals();
   const [panelOpen, setPanelOpen] = useState<boolean>(loadPanelOpen);
   const [panelHeight, setPanelHeight] = useState<number | null>(loadPanelHeight);
+  /*
+   * Owner 2026-12-27, "the terminal panel follows the host": the panel shows the terminals of
+   * the host whose session is open, beside this computer's. Moving between hosts only changes
+   * which are shown; it never opens a connection or a shell.
+   */
+  const panelHostId = attachment?.hostId ?? null;
+  const panelHost = hosts.find((host) => host.id === panelHostId);
+  /** Where a new terminal opens by default: the host, if it is connected, else this computer. */
+  const panelPlace = useMemo(
+    () => (panelHost !== undefined && panelHost.state === 'connected' ? { hostId: panelHost.id, name: panelHost.alias } : null),
+    [panelHost],
+  );
+  const { follow } = local;
+  useEffect(() => {
+    follow(panelHostId);
+  }, [follow, panelHostId]);
   const togglePanel = useCallback((): void => {
     setPanelOpen((open) => {
       savePanelOpen(!open);
@@ -287,14 +303,25 @@ export function App(): JSX.Element {
       return !open;
     });
   }, []);
-  // Opened with nothing in it: start a shell, as Cursor does. Once, not again after the last closes.
-  const startedLocal = useRef(false);
+  /*
+   * Shown with nothing of its place in it: start a terminal there, as Cursor does: on the host
+   * being looked at when it is connected, else on this computer. Only when the panel is SHOWN
+   * (Ctrl+`, the menu, the Terminal button, or at start), never because the user moved to
+   * another host, and not again after its last terminal closes while it stays shown.
+   */
+  const placeRef = useRef(panelPlace);
+  placeRef.current = panelPlace;
+  const localRef = useRef(local);
+  localRef.current = local;
   useEffect(() => {
-    if (panelOpen && !startedLocal.current && local.tabs.length === 0) {
-      startedLocal.current = true;
-      void local.open();
+    if (!panelOpen) return;
+    const place = placeRef.current;
+    const tabs = localRef.current.tabs;
+    const empty = place === null ? tabs.length === 0 : !tabs.some((tab) => tab.hostId === place.hostId);
+    if (empty) {
+      void localRef.current.open(place);
     }
-  }, [panelOpen, local]);
+  }, [panelOpen]);
   const [pasteCheck, setPasteCheck] = useState<PasteCheck>(loadPasteCheck);
   const resizeSidebar = useCallback((px: number | null): void => {
     setSidebarWidth(px);
@@ -1060,6 +1087,7 @@ export function App(): JSX.Element {
           <LocalPanel
             visible={panelOpen}
             terminals={local}
+            place={panelPlace}
             theme={theme}
             pasteCheck={pasteCheck}
             height={panelHeight}

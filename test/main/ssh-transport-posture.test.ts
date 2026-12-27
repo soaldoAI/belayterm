@@ -367,9 +367,34 @@ describe('nothing is executed', () => {
     expect(minters).toEqual(['src/main/tmux/commands.ts']);
   });
 
-  it('never opens an interactive shell or a pty (phase 4 decides that, through control mode)', () => {
-    expect(/\.shell\(/.test(sshCode)).toBe(false);
+  /*
+   * Replaced, with the owner's approval (2026-12-27, "the terminal panel follows the host"), a
+   * check that no interactive shell was ever opened. The terminal panel now offers the user's
+   * own login shell on a host they connected, as `ssh host` would. What that check stood for
+   * is kept as narrowly as the feature allows: ONE shell call, sending a terminal type and a
+   * size and nothing else (no command, no environment, no X11, no agent forwarding), reached
+   * only from a handler that takes a listed host id and a size. Commands still never get a pty.
+   */
+  it('opens an interactive shell in one place only, asking for a terminal size and nothing else', () => {
+    expect((sshCode.match(/\.shell\(/g) ?? []).length).toBe(1);
+    expect(transport?.code).toMatch(
+      /function openRemoteShell\(client: Client, columns: number, rows: number, handlers: RemoteShellHandlers\): Promise<RemoteShell> \{\s*return new Promise\(\(resolve, reject\) => \{\s*client\.shell\(\{ term: 'xterm-256color', cols: columns, rows, width: 0, height: 0 \}, \(error, channel\) => \{/,
+    );
     expect(/\bpty\s*:/.test(sshCode)).toBe(false);
+    // The connection says no to agent forwarding once, and nothing turns it or X11 on.
+    expect(sshCode.match(/agentForward\s*:/g) ?? []).toEqual(['agentForward:']);
+    expect(transport?.code).toMatch(/agentForward: false,/);
+    expect(/\bx11\s*:|forwardAgent/i.test(sshCode)).toBe(false);
+    // Only the host service asks for one, and only main's panel terminals ask it.
+    const callers = allSources
+      .filter((file) => file.rel.startsWith('src/main/') && /\.openShell\(/.test(file.code))
+      .map((file) => file.rel);
+    expect(callers).toEqual(['src/main/index.ts', 'src/main/ssh/host-service.ts']);
+    const handlers = allSources.find((file) => file.rel === 'src/main/ipc/handlers.ts')?.code ?? '';
+    expect(handlers).toMatch(
+      /assertArgumentCount\('local:openOnHost', args, 3\);\s*const hostId = listedHostId\('local:openOnHost', args\.slice\(0, 1\)\);\s*if \(!isTerminalSize\(args\[1\], args\[2\]\)\)/,
+    );
+    expect(handlers.match(/localTerminals\.openOnHost\(/g)).toHaveLength(1);
   });
 
   it('never runs Match exec: reading the config executes nothing', () => {

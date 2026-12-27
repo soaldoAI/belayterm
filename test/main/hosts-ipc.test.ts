@@ -89,6 +89,7 @@ beforeAll(async () => {
           },
           // Attaching is tested in attach-ipc.test.ts.
           openChannel: () => Promise.reject(new Error('not used here')),
+          openShell: () => Promise.reject(new Error('not used here')),
           // A session in a folder (owner 2026-12-26): the folder is the input, never the command.
           runWithInput: (command: string, input: Buffer) => {
             ran.push({ id, command, input: input.toString('utf8') });

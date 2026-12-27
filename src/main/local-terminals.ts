@@ -7,6 +7,11 @@
  * or the environment: main starts the user's own login shell in their home folder, exactly as
  * a terminal app would. That is the whole of the trust this adds (DESIGN §5 "Terminal panel").
  *
+ * Since 2026-12-27 (owner: "the terminal panel follows the host") a tab can also be the user's
+ * login shell on a CONNECTED host, over the connection belayterm already holds
+ * (`openOnHost`). The page names the host and a size, nothing more; the transport's one
+ * `openShell` does the rest. Both kinds share the ids, the cap and the events below.
+ *
  * Nothing here is written to disk or logged: not what is typed, not what is printed.
  *
  * The pseudo-terminal comes from node-pty (Microsoft, MIT; what VS Code and Cursor use). It is
@@ -20,6 +25,15 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 
 import type { LocalEvent, LocalOpenResult } from '../shared/ipc.js';
+import type { RemoteShell, RemoteShellHandlers } from './ssh/transport.js';
+
+/** How a host terminal is opened: HostService.openShell, which only uses an existing connection. */
+export type OpenHostShell = (
+  hostId: string,
+  columns: number,
+  rows: number,
+  handlers: RemoteShellHandlers,
+) => Promise<{ ok: true; shell: RemoteShell } | { ok: false; problem: 'not-connected' | 'connection-lost' }>;
 
 /** As many as anyone works in at once; a cap so a looping renderer cannot start shells without end. */
 export const MAX_LOCAL_TERMINALS = 8;
@@ -110,13 +124,17 @@ export function shellEnvironment(env: NodeJS.ProcessEnv): Record<string, string>
   return out;
 }
 
+/** What a tab is driven through, whether a local pty or a shell on a host. */
 interface Entry {
-  pty: Pty;
+  write(data: string): void;
+  resize(columns: number, rows: number): void;
+  end(): void;
   listeners: { dispose(): void }[];
 }
 
 export class LocalTerminals {
   private readonly entries = new Map<string, Entry>();
+  private pending = 0;
   private spawn: SpawnPty | null | undefined;
 
   constructor(
@@ -125,11 +143,12 @@ export class LocalTerminals {
     private readonly platform: NodeJS.Platform = process.platform,
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly home: () => string = homedir,
+    private readonly openHostShell: OpenHostShell = () => Promise.resolve({ ok: false, problem: 'not-connected' }),
   ) {}
 
   /** `columns` and `rows` are already checked by the IPC handler (isTerminalSize). */
   open(columns: number, rows: number): LocalOpenResult {
-    if (this.entries.size >= MAX_LOCAL_TERMINALS) {
+    if (this.entries.size + this.pending >= MAX_LOCAL_TERMINALS) {
       return { ok: false, problem: 'too-many' };
     }
     if (this.spawn === undefined) {
@@ -153,7 +172,12 @@ export class LocalTerminals {
       return { ok: false, problem: 'failed' };
     }
     const termId = randomUUID();
-    const entry: Entry = { pty, listeners: [] };
+    const entry: Entry = {
+      write: (data) => pty.write(data),
+      resize: (columns, rows) => pty.resize(columns, rows),
+      end: () => pty.kill(),
+      listeners: [],
+    };
     entry.listeners.push(
       pty.onData((data) => {
         if (this.entries.has(termId)) {
@@ -171,31 +195,93 @@ export class LocalTerminals {
     return { ok: true, termId, name: basename(shell.file).replace(/\.exe$/i, '') };
   }
 
+  /**
+   * A shell on a connected host. `hostId` and the size are already checked by the IPC handler.
+   * The tab's name is the host's, which the page already has; main answers only "ssh".
+   */
+  async openOnHost(hostId: string, columns: number, rows: number): Promise<LocalOpenResult> {
+    if (this.entries.size + this.pending >= MAX_LOCAL_TERMINALS) {
+      return { ok: false, problem: 'too-many' };
+    }
+    const termId = randomUUID();
+    // Counted while it opens, so a burst of requests cannot get past the cap.
+    this.pending += 1;
+    let outcome: Awaited<ReturnType<OpenHostShell>>;
+    // Output can arrive before the entry exists (a login banner): kept and sent once it does.
+    const early: Buffer[] = [];
+    const exited = { early: false };
+    let ready = false;
+    try {
+      outcome = await this.openHostShell(hostId, columns, rows, {
+        onData: (chunk) => {
+          if (!ready) {
+            early.push(chunk);
+          } else if (this.entries.has(termId)) {
+            this.notify({ termId, kind: 'output', data: new Uint8Array(chunk) });
+          }
+        },
+        onClose: (code) => {
+          if (!ready) {
+            exited.early = true;
+          } else if (this.forget(termId)) {
+            this.notify({ termId, kind: 'exit', code });
+          }
+        },
+      });
+    } catch {
+      outcome = { ok: false, problem: 'connection-lost' };
+    } finally {
+      this.pending -= 1;
+    }
+    if (!outcome.ok) {
+      return { ok: false, problem: outcome.problem };
+    }
+    const shell = outcome.shell;
+    if (exited.early) {
+      return { ok: false, problem: 'connection-lost' };
+    }
+    this.entries.set(termId, {
+      write: (data) => shell.write(data),
+      resize: (newColumns, newRows) => shell.resize(newColumns, newRows),
+      end: () => shell.close(),
+      listeners: [],
+    });
+    ready = true;
+    // After the page has the id: queued so the first bytes are not lost.
+    if (early.length > 0) {
+      const data = new Uint8Array(Buffer.concat(early));
+      queueMicrotask(() => {
+        if (this.entries.has(termId)) this.notify({ termId, kind: 'output', data });
+      });
+    }
+    return { ok: true, termId, name: 'ssh' };
+  }
+
   has(termId: string): boolean {
     return this.entries.has(termId);
   }
 
   input(termId: string, data: string): void {
-    this.entries.get(termId)?.pty.write(data);
+    this.entries.get(termId)?.write(data);
   }
 
   resize(termId: string, columns: number, rows: number): void {
     const entry = this.entries.get(termId);
     if (entry === undefined) return;
     try {
-      entry.pty.resize(columns, rows);
+      entry.resize(columns, rows);
     } catch {
       // The shell exited between the check and the call; its exit event follows.
     }
   }
 
-  /** Ends the shell. Local, so there is nothing to detach from: closing a tab ends it. */
+  /** Ends the shell. Not tmux, so there is nothing to detach from: closing a tab ends it. */
   close(termId: string): void {
     const entry = this.entries.get(termId);
     if (entry === undefined) return;
     this.forget(termId);
     try {
-      entry.pty.kill();
+      entry.end();
     } catch {
       // Already gone.
     }

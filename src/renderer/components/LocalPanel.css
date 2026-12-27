@@ -48,14 +48,6 @@
   font-size: 12px;
 }
 
-.bt-local__title {
-  color: var(--bt-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 11px;
-  margin-right: 0.4rem;
-}
-
 .bt-local__tabs {
   display: flex;
   gap: 1px;
@@ -81,6 +73,7 @@
 .bt-local__tab-name,
 .bt-local__tab-close,
 .bt-local__new,
+.bt-local__new-host,
 .bt-local__hide {
   background: transparent;
   border: 0;
@@ -108,12 +101,14 @@
 
 .bt-local__tab-close:hover,
 .bt-local__new:hover,
+.bt-local__new-host:hover,
 .bt-local__hide:hover {
   background: var(--bt-bg-hover);
   color: var(--bt-text);
 }
 
 .bt-local__new,
+.bt-local__new-host,
 .bt-local__hide {
   min-width: 1.6rem;
   height: 1.6rem;
@@ -130,5 +125,26 @@
   margin: 0;
   padding: 0.35rem 0.75rem;
   color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+/* A shell on a host: the host's green dot before its name, as in the host list. */
+.bt-local__dot {
+  width: 7px;
+  height: 7px;
+  margin-left: 0.55rem;
+  border-radius: 50%;
+  background: var(--bt-status-connected);
+  flex: none;
+}
+
+.bt-local__tab[data-where='host'] .bt-local__tab-name {
+  padding-left: 0.35rem;
+}
+
+.bt-local__new-host,
+.bt-local__new {
+  padding: 0 0.45rem;
+  white-space: nowrap;
   font-size: 12px;
 }

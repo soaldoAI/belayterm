@@ -71,6 +71,7 @@ beforeAll(async () => {
           return Promise.resolve({ code: 0, stdout: printed(name), stderr: '' });
         },
         openChannel: () => Promise.resolve({ write: () => undefined, close: () => undefined }),
+        openShell: () => Promise.reject(new Error('not used here')),
       }),
   });
   registerIpcHandlers(service, undefined, new AttachmentRegistry(service, () => undefined), undefined, undefined, () =>

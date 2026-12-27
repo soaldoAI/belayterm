@@ -208,8 +208,9 @@ export default async function scenario(ui) {
   check('a plain click opens nothing and says how', true);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkAt.x, y: linkAt.y + 200 });
 
-  // Owner 2026-12-26: a terminal panel under the session, for this computer, like Cursor's.
-  console.log('The Terminal button opens a shell on this computer under the session');
+  // Owner 2026-12-26: a terminal panel under the session, like Cursor's. Owner 2026-12-27: it
+  // follows the host, so with a session on box open, its first terminal is a shell ON box.
+  console.log('The Terminal button opens a shell on the session\'s host, then one on this computer');
   await js(`document.querySelector('.bt-terminal-panel-button').click()`);
   await until('the panel shell', `document.querySelector('.bt-local .bt-xterm[data-ready="true"]') !== null`, 15_000);
   check('the session keeps its terminal above the panel', await js(`(() => {
@@ -217,11 +218,25 @@ export default async function scenario(ui) {
     const panel = document.querySelector('.bt-local').getBoundingClientRect();
     return session.height > 100 && panel.top >= session.bottom - 1 && panel.bottom <= window.innerHeight + 1;
   })()`));
+  check('the first panel terminal is on the host, named after it', await js(`(() => {
+    const tabs = [...document.querySelectorAll('.bt-local__tab')];
+    return tabs.length === 1 && tabs[0].dataset.where === 'host' && tabs[0].textContent.includes('box');
+  })()`));
   check('the panel has the keyboard', await js(`document.querySelector('.bt-local')?.contains(document.activeElement) === true`));
+  await until('the host shell prompt', `[...document.querySelectorAll('.bt-local .bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim().length > 0)`, 15_000);
+  await typeText(`echo "host-$((6*7))-$(whoami)-\${TMUX:-plain}"`);
+  await key('Enter', 'Enter', 13);
+  await until('the host shell answered', `[...document.querySelectorAll('.bt-local .xterm-rows > div')].some((row) => /^host-42-alice-plain/.test(row.textContent.trim()))`, 15_000);
+  check('the host terminal is a plain shell on box, as alice, not inside tmux', true);
+
+  await js(`document.querySelector('.bt-local button[aria-label="New terminal on this computer"]').click()`);
+  await until('the local shell', `document.querySelectorAll('.bt-local__tab').length === 2 && document.querySelector('.bt-local__tab[data-active="true"]')?.dataset.where === 'here'`, 15_000);
+  await until('the local shell ready', `document.querySelector('.bt-local .bt-xterm:not([hidden])[data-ready="true"]') !== null`, 15_000);
+  await js(`document.querySelector('.bt-local .bt-xterm:not([hidden]) .xterm-helper-textarea')?.focus()`);
   await typeText(`echo "local-$((6*7))-$(hostname)"`);
   await key('Enter', 'Enter', 13);
   await until('the local shell answered', `[...document.querySelectorAll('.bt-local .xterm-rows > div')].some((row) => /^local-42-/.test(row.textContent.trim()))`, 15_000);
-  // The desktop container, not the tmux server box: the panel's shell is on THIS computer.
+  // The desktop container, not the tmux server box: this shell is on THIS computer.
   check('the command ran on this computer, not on the server', !(await js(`[...document.querySelectorAll('.bt-local .xterm-rows > div')].some((row) => row.textContent.includes('local-42-box'))`)));
   await shot('terminal-panel');
   await js(`document.querySelector('.bt-local__hide').click()`);

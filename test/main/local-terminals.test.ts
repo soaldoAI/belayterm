@@ -17,7 +17,9 @@ import {
   type Pty,
   type PtyOptions,
   type SpawnPty,
+  type OpenHostShell,
 } from '../../src/main/local-terminals';
+import type { RemoteShellHandlers } from '../../src/main/ssh/transport';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
 const recorder = vi.hoisted(() => ({ invoke: new Map<string, IpcHandler>() }));
@@ -211,6 +213,143 @@ describe('LocalTerminals', () => {
   });
 });
 
+/** A host's shell as the transport hands it over: what was typed, sizes, and whether it closed. */
+interface FakeHostShell {
+  hostId: string;
+  size: [number, number];
+  handlers: RemoteShellHandlers;
+  written: string[];
+  sizes: [number, number][];
+  closed: boolean;
+}
+
+function hostShells(answer: 'ok' | 'not-connected' | 'connection-lost'): { open: OpenHostShell; made: FakeHostShell[] } {
+  const made: FakeHostShell[] = [];
+  const open: OpenHostShell = (hostId, columns, rows, handlers) => {
+    if (answer !== 'ok') return Promise.resolve({ ok: false, problem: answer });
+    const shell: FakeHostShell = { hostId, size: [columns, rows], handlers, written: [], sizes: [], closed: false };
+    made.push(shell);
+    return Promise.resolve({
+      ok: true,
+      shell: {
+        write: (text) => shell.written.push(text),
+        resize: (c, r) => shell.sizes.push([c, r]),
+        close: () => {
+          shell.closed = true;
+          handlers.onClose(null);
+        },
+      },
+    });
+  };
+  return { open, made };
+}
+
+function hostRegistry(answer: 'ok' | 'not-connected' | 'connection-lost' = 'ok'): {
+  locals: LocalTerminals;
+  shells: FakeHostShell[];
+  events: LocalEvent[];
+} {
+  const { spawn } = fakeSpawner();
+  const { open, made } = hostShells(answer);
+  const events: LocalEvent[] = [];
+  const locals = new LocalTerminals((event) => events.push(event), () => spawn, 'darwin', ENV, () => '/home/alice', open);
+  return { locals, shells: made, events };
+}
+
+describe('host terminals (owner 2026-12-27: the terminal panel follows the host)', () => {
+  it('opens a shell on that host at the size asked, under an id like any other', async () => {
+    const { locals, shells } = hostRegistry();
+    const result = await locals.openOnHost('web', 100, 30);
+    expect(result).toMatchObject({ ok: true, name: 'ssh' });
+    expect(shells).toHaveLength(1);
+    expect(shells[0]).toMatchObject({ hostId: 'web', size: [100, 30] });
+    expect(locals.has(opened(result))).toBe(true);
+  });
+
+  it('passes typing and sizes to that shell, and close ends it', async () => {
+    const { locals, shells, events } = hostRegistry();
+    const termId = opened(await locals.openOnHost('web', 80, 24));
+    locals.input(termId, 'uptime\r');
+    locals.resize(termId, 120, 40);
+    expect(shells[0]?.written).toEqual(['uptime\r']);
+    expect(shells[0]?.sizes).toEqual([[120, 40]]);
+    locals.close(termId);
+    expect(shells[0]?.closed).toBe(true);
+    expect(locals.has(termId)).toBe(false);
+    // Closed by the user: no exit event comes back for a tab the page already removed.
+    expect(events.filter((each) => each.kind === 'exit')).toEqual([]);
+  });
+
+  it('reports what the host printed, and its end when the host or the connection ends it', async () => {
+    const { locals, shells, events } = hostRegistry();
+    const termId = opened(await locals.openOnHost('web', 80, 24));
+    shells[0]?.handlers.onData(Buffer.from('alice@web:~$ '));
+    shells[0]?.handlers.onClose(0);
+    expect(events).toEqual([
+      { termId, kind: 'output', data: new Uint8Array(Buffer.from('alice@web:~$ ')) },
+      { termId, kind: 'exit', code: 0 },
+    ]);
+    expect(locals.has(termId)).toBe(false);
+  });
+
+  it('keeps what the host printed before the id existed (a login banner) and sends it under that id', async () => {
+    const { spawn } = fakeSpawner();
+    const events: LocalEvent[] = [];
+    const open: OpenHostShell = (_hostId, _columns, _rows, handlers) => {
+      handlers.onData(Buffer.from('Welcome\r\n'));
+      return Promise.resolve({ ok: true, shell: { write: () => undefined, resize: () => undefined, close: () => undefined } });
+    };
+    const locals = new LocalTerminals((event) => events.push(event), () => spawn, 'darwin', ENV, () => '/home/alice', open);
+    const termId = opened(await locals.openOnHost('web', 80, 24));
+    await Promise.resolve();
+    // Under the id the page is given (its feed holds bytes for a terminal not yet drawn).
+    expect(events).toEqual([{ termId, kind: 'output', data: new Uint8Array(Buffer.from('Welcome\r\n')) }]);
+  });
+
+  it('says so when the host is not connected, or would not open a shell', async () => {
+    expect(await hostRegistry('not-connected').locals.openOnHost('web', 80, 24)).toEqual({ ok: false, problem: 'not-connected' });
+    expect(await hostRegistry('connection-lost').locals.openOnHost('web', 80, 24)).toEqual({ ok: false, problem: 'connection-lost' });
+    const { spawn } = fakeSpawner();
+    const thrown = new LocalTerminals(() => undefined, () => spawn, 'darwin', ENV, () => '/home/alice', () => Promise.reject(new Error('x')));
+    expect(await thrown.openOnHost('web', 80, 24)).toEqual({ ok: false, problem: 'connection-lost' });
+    // A shell that ended while it was being opened is not handed out.
+    const gone = new LocalTerminals(() => undefined, () => spawn, 'darwin', ENV, () => '/home/alice', (_h, _c, _r, handlers) => {
+      handlers.onClose(1);
+      return Promise.resolve({ ok: true, shell: { write: () => undefined, resize: () => undefined, close: () => undefined } });
+    });
+    expect(await gone.openOnHost('web', 80, 24)).toEqual({ ok: false, problem: 'connection-lost' });
+  });
+
+  it('shares the cap of eight with this computer\'s shells, counting ones still opening', async () => {
+    const { spawn } = fakeSpawner();
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const open: OpenHostShell = async () => {
+      await gate;
+      return { ok: true, shell: { write: () => undefined, resize: () => undefined, close: () => undefined } };
+    };
+    const locals = new LocalTerminals(() => undefined, () => spawn, 'darwin', ENV, () => '/home/alice', open);
+    for (let i = 0; i < 4; i += 1) opened(locals.open(80, 24));
+    const waiting = [0, 1, 2, 3].map(() => locals.openOnHost('web', 80, 24));
+    // Four open, four opening: a ninth of either kind is refused at once.
+    expect(locals.open(80, 24)).toEqual({ ok: false, problem: 'too-many' });
+    expect(await locals.openOnHost('web', 80, 24)).toEqual({ ok: false, problem: 'too-many' });
+    release();
+    expect((await Promise.all(waiting)).every((result) => result.ok)).toBe(true);
+    expect(MAX_LOCAL_TERMINALS).toBe(8);
+  });
+
+  it('ends host shells on closeAll too (quit, reload, crash)', async () => {
+    const { locals, shells } = hostRegistry();
+    await locals.openOnHost('web', 80, 24);
+    await locals.openOnHost('db', 80, 24);
+    locals.closeAll();
+    expect(shells.map((shell) => shell.closed)).toEqual([true, true]);
+  });
+});
+
 describe('the local: channels', () => {
   const event = ownPageEvent();
   const made: FakePty[] = [];
@@ -248,8 +387,11 @@ describe('the local: channels', () => {
       undefined,
       undefined,
       undefined,
-      new LocalTerminals(() => undefined, () => spawn, 'linux', ENV, () => '/home/alice'),
+      new LocalTerminals(() => undefined, () => spawn, 'linux', ENV, () => '/home/alice', (hostId, columns, rows, handlers) =>
+        service.openShell(hostId, columns, rows, handlers),
+      ),
     );
+    await call('hosts:list');
   });
 
   beforeEach(() => {
@@ -274,6 +416,21 @@ describe('the local: channels', () => {
   ])('refuses to open with %s', (_label, args) => {
     expect(refused('local:open', ...args)).toBe(true);
     expect(made).toEqual([]);
+  });
+
+  it('opens a host terminal only for a listed host and a size; a host not connected gets no shell', async () => {
+    expect(await (call('local:openOnHost', 'web', 80, 24) as Promise<LocalOpenResult>)).toEqual({ ok: false, problem: 'not-connected' });
+  });
+
+  it.each([
+    ['no host', [80, 24]],
+    ['a host that was never listed', ['example.com', 80, 24]],
+    ['an address instead of a host id', ['alice@10.0.0.5', 80, 24]],
+    ['a bad size', ['web', 0, 24]],
+    ['a size and a command', ['web', 80, 24, 'rm -rf ~']],
+    ['options', ['web', 80, 24, { env: { X: '1' } }]],
+  ])('refuses to open a host terminal with %s', (_label, args) => {
+    expect(refused('local:openOnHost', ...args)).toBe(true);
   });
 
   it('types, resizes and closes only a shell it handed out, with checked input', () => {

@@ -192,14 +192,22 @@ const attachments = new AttachmentRegistry(hostService, (event) => {
 });
 
 /**
- * The terminal panel's shells on this computer. Unlike a tmux session nothing keeps them once
+ * The terminal panel's shells, on this computer or on a connected host. Unlike a tmux session nothing keeps them once
  * the page that holds their ids is gone, so they end with it (reload, crash, close, quit).
  */
-const localTerminals = new LocalTerminals((event) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    sendLocalEvent(window, event);
-  }
-});
+const localTerminals = new LocalTerminals(
+  (event) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      sendLocalEvent(window, event);
+    }
+  },
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  // Host terminals (owner 2026-12-27): only over a connection the user already made.
+  (hostId, columns, rows, handlers) => hostService.openShell(hostId, columns, rows, handlers),
+);
 
 /**
  * The OS keychain, through safeStorage: the macOS Keychain, Windows DPAPI, or the Secret

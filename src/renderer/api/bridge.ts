@@ -594,6 +594,14 @@ export function localOpen(columns: number, rows: number): Promise<LocalOpenResul
     : local.open(columns, rows).catch((): LocalOpenResult => ({ ok: false, problem: "failed" }));
 }
 
+/** Owner 2026-12-27: a shell on a connected host, over its connection. Never rejects. */
+export function localOpenOnHost(hostId: string, columns: number, rows: number): Promise<LocalOpenResult> {
+  const local = localApi();
+  return local === undefined || !bridgeHasFunction(local, "openOnHost")
+    ? Promise.resolve({ ok: false, problem: "unavailable" })
+    : local.openOnHost(hostId, columns, rows).catch((): LocalOpenResult => ({ ok: false, problem: "connection-lost" }));
+}
+
 /** Typing, a new size and closing. A shell that ended meanwhile is no error worth showing. */
 export function localInput(termId: string, data: string): void {
   void localApi()?.input(termId, data).catch(() => undefined);
