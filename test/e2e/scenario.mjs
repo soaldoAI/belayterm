@@ -311,7 +311,8 @@ export default async function scenario(ui) {
     await js(`document.querySelector('.bt-settings__advanced').open = true`);
     await js(`document.querySelector('.bt-agent-bridge__switch').click()`);
     await until('the bridge on', `document.querySelector('.bt-agent-bridge__state')?.textContent.includes('127.0.0.1:41923')`);
-    await js(`[...document.querySelectorAll('.bt-agent-bridge button')].find((b) => b.textContent === 'Copy the Claude Code command').click()`);
+    // Copy, not Connect: Connect would change this computer's real Claude Code settings.
+    await js(`[...document.querySelectorAll('.bt-agent-bridge button')].find((b) => b.textContent === 'Copy the setup instead').click()`);
     await until('copied', `document.querySelector('.bt-agent-bridge__note')?.textContent.startsWith('Copied')`);
     await js(`document.querySelector('.bt-agent-bridge').scrollIntoView({ block: 'end' })`);
     await new Promise((resolve) => setTimeout(resolve, 400));

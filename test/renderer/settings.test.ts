@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AdoptHostResult, Appearance, BelaytermApi, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
+import type { AdoptHostResult, Appearance, BelaytermApi, BridgeConnectResult, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
 
 import { BRIDGE_COPIES } from '@shared/ipc';
 
@@ -85,6 +85,7 @@ interface Harness {
   /** The agent bridge as main has it; every call the page made to it. */
   bridge: BridgeState;
   bridgeCalls: { method: string; args: unknown[] }[];
+  connectAnswer: BridgeConnectResult;
   /** Needs attention's notification switches as main has them; every set the page made. */
   attention: { needs: boolean; done: boolean };
   attentionSets: unknown[][];
@@ -111,6 +112,7 @@ function install(): Harness {
     adoptAnswer: { ok: true },
     bridge: { enabled: false, running: false, port: 41923, problem: null, tokenKept: 'keychain', allowedAgents: 0 },
     bridgeCalls: [],
+    connectAnswer: { ok: true },
     attention: { needs: true, done: false },
     attentionSets: [],
     hostState: (event) => {
@@ -146,6 +148,11 @@ function install(): Harness {
       copy: (which) => {
         h.bridgeCalls.push({ method: 'copy', args: [which] });
         return Promise.resolve();
+      },
+      connect: (which) => {
+        h.bridgeCalls.push({ method: 'connect', args: [which] });
+        h.bridge = { ...h.bridge, enabled: true, running: true };
+        return Promise.resolve(h.connectAnswer);
       },
       newToken: () => {
         h.bridgeCalls.push({ method: 'newToken', args: [] });
@@ -854,6 +861,13 @@ describe('the agent bridge (RTM F-48h)', () => {
   });
 
   const section = (): HTMLElement | null => dialog()?.querySelector<HTMLElement>('.bt-agent-bridge') ?? null;
+  const pick = (id: string): void => {
+    const select = section()!.querySelector<HTMLSelectElement>('.bt-agent-bridge__agent')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, id);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
   const button = (name: string): HTMLButtonElement | undefined =>
     [...(section()?.querySelectorAll('button') ?? [])].find((each) => each.textContent === name);
 
@@ -871,25 +885,20 @@ describe('the agent bridge (RTM F-48h)', () => {
     expect(harness.bridgeCalls).toContainEqual({ method: 'set', args: [true] });
     expect(section()?.textContent).toContain('127.0.0.1:41923, for programs on this computer only');
     expect(section()?.textContent).toContain('system keychain');
-    act(() => button('Copy the Claude Code command')!.click());
+    // Copy stays, for an agent belayterm cannot find (owner 2026-12-27: Connect comes first).
+    act(() => button('Copy the setup instead')!.click());
     await settle();
     expect(section()?.textContent).toContain('Copied. Paste it into a terminal');
-    const pick = (id: string): void => {
-      const select = section()!.querySelector<HTMLSelectElement>('.bt-agent-bridge__agent')!;
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, id);
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-    };
     pick('codex');
-    expect(section()?.querySelector('.bt-agent-bridge__paste')?.textContent).toContain('.codex/config.toml');
-    act(() => button('Copy the Codex settings')!.click());
+    act(() => button('Copy the setup instead')!.click());
     await settle();
+    expect(section()?.querySelector('.bt-agent-bridge__note')?.textContent).toContain('.codex/config.toml');
     pick('gemini');
-    expect(section()?.querySelector('.bt-agent-bridge__ask')?.textContent).toContain('/while_away');
-    act(() => button('Copy the Gemini CLI command')!.click());
+    act(() => button('Copy the setup instead')!.click());
     await settle();
     pick('config');
+    expect(section()?.querySelector('.bt-agent-bridge__connect')).toBeNull();
+    expect(section()?.querySelector('.bt-agent-bridge__ask')?.textContent).toContain('while_away');
     act(() => button('Copy MCP config')!.click());
     await settle();
     expect(harness.bridgeCalls.filter((call) => call.method === 'copy').map((call) => call.args[0])).toEqual(['claude-code', 'codex', 'gemini', 'config']);
@@ -900,6 +909,33 @@ describe('the agent bridge (RTM F-48h)', () => {
     await settle();
     expect(harness.bridgeCalls).toContainEqual({ method: 'newToken', args: [] });
     expect(section()?.textContent).toContain('cut off');
+  });
+
+  it('connects an agent in one click, switching the bridge on, and says what to do next', async () => {
+    await openFromSidebar();
+    expect(section()?.querySelector<HTMLInputElement>('.bt-agent-bridge__switch')?.checked).toBe(false);
+    act(() => button('Connect Claude Code')!.click());
+    await settle();
+    expect(harness.bridgeCalls).toContainEqual({ method: 'connect', args: ['claude-code'] });
+    expect(section()?.querySelector<HTMLInputElement>('.bt-agent-bridge__switch')?.checked).toBe(true);
+    expect(section()?.querySelector('.bt-agent-bridge__result')?.textContent).toContain('Connected. If Claude Code is open, start it again');
+    expect(section()?.querySelector('.bt-agent-bridge__result')?.textContent).toContain('/mcp__belayterm__while_away');
+    expect(section()?.innerHTML).not.toMatch(/Bearer/);
+  });
+
+  it.each([
+    [{ ok: false, problem: 'not-found' }, 'gemini', 'could not find Gemini CLI (Google) on this computer'],
+    [{ ok: false, problem: 'cannot-edit' }, 'cursor', '~/.cursor/mcp.json already has a belayterm entry'],
+    [{ ok: false, problem: 'failed' }, 'grok', 'Grok Build (xAI) did not accept the setup'],
+  ] as const)('says plainly when Connect could not do it (%o, %s), and offers the copy', async (answer, agent, words) => {
+    harness.connectAnswer = answer;
+    await openFromSidebar();
+    pick(agent);
+    act(() => section()!.querySelector<HTMLButtonElement>('.bt-agent-bridge__connect')!.click());
+    await settle();
+    expect(harness.bridgeCalls).toContainEqual({ method: 'connect', args: [agent] });
+    expect(section()?.querySelector('.bt-agent-bridge__result--problem')?.textContent).toContain(words);
+    expect(button('Copy the setup instead')).toBeDefined();
   });
 
   it('says when the token lasts only until quit, and when the port is taken', async () => {

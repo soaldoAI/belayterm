@@ -11,7 +11,7 @@
  */
 import { randomBytes } from 'node:crypto';
 
-import type { BridgeCopy, BridgeState } from '../../shared/ipc.js';
+import type { BridgeAgent, BridgeConnectResult, BridgeCopy, BridgeState } from '../../shared/ipc.js';
 import { loadBridgePreferences, saveBridgePreferences } from '../appearance.js';
 import type { BridgeSession, BridgeSource } from './mcp.js';
 import { startBridgeServer, type BridgeServer } from './server.js';
@@ -37,6 +37,8 @@ export interface BridgeOptions {
   /** The native dialog: may `client` read the user's sessions until belayterm quits? */
   ask(client: string): Promise<boolean>;
   copy(text: string): void | Promise<void>;
+  /** Adds belayterm to one agent (connect.ts); absent in tests that do not need it. */
+  connect?(which: BridgeAgent, port: number, token: string): Promise<BridgeConnectResult>;
   version: string;
   now?: () => number;
   /** Tests listen on a port of the system's choosing. */
@@ -236,6 +238,18 @@ export class AgentBridge {
     const port = this.server?.port ?? this.port();
     const token = this.ensureToken();
     await this.options.copy(agentSetup(which, port, token));
+  }
+
+  /** One click (owner 2026-12-27): on if it was off, then added to that agent. */
+  async connect(which: BridgeAgent): Promise<BridgeConnectResult> {
+    if (this.options.connect === undefined) {
+      return { ok: false, problem: 'failed' };
+    }
+    if (!loadBridgePreferences(this.options.userDataDir).enabled || this.server === null) {
+      await this.setEnabled(true);
+    }
+    const port = this.server?.port ?? this.port();
+    return this.options.connect(which, port, this.ensureToken());
   }
 
   state(): BridgeState {

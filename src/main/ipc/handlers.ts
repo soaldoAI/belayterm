@@ -37,10 +37,13 @@ import {
   type NewHostPreview,
   type ParsedHostResult,
   type UpdateLink,
+  BRIDGE_AGENTS,
   BRIDGE_COPIES,
   ATTENTION_SWITCHES,
   type AttentionSettings,
   type AttentionSwitch,
+  type BridgeAgent,
+  type BridgeConnectResult,
   type BridgeCopy,
   AI_MODELS,
   AI_PROVIDERS,
@@ -861,6 +864,7 @@ export interface BridgeControl {
   setEnabled(enabled: boolean): Promise<BridgeState>;
   renewToken(): Promise<BridgeState>;
   copy(which: BridgeCopy): Promise<void>;
+  connect(which: BridgeAgent): Promise<BridgeConnectResult>;
 }
 
 function memoryBridge(): BridgeControl {
@@ -874,6 +878,7 @@ function memoryBridge(): BridgeControl {
     },
     renewToken: () => Promise.resolve(state()),
     copy: () => Promise.resolve(),
+    connect: () => Promise.resolve({ ok: false, problem: 'not-found' }),
   };
 }
 
@@ -903,6 +908,16 @@ function handleBridgeCopy(event: IpcMainInvokeEvent, ...args: unknown[]): Promis
     throw new Error(`IPC rejected: bridge:copy expects one of ${BRIDGE_COPIES.join(', ')}`);
   }
   return bridgeControl.copy(which as BridgeCopy);
+}
+
+function handleBridgeConnect(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BridgeConnectResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('bridge:connect', args, 1);
+  const which = args[0];
+  if (typeof which !== 'string' || !(BRIDGE_AGENTS as readonly string[]).includes(which)) {
+    throw new Error(`IPC rejected: bridge:connect expects one of ${BRIDGE_AGENTS.join(', ')}`);
+  }
+  return bridgeControl.connect(which as BridgeAgent);
 }
 
 function handleBridgeNewToken(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BridgeState> {
@@ -1097,6 +1112,7 @@ const INVOKE_HANDLERS = {
   'bridge:set': handleBridgeSet,
   'bridge:copy': handleBridgeCopy,
   'bridge:newToken': handleBridgeNewToken,
+  'bridge:connect': handleBridgeConnect,
   'ai:get': handleAiGet,
   'ai:setProvider': handleAiSetProvider,
   'ai:useClipboardKey': handleAiUseClipboardKey,

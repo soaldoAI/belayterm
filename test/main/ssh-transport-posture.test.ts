@@ -297,13 +297,35 @@ describe('nothing is executed', () => {
     // Three since cloud Start/Stop (RTM F-65, the owner's request of 2026-12-24): the user's
     // own `aws` CLI, held to the rule below. Four since the terminal panel (the owner's request
     // of 2026-12-23, confirmed 2026-12-26): the user's own shell on this computer, held to the
-    // rule below it.
+    // rule below it. Five since one-click Connect (the owner's request of 2026-12-27, "they
+    // click and the system does everything for them"): the user's own agent CLI, adding
+    // belayterm to itself, held to the rule below.
     expect(spawners).toEqual([
+      'src/main/agent-bridge/connect.ts',
       'src/main/cloud/aws-instance.ts',
       'src/main/local-terminals.ts',
       'src/main/ssh/key-loader.ts',
       'src/main/ssh/proxy-command.ts',
     ]);
+  });
+
+  it('lets Connect run only an agent CLI it found by a fixed name, with its own fixed arguments', () => {
+    const connect = allSources.find((file) => file.rel === 'src/main/agent-bridge/connect.ts')?.code ?? '';
+    // One call that starts a process, with an argument list, never a shell.
+    expect(connect.match(/\bexecFile\(/g)).toHaveLength(1);
+    expect(connect).not.toMatch(/\bshell\s*:/);
+    expect(connect).not.toMatch(/\bspawn\b|\bexecSync\b|(?<![.\w])exec\(|\bfork\(/);
+    // The programs: three names, looked for in folders, never one the page sends.
+    expect(connect).toMatch(/const CLI_NAME: Partial<Record<BridgeAgent, string>> = \{ 'claude-code': 'claude', gemini: 'gemini', grok: 'grok' \};/);
+    expect(connect).toMatch(/const found = await findCli\(CLI_NAME\[which\]!, deps\);/);
+    // What it can ask them: their own mcp add and mcp remove, of belayterm only.
+    const verbs = [...connect.matchAll(/\['mcp', '([a-z]+)'/g)].map((match) => match[1]).sort();
+    expect(verbs).toEqual(['add', 'add', 'add', 'remove', 'remove', 'remove']);
+    const runs = connect.match(/\bdeps\.run\(\s*[^)]*\)/g) ?? [];
+    expect(runs.sort()).toEqual(['deps.run(found.file, steps.add, pathValue)', 'deps.run(found.file, steps.remove, pathValue)']);
+    // And the page can name only an agent from the list, which the handler checks.
+    const handlers = allSources.find((file) => file.rel === 'src/main/ipc/handlers.ts')?.code ?? '';
+    expect(handlers).toMatch(/assertArgumentCount\('bridge:connect', args, 1\);\s*const which = args\[0\];\s*if \(typeof which !== 'string' \|\| !\(BRIDGE_AGENTS as readonly string\[\]\)\.includes\(which\)\)/);
   });
 
   it('lets the terminal panel start the user\'s own shell and nothing the page names', () => {

@@ -30,6 +30,7 @@ import { tellDownloadDone, type AttentionDependencies } from "./download-notice.
 import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
 import { openInstaller } from "./installer-open.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
+import { connectAgent, nodeConnectDeps } from "./agent-bridge/connect.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
 import { AwaySummaries } from "./ai/away.js";
@@ -884,6 +885,7 @@ void app.whenReady().then(() => {
     keychain,
     ask: askToAllowAgent,
     copy: (text) => clipboard.writeText(text),
+    connect: (which, port, token) => connectAgent(which, port, token, nodeConnectDeps()),
     version: app.getVersion(),
     source: {
       // Connected hosts only: the bridge never connects anything (RTM F-48h).

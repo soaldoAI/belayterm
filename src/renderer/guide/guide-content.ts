@@ -200,10 +200,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: 'Agent bridge: let your agents see your sessions',
     keywords: ['mcp', 'claude code', 'agent', 'bridge', 'ai', 'codex', 'cursor', 'gemini', 'grok', 'subscription', 'while away', 'read-only', 'token'],
     blocks: [
-      p('Your own AI agents, such as Claude Code, can see what belayterm sees: the sessions on your connected hosts, which windows are running or waiting for you, and the last lines on screen. It is off until you switch it on in Settings → Agent bridge.'),
-      p('Then pick your agent: Claude Code, Codex, Gemini CLI, Grok Build, Cursor, or another MCP tool. Press Copy, and belayterm shows where to paste it: a terminal for Claude Code, Gemini and Grok (the terminal panel works), a settings file for Codex and Cursor. Once is enough. The first time an agent asks to read, belayterm asks you; Allow lasts until you quit belayterm.'),
+      p('Your own AI agents, such as Claude Code, can see what belayterm sees: the sessions on your connected hosts, which windows are running or waiting for you, and the last lines on screen. It is in Settings → Advanced → Agent bridge, and off until you use it.'),
+      p('Pick your agent (Claude Code, Codex, Gemini CLI, Grok Build or Cursor) and press Connect. belayterm switches the bridge on and adds itself to that agent for you; if the agent is open, start it again. If belayterm cannot find the agent, or for another MCP tool, Copy gives you the setup to add yourself. The first time an agent asks to read, belayterm asks you; Allow lasts until you quit belayterm.'),
       p('To catch up after time away, ask your agent "what happened in my belayterm sessions while I was away?". In Claude Code you can also type /mcp__belayterm__while_away, and in Gemini CLI /while_away. It summarises each window and ends with what needs you. This runs on your agent\'s own plan (your Claude, ChatGPT, Gemini or Grok subscription), so no API key is needed in belayterm.'),
-      p('It is read-only: an agent can never type into a session, connect a host, start, stop or change anything. Secrets on screen are blanked out before it sees them. Only programs on this computer can use it, never web pages or other machines. New token cuts off every agent that has the old one.'),
+      p('It is read-only: an agent can never type into a session, connect a host, start, stop or change anything. Secrets on screen are blanked out before it sees them. Only programs on this computer can use it, never web pages or other machines. New token cuts off every agent that has the old one: press Connect again for each.'),
     ],
   },
   {
