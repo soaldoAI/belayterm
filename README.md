@@ -201,6 +201,10 @@ maintained, cross-platform, auditable one.
   never sees it. Pick Opus 5.6, Sonnet 5.6 or Haiku 5.5, and a monthly spend limit that
   belayterm enforces before each request. Secrets are blanked out before anything is sent,
   and AI only ever suggests: it never types, runs or changes anything. Off by default.
+- **While you were away.** One button above a session asks your AI what happened in it: what
+  each window did, what finished or failed, and what is waiting for you. You first see exactly
+  what will be sent, with secrets blanked and server names, addresses and user names replaced;
+  nothing goes until you press Send. Risky commands in the answer are flagged.
 
 ### Safety first
 - **Host keys are always checked** against your `known_hosts`. A new server is trusted only

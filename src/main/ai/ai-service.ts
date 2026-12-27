@@ -111,6 +111,10 @@ export type AiProblem =
   | 'refused'
   | 'failed';
 
+export type AiQuote =
+  | { ok: true; provider: 'anthropic' | 'local'; model: string; maxUsd: number | null }
+  | { ok: false; problem: 'off' | 'no-key' | 'no-local-model' | 'over-limit' };
+
 export type AiAnswer = { ok: true; text: string; provider: 'anthropic' | 'local'; model: string } | { ok: false; problem: AiProblem };
 
 export interface AiServiceOptions {
@@ -276,6 +280,31 @@ export class AiService {
     this.kept = null;
     this.save({ ...this.load(), sealedKey: null });
     return this.state();
+  }
+
+  /**
+   * Who would answer a request of this size, and the most it could cost, without sending
+   * anything: what a preview shows before the user presses Send. Same checks as `ask`.
+   */
+  quote(characters: number, maxTokens: number): AiQuote {
+    const saved = this.load();
+    if (saved.provider === 'off') {
+      return { ok: false, problem: 'off' };
+    }
+    if (saved.provider === 'local') {
+      return saved.localAddress === null || saved.localModel === null
+        ? { ok: false, problem: 'no-local-model' }
+        : { ok: true, provider: 'local', model: saved.localModel, maxUsd: null };
+    }
+    // Whether a key is held, without opening the keychain: that waits until Send.
+    if (this.key === null && saved.sealedKey === null) {
+      return { ok: false, problem: 'no-key' };
+    }
+    const worst = worstCaseUsd(saved.model, characters, Math.min(maxTokens, MAX_OUTPUT_TOKENS));
+    if (this.spent(saved) + this.reserved + worst > saved.limitUsd) {
+      return { ok: false, problem: 'over-limit' };
+    }
+    return { ok: true, provider: 'anthropic', model: saved.model, maxUsd: worst };
   }
 
   /** The gate. See the file comment for what it promises. */

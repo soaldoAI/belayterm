@@ -112,6 +112,9 @@ function install(): void {
       findLocalModels: () => new Promise<never>(() => undefined),
       setLocal: () => new Promise<never>(() => undefined),
       setSpendLimit: () => new Promise<never>(() => undefined),
+      prepareAway: () => new Promise<never>(() => undefined),
+      sendAway: () => new Promise<never>(() => undefined),
+      dropAway: () => Promise.resolve(),
     },
     local: {
       open: () => new Promise<never>(() => undefined),

@@ -178,6 +178,16 @@ export const IPC_CHANNELS = [
   'ai:setLocal',
   'ai:setSpendLimit',
   /**
+   * While you were away (owner 2026-12-23; RTM F-48). `prepareAway` takes a listed host id and
+   * a tmux session id (`$3`); main reads the session's windows itself and answers the exact
+   * text it would send, with secrets blanked and names replaced, under an opaque `previewId`.
+   * Nothing is sent. `sendAway` takes ONLY that id, so the page cannot change what goes.
+   * `dropAway` takes the id and forgets the text (Cancel).
+   */
+  'ai:prepareAway',
+  'ai:sendAway',
+  'ai:dropAway',
+  /**
    * Phase 4 (DESIGN §3 "Attachment"). `open` takes a listed host's id and a tmux session id
    * (`$3`) and starts a control-mode client over the host's existing connection; it answers
    * with an opaque `attachId`. Every other attach channel takes that id first, and where a
@@ -751,6 +761,38 @@ export interface AiKeyAnswer {
   state: AiState;
 }
 
+/** What "While you were away" would send, shown to the user before anything is. */
+export type AwayPrepare =
+  | {
+      ok: true;
+      previewId: string;
+      /** Exactly the text that Send sends, after redaction and placeholders. */
+      preview: string;
+      windows: number;
+      provider: 'anthropic' | 'local';
+      model: string;
+      /** The most it can cost, in US dollars; null for a model on this computer. */
+      maxUsd: number | null;
+    }
+  | {
+      ok: false;
+      problem: 'off' | 'no-key' | 'no-local-model' | 'over-limit' | 'not-connected' | 'no-session' | 'nothing-to-read' | 'failed';
+    };
+
+export type AwayAnswer =
+  | {
+      ok: true;
+      /** Plain text. Shown as text, never as HTML. */
+      summary: string;
+      /** Lines of the summary holding a command that could do damage, and why. */
+      risky: { line: string; why: string }[];
+      model: string;
+    }
+  | {
+      ok: false;
+      problem: 'expired' | 'off' | 'no-key' | 'no-local-model' | 'over-limit' | 'too-long' | 'rejected' | 'unreachable' | 'refused' | 'failed';
+    };
+
 export type AiLocalModels =
   | { ok: true; models: string[] }
   /** `not-local`: the address is not http on this computer. `unreachable`: nothing answered. `bad-answer`: it did not list models. */
@@ -998,6 +1040,11 @@ export interface BelaytermApi {
     setLocal(address: string, model: string): Promise<AiState>;
     /** Rejects anything but a whole number from 1 to 1000. */
     setSpendLimit(usd: number): Promise<AiState>;
+    /** Reads and prepares; sends nothing. Rejects an unlisted host or a non-session id. */
+    prepareAway(hostId: string, sessionId: string): Promise<AwayPrepare>;
+    /** Sends what `prepareAway` showed, once. Rejects anything but a preview id. */
+    sendAway(previewId: string): Promise<AwayAnswer>;
+    dropAway(previewId: string): Promise<void>;
   };
   /** Phase 4. Every function but `open` and `onEvent` takes the `attachId` `open` returned. */
   attach: {

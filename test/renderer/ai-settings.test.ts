@@ -82,6 +82,9 @@ function install(): Harness {
       h.state = { ...h.state, limitUsd: args[0] as number };
       return answer();
     },
+    prepareAway: () => new Promise<never>(() => undefined),
+    sendAway: () => new Promise<never>(() => undefined),
+    dropAway: () => Promise.resolve(),
   };
   (window as { belayterm?: unknown }).belayterm = { ai };
   return h;

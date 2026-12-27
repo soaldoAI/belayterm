@@ -218,6 +218,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'while-away',
+    title: 'While you were away: what happened in a session',
+    keywords: ['ai', 'summary', 'summarise', 'summarize', 'away', 'catch up', 'what happened', 'claude', 'agent'],
+    blocks: [
+      p('With a session open, press While you were away in the bar above it. belayterm reads the last lines of each window and asks the AI you chose in Settings → AI for a short summary: what each window did, what finished or failed, and what is waiting for you.'),
+      p('First it shows you exactly what it will send. Passwords, keys and tokens are blanked out, and the server\'s name, its address, your user name and any IP addresses are replaced with placeholders such as host-1. Nothing is sent until you press Send, and only what you saw is sent. With Claude it also says the most the request can cost.'),
+      p('The answer is shown as plain text. If it suggests a command that could do damage, such as deleting files, it is listed under a warning. The AI never types or runs anything: you decide.'),
+    ],
+  },
+  {
     id: 'terminal-panel',
     title: 'Terminal panel',
     keywords: ['local', 'shell', 'terminal', 'panel', 'my computer', 'mac', 'cursor', 'full screen', 'ctrl `', 'ssh', 'host terminal', 'follow'],

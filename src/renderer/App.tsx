@@ -56,6 +56,7 @@ import { nextSessionName } from './components/SessionNameEditor';
 import { CloseSessionDialog } from './components/CloseSessionDialog';
 import { HostKeyAlertDialog } from './components/HostKeyAlertDialog';
 import { SessionHeader } from './components/SessionHeader';
+import { AwayDialog } from './components/AwayDialog';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
@@ -244,6 +245,8 @@ export function App(): JSX.Element {
   const [lastDetached, setLastDetached] = useState<{ hostId: string; sessionId: string } | null>(null);
   /** Goes up each time Session → Rename Session… is chosen; the header opens its editor. */
   const [renameRequest, setRenameRequest] = useState(0);
+  /** While you were away is open for this session (RTM F-48). */
+  const [away, setAway] = useState<{ hostId: string; sessionId: string; sessionName: string } | null>(null);
   /** The same, for the event handler, which must not see a stale render's value. */
   const attachmentRef = useRef<AttachmentState | null>(null);
   attachmentRef.current = attachment;
@@ -1013,6 +1016,11 @@ export function App(): JSX.Element {
             }
           }}
           onDetachSession={detachSession}
+          onWhileAway={
+            attached === null || attached.host.state !== 'connected'
+              ? undefined
+              : () => setAway({ hostId: attached.host.id, sessionId: attached.session.id, sessionName: attached.session.name })
+          }
           renameRequest={renameRequest}
           onRenameSession={
             attached === null ? undefined : (name) => renameSessionOn(attached.host, attached.session, name)
@@ -1110,6 +1118,9 @@ export function App(): JSX.Element {
         />
       ) : null}
 
+      {away !== null ? (
+        <AwayDialog hostId={away.hostId} sessionId={away.sessionId} sessionName={away.sessionName} onClose={() => setAway(null)} />
+      ) : null}
       {dialog?.kind === 'about' ? (
         <AboutDialog
           state={appInfo}

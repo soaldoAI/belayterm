@@ -30,6 +30,7 @@ import { tellDownloadDone, type AttentionDependencies } from "./download-notice.
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
+import { AwaySummaries } from "./ai/away.js";
 import {
   loadAppearance,
   loadHostChoice,
@@ -857,6 +858,32 @@ void app.whenReady().then(() => {
     readClipboard: () => clipboard.readText(),
     clearClipboard: () => clipboard.clear(),
   });
+  // While you were away: reads a CONNECTED host's windows through the same read-only capture
+  // as the agent bridge, and sends only what the user was shown (ai/away.ts).
+  const away = new AwaySummaries(
+    {
+      connectedIdentity: async (id) => {
+        const host = (await hostService.list()).hosts.find((each) => each.id === id && each.state === "connected");
+        return host === undefined ? null : { alias: host.alias, address: host.address, user: host.user };
+      },
+      sessions: (id) => hostService.listSessions(id),
+      readWindow: (id, windowId, lines) => hostService.readWindow(id, windowId, lines),
+    },
+    ai,
+  );
+  const aiControl = {
+    state: () => ai.state(),
+    setProvider: (provider: Parameters<AiService["setProvider"]>[0]) => ai.setProvider(provider),
+    useClipboardKey: () => ai.useClipboardKey(),
+    removeKey: () => ai.removeKey(),
+    setModel: (model: Parameters<AiService["setModel"]>[0]) => ai.setModel(model),
+    findLocalModels: (address: string) => ai.findLocalModels(address),
+    setLocal: (address: string, model: string) => ai.setLocal(address, model),
+    setSpendLimit: (usd: number) => ai.setSpendLimit(usd),
+    prepareAway: (hostId: string, sessionId: string) => away.prepare(hostId, sessionId),
+    sendAway: (previewId: string) => away.send(previewId),
+    dropAway: (previewId: string) => away.drop(previewId),
+  };
 
   registerIpcHandlers(
     hostService,
@@ -872,7 +899,7 @@ void app.whenReady().then(() => {
     openLinkInBrowser,
     localTerminals,
     agentBridge,
-    ai,
+    aiControl,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

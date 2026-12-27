@@ -29,6 +29,8 @@ import type {
   AiModel,
   AiProvider,
   AiState,
+  AwayAnswer,
+  AwayPrepare,
   Appearance,
   BridgeCopy,
   BridgeState,
@@ -337,6 +339,22 @@ export function setLocalAi(address: string, model: string): Promise<AiState | nu
 
 export function setAiSpendLimit(usd: number): Promise<AiState | null> {
   return aiApi()?.setSpendLimit(usd).catch(() => null) ?? Promise.resolve(null);
+}
+
+/** Main reads the session and answers what it would send; nothing is sent yet. */
+export function prepareAway(hostId: string, sessionId: string): Promise<AwayPrepare> {
+  const failed: AwayPrepare = { ok: false, problem: "failed" };
+  return aiApi()?.prepareAway(hostId, sessionId).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+/** Sends exactly what `prepareAway` showed under that id, and nothing else. */
+export function sendAway(previewId: string): Promise<AwayAnswer> {
+  const failed: AwayAnswer = { ok: false, problem: "failed" };
+  return aiApi()?.sendAway(previewId).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+export function dropAway(previewId: string): void {
+  void aiApi()?.dropAway(previewId).catch(() => undefined);
 }
 
 /** The `settings` part of the bridge, or undefined when this build's preload predates it. */
