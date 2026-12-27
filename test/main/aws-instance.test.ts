@@ -45,6 +45,53 @@ describe('awsTargetOf', () => {
     });
   });
 
+  // Regression (owner 2026-12-27, "I don't see it"): his hosts use AWS's own guide's form,
+  // inside `sh -c "…"` with AWS_PROFILE in front, and were not recognised as AWS servers.
+  it('reads the command inside sh -c "…", as AWS\'s own guide writes it, with AWS_PROFILE in front', () => {
+    expect(
+      awsTargetOf(
+        `sh -c "AWS_PROFILE=work aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters 'portNumber=%p' --region ap-southeast-2"`,
+        'i-0123456789abcdef0',
+      ),
+    ).toEqual({ instanceId: 'i-0123456789abcdef0', region: 'ap-southeast-2', profile: 'work' });
+    expect(
+      awsTargetOf(`sh -c "aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters 'portNumber=%p'"`, 'i-12345678'),
+    ).toEqual({ instanceId: 'i-12345678', region: null, profile: null });
+    expect(awsTargetOf('/bin/bash -c "env AWS_REGION=eu-west-1 aws ssm start-session --target %h"', 'i-12345678')).toEqual({
+      instanceId: 'i-12345678',
+      region: 'eu-west-1',
+      profile: null,
+    });
+  });
+
+  it('lets options win over variables, as the CLI does', () => {
+    expect(
+      awsTargetOf('AWS_PROFILE=a AWS_DEFAULT_REGION=us-east-1 AWS_REGION=eu-west-1 aws ssm start-session --target %h --profile b', 'i-12345678'),
+    ).toEqual({ instanceId: 'i-12345678', region: 'eu-west-1', profile: 'b' });
+    expect(awsTargetOf('AWS_DEFAULT_REGION=us-east-1 aws ssm start-session --target %h', 'i-12345678')?.region).toBe('us-east-1');
+  });
+
+  it('is null for a wrapped line it cannot read the same way', () => {
+    for (const command of [
+      // Any other variable changes what aws would do, in a way not read here.
+      'sh -c "AWS_CONFIG_FILE=/tmp/x aws ssm start-session --target %h"',
+      'sh -c "AWS_ENDPOINT_URL=https://example.com aws ssm start-session --target %h"',
+      // More than one command, or a shell that is not a plain -c.
+      'sh -c "true; aws ssm start-session --target %h"',
+      'sh -c "aws ssm start-session --target %h" extra',
+      'sh -x "aws ssm start-session --target %h"',
+      'python -c "aws ssm start-session --target %h"',
+      // Wrapped twice.
+      `sh -c "sh -c 'aws ssm start-session --target %h'"`,
+      // A bad profile or region from a variable is refused like a bad option.
+      'sh -c "AWS_PROFILE=--endpoint-url aws ssm start-session --target %h"',
+      'sh -c "AWS_REGION=\\$(id) aws ssm start-session --target %h"',
+      'sh -c "AWS_PROFILE= aws ssm start-session --target %h"',
+    ]) {
+      expect(awsTargetOf(command, 'i-12345678'), command).toBeNull();
+    }
+  });
+
   it('is null for anything that is not an EC2 instance behind aws ssm', () => {
     for (const [command, hostName] of [
       [null, 'i-12345678'],

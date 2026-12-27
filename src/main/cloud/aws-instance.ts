@@ -11,8 +11,10 @@
  * plus `--region` and `--profile` when the host's own ProxyCommand names them, and
  * `aws --version` to find out whether the CLI is there at all. Never create, terminate,
  * resize or anything else. The instance id, region and profile come from the host's
- * `ProxyCommand aws ssm start-session --target …` line in the user's own SSH config, and each
- * is checked against its own pattern before it goes anywhere near an argument list.
+ * `ProxyCommand aws ssm start-session --target …` line in the user's own SSH config (also
+ * as AWS's own guide writes it, inside `sh -c "…"`, with `AWS_PROFILE=` or `AWS_REGION=` in
+ * front), and each is checked against its own pattern before it goes anywhere near an
+ * argument list. The ProxyCommand itself is never run from here: it is only read.
  *
  * belayterm holds no cloud credentials: the CLI finds them where it always does (its config,
  * SSO cache, environment). Its stderr is read for a problem to name and then dropped, never
@@ -59,26 +61,70 @@ function readOptions(args: readonly string[]): Map<string, string> | null {
   return found;
 }
 
+/** The shells AWS's guide and people wrap the command in: `sh -c "aws ssm start-session …"`. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', '/bin/sh', '/bin/bash', '/bin/zsh']);
+/** The only variables read in front of `aws`, as the CLI reads them. */
+const AWS_VARIABLE = /^(AWS_PROFILE|AWS_REGION|AWS_DEFAULT_REGION)=(.*)$/s;
+/** Any other assignment changes what `aws` would do in a way not read here, so it is not one of ours. */
+const ANY_VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * The command's words and the AWS variables set in front of it. Unwraps one `sh -c "…"` (the
+ * form in AWS's Session Manager guide; owner 2026-12-27: "I don't see it", because his hosts
+ * use it) and an `env` in front. Null when the line cannot be read that way.
+ */
+function awsCommandWords(proxyCommand: string): { args: string[]; variables: Map<string, string> } | null {
+  let args = splitArguments(proxyCommand);
+  if (args === null) {
+    return null;
+  }
+  if (args.length === 3 && SHELLS.has(args[0] ?? '') && args[1] === '-c') {
+    args = splitArguments(args[2] ?? '');
+    if (args === null) {
+      return null;
+    }
+  }
+  if (args[0] === 'env') {
+    args = args.slice(1);
+  }
+  const variables = new Map<string, string>();
+  for (;;) {
+    const word = args[0] ?? '';
+    const known = AWS_VARIABLE.exec(word);
+    if (known !== null) {
+      variables.set(known[1] ?? '', known[2] ?? '');
+      args = args.slice(1);
+    } else if (ANY_VARIABLE.test(word)) {
+      return null;
+    } else {
+      return { args, variables };
+    }
+  }
+}
+
 /**
  * The EC2 instance a host's ProxyCommand reaches, or null when it is not an
  * `aws ssm start-session` to one. `%h` in `--target` is the host's HostName, as ssh fills it in.
+ * Options win over variables, as in the CLI: `--profile` over AWS_PROFILE, `--region` over
+ * AWS_REGION over AWS_DEFAULT_REGION.
  */
 export function awsTargetOf(proxyCommand: string | null, hostName: string): AwsTarget | null {
   if (proxyCommand === null) {
     return null;
   }
-  const args = splitArguments(proxyCommand);
-  if (args === null || args.slice(0, 3).join(' ') !== 'aws ssm start-session') {
+  const command = awsCommandWords(proxyCommand);
+  if (command === null || command.args.slice(0, 3).join(' ') !== 'aws ssm start-session') {
     return null;
   }
-  const options = readOptions(args.slice(3));
+  const options = readOptions(command.args.slice(3));
   if (options === null) {
     return null;
   }
+  const { variables } = command;
   const target = options.get('target');
   const instanceId = target === '%h' ? hostName : target;
-  const region = options.get('region') ?? null;
-  const profile = options.get('profile') ?? null;
+  const region = options.get('region') ?? variables.get('AWS_REGION') ?? variables.get('AWS_DEFAULT_REGION') ?? null;
+  const profile = options.get('profile') ?? variables.get('AWS_PROFILE') ?? null;
   if (
     instanceId === undefined ||
     !INSTANCE_ID.test(instanceId) ||
