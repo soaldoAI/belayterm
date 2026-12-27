@@ -22,6 +22,14 @@ interface UpdateNoticeProps {
   onLater: () => void;
 }
 
+/**
+ * A .dmg or .exe cannot replace belayterm while it runs, so main quits once the installer has
+ * opened (installer-open.ts); the button says so. Linux shows the file in its folder instead.
+ */
+export function installsByQuitting(fileName: string): boolean {
+  return /\.(?:dmg|exe)$/i.test(fileName);
+}
+
 const FAILURE_TEXT: Record<UpdateDownloadFailure, string> = {
   network: "The download did not finish. Check your internet connection.",
   checksum: "The file did not match the release's checksum, so it was deleted.",
@@ -69,7 +77,9 @@ export function UpdateNotice({
             checked.
           </p>
           <p className="bt-update__hint">
-            {download.fileName}. Open it, quit belayterm, then install as usual.
+            {installsByQuitting(download.fileName)
+              ? `${download.fileName}. belayterm closes so the installer can replace it. Your sessions keep running on your servers: reconnect after installing.`
+              : `${download.fileName}. Show it in its folder, quit belayterm, then use the new file.`}
           </p>
           <div className="bt-update__actions">
             <button
@@ -77,7 +87,9 @@ export function UpdateNotice({
               className="bt-button bt-button--primary"
               onClick={() => onOpen("open")}
             >
-              Open installer
+              {installsByQuitting(download.fileName)
+                ? "Install (closes belayterm)"
+                : "Show in folder"}
             </button>
             {later}
           </div>
