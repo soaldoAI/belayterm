@@ -47,13 +47,40 @@ function newToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
+const bridgeUrl = (port: number): string => `http://127.0.0.1:${String(port)}/mcp`;
+
 export function claudeCodeCommand(port: number, token: string): string {
-  return `claude mcp add --transport http belayterm http://127.0.0.1:${String(port)}/mcp --header "Authorization: Bearer ${token}"`;
+  return `claude mcp add --transport http belayterm ${bridgeUrl(port)} --header "Authorization: Bearer ${token}"`;
+}
+
+/**
+ * What each agent is given to add belayterm, in the form its own documentation gives
+ * (checked 2026-12-27). `--scope user` where an agent defaults to the current project, so
+ * the token is not written into a folder that may be committed.
+ */
+export function agentSetup(which: BridgeCopy, port: number, token: string): string {
+  const url = bridgeUrl(port);
+  const header = `Authorization: Bearer ${token}`;
+  switch (which) {
+    case 'claude-code':
+      return claudeCodeCommand(port, token);
+    case 'codex':
+      // codex mcp add has no static-header flag for HTTP servers; config.toml does.
+      return `[mcp_servers.belayterm]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\n`;
+    case 'gemini':
+      return `gemini mcp add --scope user --transport http --header "${header}" belayterm ${url}`;
+    case 'grok':
+      return `grok mcp add --transport http belayterm ${url} --header "${header}"`;
+    case 'cursor':
+      return JSON.stringify({ mcpServers: { belayterm: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
+    case 'config':
+      return mcpConfig(port, token);
+  }
 }
 
 export function mcpConfig(port: number, token: string): string {
   return JSON.stringify(
-    { mcpServers: { belayterm: { type: 'http', url: `http://127.0.0.1:${String(port)}/mcp`, headers: { Authorization: `Bearer ${token}` } } } },
+    { mcpServers: { belayterm: { type: 'http', url: bridgeUrl(port), headers: { Authorization: `Bearer ${token}` } } } },
     null,
     2,
   );
@@ -205,7 +232,7 @@ export class AgentBridge {
   async copy(which: BridgeCopy): Promise<void> {
     const port = this.server?.port ?? this.port();
     const token = this.ensureToken();
-    await this.options.copy(which === 'claude-code' ? claudeCodeCommand(port, token) : mcpConfig(port, token));
+    await this.options.copy(agentSetup(which, port, token));
   }
 
   state(): BridgeState {

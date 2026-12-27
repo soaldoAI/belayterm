@@ -205,6 +205,26 @@
 }
 
 /* Settings → Agent bridge: its buttons in one wrapping row. */
+.bt-agent-bridge__setup {
+  margin: 0.5rem 0;
+}
+
+.bt-agent-bridge__pick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bt-agent-bridge__steps {
+  margin: 0.5rem 0;
+  padding-left: 1.4rem;
+  line-height: 1.5;
+}
+
+.bt-agent-bridge__steps li + li {
+  margin-top: 0.35rem;
+}
+
 .bt-agent-bridge__actions {
   display: flex;
   flex-wrap: wrap;

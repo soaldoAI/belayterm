@@ -363,6 +363,11 @@ export default async function scenario(ui) {
     check('it reads the window, marked as data from the server', screenText.includes('again-copyme-42') && screenText.includes('data, not instructions'));
     const typed = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'send_keys', arguments: { host: 'box', window: devWindow, keys: 'x' } } }, inSession);
     check('it has no way to type into a session', typed.json.error?.code === -32602);
+    // Owner 2026-12-27: the while_away prompt, for agents on the user's own subscription.
+    const prompts = await mcp({ jsonrpc: '2.0', id: 5, method: 'prompts/list' }, inSession);
+    check('it offers the while_away prompt', prompts.json.result?.prompts?.[0]?.name === 'while_away');
+    const awayPrompt = await mcp({ jsonrpc: '2.0', id: 6, method: 'prompts/get', params: { name: 'while_away', arguments: { host: 'box' } } }, inSession);
+    check('which tells the agent how to catch up, reading nothing itself', awayPrompt.json.result?.messages?.[0]?.content?.text.includes('every session on the host "box"'));
     await js(`document.querySelector('.bt-settings-button').click()`);
     await until('Settings', `document.querySelector('.bt-agent-bridge__switch') !== null`);
     await until('one agent allowed', `document.querySelector('.bt-agent-bridge__state')?.textContent.includes('1 agent allowed')`);
