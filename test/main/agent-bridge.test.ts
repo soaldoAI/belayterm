@@ -388,6 +388,39 @@ describe('the controller: off by default, token in the keychain only', () => {
     expect(second.state().running).toBe(false);
   });
 
+  it('does not touch the keychain at start-up while it is off (regression: the Mac app never opened its window)', async () => {
+    let touched = 0;
+    const counting: Keychain = {
+      available: () => {
+        touched += 1;
+        return true;
+      },
+      seal: (text) => {
+        touched += 1;
+        return Buffer.from(sealedPrefix + text).toString('base64');
+      },
+      open: () => {
+        touched += 1;
+        return null;
+      },
+    };
+    const options = { userDataDir: dir, source: fakeSource(), keychain: counting, ask: () => Promise.resolve(false), copy: () => undefined, version: '0.0.0', port: 0 };
+    const off = new AgentBridge(options);
+    await off.startIfEnabled();
+    off.state();
+    await off.setEnabled(false);
+    expect(touched).toBe(0);
+    // Switched on, it is used; and a restart with it on uses it at once, as the user chose.
+    await off.setEnabled(true);
+    expect(touched).toBeGreaterThan(0);
+    await off.shutdown();
+    touched = 0;
+    const on = new AgentBridge(options);
+    await on.startIfEnabled();
+    expect(touched).toBeGreaterThan(0);
+    await on.shutdown();
+  });
+
   it('keeps the token sealed by the keychain, never as it is, and the same after a restart', async () => {
     const first = bridge();
     await first.copy('claude-code');
@@ -513,7 +546,8 @@ describe('the bridge cannot grow powers unnoticed (source checks)', () => {
 
   it('stores the token only sealed, or not at all', () => {
     const bridgeCode = file('src/main/agent-bridge/bridge.ts');
-    expect(bridgeCode).toContain("sealedToken: this.kept === 'keychain' ? this.options.keychain.seal(this.token) : null");
+    expect(bridgeCode).toContain("return this.kept === 'keychain' ? this.options.keychain.seal(token) : null;");
+    expect(bridgeCode).toContain('sealedToken: this.token === null ? saved.sealedToken : this.sealed(this.token),');
     expect(bridgeCode.match(/saveBridgePreferences\(/g)).toHaveLength(1);
   });
 });
