@@ -302,6 +302,11 @@ function install(): Harness {
         localCount += 1;
         return Promise.resolve(h.localOpenAnswer ?? { ok: true as const, termId: `T${String(localCount)}`, name: 'zsh' });
       },
+      openOnHost: (...args: unknown[]) => {
+        h.calls.push({ method: 'local.openOnHost', args });
+        localCount += 1;
+        return Promise.resolve(h.localOpenAnswer ?? { ok: true as const, termId: `T${String(localCount)}`, name: 'ssh' });
+      },
       input: record('local.input'),
       resize: record('local.resize'),
       close: record('local.close'),
@@ -893,6 +898,115 @@ describe('the terminal panel: shells on this computer (owner 2026-12-26)', () =>
     });
     expect(window.localStorage.getItem('belayterm.terminalPanelHeight')).toBe('264');
     expect(panel()?.style.height).toBe('264px');
+  });
+});
+
+describe('the terminal panel follows the host (owner 2026-12-27)', () => {
+  afterEach(() => {
+    window.localStorage.removeItem('belayterm.terminalPanel');
+  });
+  const opens = (): { method: string; args: unknown[] }[] =>
+    harness.calls.filter((call) => call.method === 'local.open' || call.method === 'local.openOnHost');
+  const shownTabs = (): string[] => [...container.querySelectorAll('.bt-local__tab-name')].map((node) => node.textContent ?? '');
+  const activeTab = (): string | null => container.querySelector('.bt-local__tab[data-active="true"] .bt-local__tab-name')?.textContent ?? null;
+  const button = (label: string): HTMLButtonElement | null => container.querySelector<HTMLButtonElement>(`.bt-local button[aria-label="${label}"]`);
+  async function showPanel(): Promise<void> {
+    harness.menu('menu:toggleTerminalPanel');
+    await settle();
+    await settle();
+  }
+  /** Opens `work` through the second host, as a user moving down the host list would. */
+  async function openOnVpn(): Promise<void> {
+    await harness.hostState({ id: 'web-vpn', state: 'connected', reason: null, failedHop: null });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const host = [...container.querySelectorAll<HTMLElement>('[role="treeitem"][aria-level="1"]')].find((element) =>
+      element.textContent?.includes('web-vpn'),
+    );
+    const row = [...(host?.querySelectorAll<HTMLElement>('.bt-tree__session') ?? [])].find(
+      (element) => element.querySelector('.bt-tree__name')?.textContent === 'work',
+    );
+    if (row === undefined) throw new Error('no work under web-vpn');
+    await act(async () => {
+      row.click();
+      await Promise.resolve();
+    });
+    await harness.resolveOpen({ ok: true, attachId: 'A2' });
+    harness.attachEvent({ attachId: 'A2', kind: 'windows', windows: WINDOWS });
+    await settle();
+  }
+
+  it('opens its first terminal on the host whose session is open, named after that host', async () => {
+    await openWork();
+    await showPanel();
+    expect(opens()).toEqual([{ method: 'local.openOnHost', args: ['web', 80, 24] }]);
+    expect(shownTabs()).toEqual(['web']);
+    expect(container.querySelector('.bt-local__tab')?.getAttribute('data-where')).toBe('host');
+    expect(container.querySelector('.bt-local__tab .bt-local__dot')).not.toBeNull();
+    // Typing goes to that shell, by its id like any other.
+    act(() => terminals.filter((each) => !each.disposed).at(-1)!.type('uptime\r'));
+    expect(harness.calls).toContainEqual({ method: 'local.input', args: ['T1', 'uptime\r'] });
+  });
+
+  it('offers a new terminal on the host or on this computer, and shows both side by side', async () => {
+    await openWork();
+    await showPanel();
+    expect(button('New terminal on web')?.textContent).toBe('+ web');
+    act(() => button('New terminal on this computer')!.click());
+    await settle();
+    expect(opens().at(-1)).toEqual({ method: 'local.open', args: [80, 24] });
+    expect(shownTabs()).toEqual(['web', 'zsh']);
+    act(() => button('New terminal on web')!.click());
+    await settle();
+    expect(opens().at(-1)).toEqual({ method: 'local.openOnHost', args: ['web', 80, 24] });
+    expect(shownTabs()).toEqual(['web', 'zsh', 'web 2']);
+  });
+
+  it('shows the other host\'s terminals when the user moves there, opening nothing, and keeps the first host\'s', async () => {
+    await openWork();
+    await showPanel();
+    act(() => button('New terminal on this computer')!.click());
+    await settle();
+    act(() => container.querySelector<HTMLButtonElement>('.bt-local__tab-name')!.click());
+    expect(activeTab()).toBe('web');
+    const before = opens().length;
+
+    await openOnVpn();
+    // Moving opened no connection and no shell.
+    expect(opens()).toHaveLength(before);
+    expect(shownTabs()).toEqual(['zsh']);
+    expect(activeTab()).toBe('zsh');
+    expect(button('New terminal on web-vpn')?.textContent).toBe('+ web-vpn');
+    act(() => button('New terminal on web-vpn')!.click());
+    await settle();
+    expect(opens().at(-1)).toEqual({ method: 'local.openOnHost', args: ['web-vpn', 80, 24] });
+    expect(shownTabs()).toEqual(['zsh', 'web-vpn']);
+
+    // Back on web: its terminal is still there, running, and shown as the user left it.
+    await pick('build');
+    await harness.resolveOpen({ ok: true, attachId: 'A3' });
+    await settle();
+    expect(shownTabs()).toEqual(['web', 'zsh']);
+    expect(activeTab()).toBe('web');
+    expect(harness.calls.some((call) => call.method === 'local.close')).toBe(false);
+  });
+
+  it('closes a host terminal whose shell ended, as when the host disconnects', async () => {
+    await openWork();
+    await showPanel();
+    harness.localEvent({ termId: 'T1', kind: 'exit', code: null });
+    await settle();
+    expect(shownTabs()).toEqual([]);
+    expect(container.querySelector('.bt-local')?.textContent).toContain('No terminal open. Press + web for one on that host.');
+    expect(opens()).toHaveLength(1);
+  });
+
+  it('says why when the host would not open a terminal', async () => {
+    await openWork();
+    harness.localOpenAnswer = { ok: false, problem: 'connection-lost' };
+    await showPanel();
+    expect(container.querySelector('.bt-local')?.textContent).toContain('The host would not open a terminal');
   });
 });
 

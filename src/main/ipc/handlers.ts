@@ -597,7 +597,7 @@ let localTerminals: LocalTerminals = new LocalTerminals(() => undefined, () => n
 
 function knownLocal(channel: IpcChannel, value: unknown): string {
   if (typeof value !== 'string' || value.length > 64 || !localTerminals.has(value)) {
-    throw new Error(`IPC rejected: ${channel} expects the id of an open local terminal`);
+    throw new Error(`IPC rejected: ${channel} expects the id of an open panel terminal`);
   }
   return value;
 }
@@ -610,6 +610,20 @@ function handleLocalOpen(event: IpcMainInvokeEvent, ...args: unknown[]): LocalOp
     throw new Error('IPC rejected: local:open expects whole-number columns and rows in range');
   }
   return localTerminals.open(args[0] as number, args[1] as number);
+}
+
+/**
+ * A host terminal (owner 2026-12-27): a listed host's id and a size, nothing else. The host
+ * must already be connected; this never connects (HostService.openShell).
+ */
+function handleLocalOpenOnHost(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<LocalOpenResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('local:openOnHost', args, 3);
+  const hostId = listedHostId('local:openOnHost', args.slice(0, 1));
+  if (!isTerminalSize(args[1], args[2])) {
+    throw new Error('IPC rejected: local:openOnHost expects whole-number columns and rows in range');
+  }
+  return localTerminals.openOnHost(hostId, args[1] as number, args[2] as number);
 }
 
 function handleLocalInput(event: IpcMainInvokeEvent, ...args: unknown[]): void {
@@ -893,6 +907,7 @@ const INVOKE_HANDLERS = {
   'attach:pasteImage': handleAttachPasteImage,
   'attach:openLink': handleAttachOpenLink,
   'local:open': handleLocalOpen,
+  'local:openOnHost': handleLocalOpenOnHost,
   'local:input': handleLocalInput,
   'local:resize': handleLocalResize,
   'local:close': handleLocalClose,

@@ -107,6 +107,7 @@ export const EXPECTED_CHANNELS = [
   'attach:pasteImage',
   'attach:openLink',
   'local:open',
+  'local:openOnHost',
   'local:input',
   'local:resize',
   'local:close',
@@ -178,7 +179,7 @@ export const EXPECTED_API_KEYS = [
 ] as const;
 
 /** The terminal panel. No program, folder or environment: main chooses those. */
-export const EXPECTED_LOCAL_KEYS = ['open', 'input', 'resize', 'close', 'onEvent'] as const;
+export const EXPECTED_LOCAL_KEYS = ['open', 'openOnHost', 'input', 'resize', 'close', 'onEvent'] as const;
 
 /** The agent bridge. No getter for the token: it never crosses to the page. */
 export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken'] as const;
@@ -339,6 +340,10 @@ export type AssertLocalKeysMatch = Expect<
 /** A local shell is asked for by size alone: what runs, and where, is main's choice. */
 export type AssertLocalOpenTakesASize = Expect<
   Equals<Parameters<BelaytermApi['local']['open']>, [columns: number, rows: number]>
+>;
+/** A host terminal is asked for by host id and size alone: never a command, folder or address. */
+export type AssertHostTerminalTakesAHostAndASize = Expect<
+  Equals<Parameters<BelaytermApi['local']['openOnHost']>, [hostId: string, columns: number, rows: number]>
 >;
 export type AssertLocalEventChannelMatches = Expect<
   Equals<LocalEventChannel, (typeof EXPECTED_LOCAL_EVENTS)[number]>

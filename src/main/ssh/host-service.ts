@@ -81,6 +81,8 @@ import {
   type OpenConnection,
   type RemoteChannel,
   type RemoteChannelHandlers,
+  type RemoteShell,
+  type RemoteShellHandlers,
   type TransportDependencies,
   type UnknownHostKey,
 } from './transport.js';
@@ -119,6 +121,16 @@ export interface HostService {
     sessionId: string,
     handlers: RemoteChannelHandlers,
   ): Promise<{ ok: true; channel: RemoteChannel } | { ok: false; problem: 'not-connected' | 'connection-lost' }>;
+  /**
+   * The terminal panel's host terminal (owner 2026-12-27): the user's login shell over the
+   * host's EXISTING connection. Never connects. Takes a size and nothing else.
+   */
+  openShell(
+    id: string,
+    columns: number,
+    rows: number,
+    handlers: RemoteShellHandlers,
+  ): Promise<{ ok: true; shell: RemoteShell } | { ok: false; problem: 'not-connected' | 'connection-lost' }>;
   /** Add host: what would be written, field errors, and whether the Include line is needed. Writes nothing. */
   previewNew(host: NewHost): Promise<NewHostPreview>;
   /** Add host: checks again against a fresh read of the config, then writes (host-files.ts). */
@@ -668,6 +680,17 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       }
       try {
         return { ok: true, channel: await connection.openChannel(attachControlCommand(sessionId), handlers) };
+      } catch {
+        return { ok: false, problem: 'connection-lost' };
+      }
+    },
+    async openShell(id, columns, rows, handlers) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, shell: await connection.openShell(columns, rows, handlers) };
       } catch {
         return { ok: false, problem: 'connection-lost' };
       }

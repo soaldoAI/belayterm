@@ -200,6 +200,12 @@ export const IPC_CHANNELS = [
    * ends the shell: it is local, so there is no detaching from it (local-terminals.ts).
    */
   'local:open',
+  /**
+   * Owner 2026-12-27, "the terminal panel follows the host": the user's login shell on a
+   * CONNECTED host, over its existing connection. Takes a host id and a size, nothing else;
+   * answers a `termId` that the three below accept like any other.
+   */
+  'local:openOnHost',
   'local:input',
   'local:resize',
   'local:close',
@@ -750,12 +756,14 @@ export type LocalEvent =
   | { termId: string; kind: 'exit'; code: number | null };
 
 /**
- * `local:open`. `unavailable`: the pseudo-terminal part could not load on this computer.
- * `failed`: the shell would not start. `too-many`: eight are open already.
+ * `local:open` and `local:openOnHost`. `unavailable`: the pseudo-terminal part could not load
+ * on this computer. `failed`: the shell would not start. `too-many`: eight are open already.
+ * Host terminals only: `not-connected`, and `connection-lost` (the host refused a shell, or
+ * the connection dropped while it opened).
  */
 export type LocalOpenResult =
   | { ok: true; termId: string; name: string }
-  | { ok: false; problem: 'too-many' | 'unavailable' | 'failed' };
+  | { ok: false; problem: 'too-many' | 'unavailable' | 'failed' | 'not-connected' | 'connection-lost' };
 
 /** The payload of `attach:event`. Every event names the attachment it belongs to. */
 export type AttachEvent =
@@ -846,6 +854,8 @@ export interface BelaytermApi {
   local: {
     /** Rejects unless `columns` and `rows` are a terminal size. */
     open(columns: number, rows: number): Promise<LocalOpenResult>;
+    /** A shell on a connected host. Rejects unless `hostId` is a listed host and the size is one. */
+    openOnHost(hostId: string, columns: number, rows: number): Promise<LocalOpenResult>;
     input(termId: string, data: string): Promise<void>;
     resize(termId: string, columns: number, rows: number): Promise<void>;
     /** Ends the shell. */

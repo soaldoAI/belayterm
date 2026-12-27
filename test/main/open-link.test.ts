@@ -61,6 +61,7 @@ beforeAll(async () => {
         onLost: () => undefined,
         run: () => Promise.resolve({ code: 0, stdout: '$0|1|1|1|1|work\n', stderr: '' }),
         runWithInput: () => Promise.reject(new Error('not used here')),
+        openShell: () => Promise.reject(new Error('not used here')),
         openChannel: (_command, handlers) => {
           feeds.push((text) => handlers.onData(Buffer.from(text)));
           return Promise.resolve({ write: () => undefined, close: () => undefined });

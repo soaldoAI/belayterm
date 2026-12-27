@@ -16,9 +16,14 @@
  *    the verifier ever goes missing.
  *  - Never forwards the agent to the remote side.
  *  - Runs a remote command only through `run`, which accepts a `RemoteCommand` — a type that
- *    only src/main/tmux/commands.ts can produce, from fixed templates. No pty, no shell
- *    session, and the output is size-capped and kept in main. The one long-lived command,
- *    the tmux control-mode client, goes through `openChannel` and the same single `exec`.
+ *    only src/main/tmux/commands.ts can produce, from fixed templates. No pty, and the output
+ *    is size-capped and kept in main. The one long-lived command, the tmux control-mode
+ *    client, goes through `openChannel` and the same single `exec`.
+ *  - Opens an interactive shell in exactly one place, `openShell`, for the terminal panel's
+ *    host terminals (owner 2026-12-27): the user's own login shell on a host they connected,
+ *    which they then type into, as `ssh host` would give them. belayterm names no command,
+ *    folder or environment for it; it asks for a terminal of a size, and nothing else. No
+ *    agent forwarding and no X11 on it either.
  *  - Never logs, and never lets a library error message out. `ssh2` errors embed addresses
  *    and usernames; they are reduced to an enumerated reason before they leave this file.
  */
@@ -170,6 +175,25 @@ export interface OpenConnection {
    * `onData` sees stdout as it arrives; `onClose` fires once, however it ends.
    */
   openChannel(command: RemoteCommand, handlers: RemoteChannelHandlers): Promise<RemoteChannel>;
+  /**
+   * The user's login shell on this host, in a terminal of this size (owner 2026-12-27: the
+   * terminal panel follows the host). The only interactive shell belayterm opens.
+   */
+  openShell(columns: number, rows: number, handlers: RemoteShellHandlers): Promise<RemoteShell>;
+}
+
+export interface RemoteShellHandlers {
+  /** What the shell printed, as bytes. */
+  onData(chunk: Buffer): void;
+  /** Once, however it ends: `exit`, the connection dropping, or `close()`. */
+  onClose(exitCode: number | null): void;
+}
+
+export interface RemoteShell {
+  /** Ignored once the shell has closed. */
+  write(text: string): void;
+  resize(columns: number, rows: number): void;
+  close(): void;
 }
 
 export interface RemoteChannelHandlers {
@@ -238,6 +262,57 @@ function openRemoteChannel(client: Client, command: RemoteCommand, handlers: Rem
         write(text) {
           if (open) {
             channel.write(text);
+          }
+        },
+        close() {
+          if (open) {
+            channel.end();
+            channel.close();
+          }
+        },
+      });
+    });
+  });
+}
+
+/**
+ * The one interactive shell. Only a terminal type and a size are sent: no command, no
+ * environment, no agent forwarding, no X11. Its stderr is the terminal's too, so both reach
+ * the user's screen and nowhere else.
+ */
+function openRemoteShell(client: Client, columns: number, rows: number, handlers: RemoteShellHandlers): Promise<RemoteShell> {
+  return new Promise((resolve, reject) => {
+    client.shell({ term: 'xterm-256color', cols: columns, rows, width: 0, height: 0 }, (error, channel) => {
+      if (error) {
+        reject(new RemoteCommandFailure('connection-lost'));
+        return;
+      }
+      let open = true;
+      let exitCode: number | null = null;
+      channel.on('data', (chunk: Buffer) => {
+        handlers.onData(chunk);
+      });
+      channel.stderr.on('data', (chunk: Buffer) => {
+        handlers.onData(chunk);
+      });
+      channel.on('exit', (code: unknown) => {
+        exitCode = typeof code === 'number' ? code : null;
+      });
+      channel.on('close', () => {
+        if (open) {
+          open = false;
+          handlers.onClose(exitCode);
+        }
+      });
+      resolve({
+        write(text) {
+          if (open) {
+            channel.write(text);
+          }
+        },
+        resize(newColumns, newRows) {
+          if (open) {
+            channel.setWindow(newRows, newColumns, 0, 0);
           }
         },
         close() {
@@ -744,6 +819,12 @@ export async function openRoute(
           return Promise.reject(new RemoteCommandFailure('connection-lost'));
         }
         return openRemoteChannel(last, command, handlers);
+      },
+      openShell(columns, rows, handlers) {
+        if (closedByUs) {
+          return Promise.reject(new RemoteCommandFailure('connection-lost'));
+        }
+        return openRemoteShell(last, columns, rows, handlers);
       },
       onLost(listener) {
         // Any hop dropping takes the hops tunnelled through it down too, so watching the

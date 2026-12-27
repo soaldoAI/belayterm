@@ -105,6 +105,7 @@ function install(): void {
     },
     local: {
       open: () => new Promise<never>(() => undefined),
+      openOnHost: () => new Promise<never>(() => undefined),
       input: () => Promise.resolve(),
       resize: () => Promise.resolve(),
       close: () => Promise.resolve(),

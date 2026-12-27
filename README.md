@@ -148,10 +148,13 @@ maintained, cross-platform, auditable one.
 - **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
   Dark, Light or Same as system, in Settings.
 
-- **A terminal panel for this computer**, under the session, like Cursor's. Press Ctrl+\`
-  (or Terminal in the sidebar) for your own shell in your home folder; **+** for more, drag its
-  top edge to resize. Hide it and the session gets the full height again, with your shells
-  still running. Closing a terminal tab ends that shell: it is on your computer, not in tmux.
+- **A terminal panel that follows the host**, under the session, like Cursor's. Press Ctrl+\`
+  (or Terminal in the sidebar): with a session open you get a shell on that session's host,
+  over the connection belayterm already has; with none, your own shell on this computer. Move
+  to another host and the panel shows that host's terminals, keeping the others running;
+  moving never opens anything by itself. **+ host** or **+ This computer** for more, drag its
+  top edge to resize. Hide it and the session gets the full height again. Closing a terminal
+  tab ends that shell: it is a plain shell, not a tmux session.
 
 ### Cloud servers
 - **Start and stop your AWS servers from the sidebar**, without the AWS console. A stopped
