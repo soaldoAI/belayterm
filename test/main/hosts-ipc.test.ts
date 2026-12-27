@@ -880,3 +880,15 @@ describe('the While you were away channels (RTM F-48)', () => {
     expect(attempt('ai:dropAway', 'AbCdEfGhIjKlMnOpQrStUv').refused).toBe(false);
   });
 });
+
+describe('the Needs attention notification switches (owner 2026-12-27)', () => {
+  it('take one of two words and a boolean, nothing else', () => {
+    expect(call('settings:getAttention')).toEqual({ needs: true, done: false });
+    expect(call('settings:setAttention', 'done', true)).toEqual({ needs: true, done: true });
+    expect(call('settings:setAttention', 'done', false)).toEqual({ needs: true, done: false });
+    for (const args of [[], ['done'], ['done', 'yes'], ['everything', true], [true, 'done'], ['done', true, 'extra']]) {
+      expect(attempt('settings:setAttention', ...args).refused, JSON.stringify(args)).toBe(true);
+    }
+    expect(attempt('settings:getAttention', 'x').refused).toBe(true);
+  });
+});

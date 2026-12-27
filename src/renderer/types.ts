@@ -11,7 +11,8 @@ import type { HostSummary, SessionProblem, WindowAgentStatus } from '../shared/i
 /**
  * The five states from DESIGN "The differentiator: AI agent awareness", computed in main
  * (src/main/tmux/agent-status.ts). Every one is a *hint*; `awaiting-you` is a heuristic — the
- * UI must present it as information, never as a claim or a notification.
+ * UI must present it as information, never as a claim. Notifications about it are the user's
+ * choice (Settings → Notifications; DESIGN §5 "Needs attention").
  */
 export type { AgentStatus } from '../shared/ipc';
 import type { AgentStatus } from '../shared/ipc';

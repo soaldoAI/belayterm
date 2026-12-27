@@ -204,6 +204,11 @@ export interface HostServiceOptions {
    */
   onAwaiting?: (count: number) => void;
   /**
+   * Every session listing of a connected host, as it arrives, for Needs attention
+   * (attention.ts). Statuses only travel this way; nothing here is logged.
+   */
+  onListed?: (hostId: string, result: SessionListResult) => void;
+  /**
    * Which hosts the user chose to show (RTM F-12), kept in belayterm's own preferences.
    * Without one, the choice lives in memory and starts unanswered.
    */
@@ -528,7 +533,11 @@ export function createHostService(options: HostServiceOptions = {}): HostService
   const listed = async (id: string, pending: Promise<SessionListResult>): Promise<SessionListResult> => {
     const result = await pending;
     // A listing that failed is no evidence either way: the host's count goes, not stays.
-    setAwaiting(id, manager.connection(id) === null ? 0 : awaitingIn(result));
+    const connected = manager.connection(id) !== null;
+    setAwaiting(id, connected ? awaitingIn(result) : 0);
+    if (connected) {
+      options.onListed?.(id, result);
+    }
     return result;
   };
 

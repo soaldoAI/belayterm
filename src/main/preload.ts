@@ -37,6 +37,8 @@ type AiModel = import('../shared/ipc.js').AiModel;
 type AiProvider = import('../shared/ipc.js').AiProvider;
 type AiState = import('../shared/ipc.js').AiState;
 type BridgeCopy = import('../shared/ipc.js').BridgeCopy;
+type AttentionSettings = import('../shared/ipc.js').AttentionSettings;
+type AttentionSwitch = import('../shared/ipc.js').AttentionSwitch;
 type BridgeState = import('../shared/ipc.js').BridgeState;
 type CloseResolution = import('../shared/ipc.js').CloseResolution;
 type CloudResult = import('../shared/ipc.js').CloudResult;
@@ -124,6 +126,7 @@ const MENU_COMMANDS = [
   'menu:showShortcuts',
   'menu:addHost',
   'menu:toggleTerminalPanel',
+  'menu:showAttention',
 ] as const satisfies readonly MainEvent[];
 
 type Assert<T extends true> = T;
@@ -243,6 +246,8 @@ const api: BelaytermApi = {
     // A word, never a URL: main builds the github.com link itself.
     openUpdate: (which: UpdateLink) => invoke('settings:openUpdate', which) as Promise<void>,
     checkUpdates: () => invoke('settings:checkUpdates') as Promise<UpdateCheckResult>,
+    getAttention: () => invoke('settings:getAttention') as Promise<AttentionSettings>,
+    setAttention: (which: AttentionSwitch, on: boolean) => invoke('settings:setAttention', which, on) as Promise<AttentionSettings>,
   },
   bridge: {
     get: () => invoke('bridge:get') as Promise<BridgeState>,

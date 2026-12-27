@@ -289,6 +289,8 @@ function install(): Harness {
       setUpdateCheck: () => Promise.resolve(),
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
+      getAttention: () => Promise.resolve({ needs: true, done: false }),
+      setAttention: () => Promise.resolve({ needs: true, done: false }),
     },
     bridge: {
       get: () => new Promise<never>(() => undefined),

@@ -19,6 +19,7 @@ import { PASTE_CHECKS, type PasteCheck } from '../paste-check';
 import type { Host } from '../types';
 import { AgentBridgeSettings } from './AgentBridgeSettings';
 import { AiSettings } from './AiSettings';
+import { NotificationSettings } from './NotificationSettings';
 import { Dialog } from './Dialog';
 import { advanceTest, startTest, TEST_CONCURRENCY, type HostTest } from './host-tests';
 import './SettingsDialog.css';
@@ -534,9 +535,16 @@ export function SettingsDialog({
         </section>
       ) : null}
 
+      <NotificationSettings />
+
       <AiSettings />
 
-      <AgentBridgeSettings />
+      {/* Owner 2026-12-27: for developers who want their own agents to see the sessions; not
+          something most people need, so it sits under Advanced, closed. */}
+      <details className="bt-settings__advanced">
+        <summary className="bt-settings__heading bt-settings__advanced-summary">Advanced</summary>
+        <AgentBridgeSettings />
+      </details>
     </Dialog>
   );
 }

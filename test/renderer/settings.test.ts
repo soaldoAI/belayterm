@@ -85,6 +85,9 @@ interface Harness {
   /** The agent bridge as main has it; every call the page made to it. */
   bridge: BridgeState;
   bridgeCalls: { method: string; args: unknown[] }[];
+  /** Needs attention's notification switches as main has them; every set the page made. */
+  attention: { needs: boolean; done: boolean };
+  attentionSets: unknown[][];
 }
 
 let container: HTMLDivElement;
@@ -108,6 +111,8 @@ function install(): Harness {
     adoptAnswer: { ok: true },
     bridge: { enabled: false, running: false, port: 41923, problem: null, tokenKept: 'keychain', allowedAgents: 0 },
     bridgeCalls: [],
+    attention: { needs: true, done: false },
+    attentionSets: [],
     hostState: (event) => {
       act(() => {
         for (const handler of stateHandlers) handler(event);
@@ -262,6 +267,13 @@ function install(): Harness {
         expect(args).toEqual([]);
         h.checks += 1;
         return Promise.resolve(structuredClone(h.checkResult));
+      },
+      getAttention: () => Promise.resolve({ ...h.attention }),
+      setAttention: (...args: unknown[]) => {
+        h.attentionSets.push(args);
+        const [which, on] = args as ['needs' | 'done', boolean];
+        h.attention = { ...h.attention, [which]: on };
+        return Promise.resolve({ ...h.attention });
       },
     },
   };
@@ -780,6 +792,41 @@ describe('About: is there a newer version?', () => {
     await settle();
     expect(harness.checks).toBe(1);
     expect(line()?.dataset.update).toBe('current');
+  });
+});
+
+describe('Needs attention (owner 2026-12-27)', () => {
+  it('is in the sidebar, and opens from it and from View → Needs Attention', async () => {
+    await settle();
+    const entry = document.querySelector<HTMLButtonElement>('.bt-attention-entry');
+    expect(entry?.textContent).toBe('Nothing needs you');
+    act(() => entry!.click());
+    await settle();
+    expect(document.querySelector('.bt-attention')).not.toBeNull();
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Done')!.click());
+    expect(document.querySelector('.bt-attention')).toBeNull();
+    harness.menu('menu:showAttention');
+    await settle();
+    expect(document.querySelector('.bt-attention')).not.toBeNull();
+  });
+
+  it('keeps its notification switches in main', async () => {
+    await openFromSidebar();
+    const needs = dialog()?.querySelector<HTMLInputElement>('.bt-notify__needs');
+    const done = dialog()?.querySelector<HTMLInputElement>('.bt-notify__done');
+    expect(needs?.checked).toBe(true);
+    expect(done?.checked).toBe(false);
+    act(() => done!.click());
+    await settle();
+    expect(harness.attentionSets).toEqual([['done', true]]);
+    expect(dialog()?.querySelector<HTMLInputElement>('.bt-notify__done')?.checked).toBe(true);
+  });
+
+  it('puts the agent bridge under Advanced, closed', async () => {
+    await openFromSidebar();
+    const advanced = dialog()?.querySelector<HTMLDetailsElement>('.bt-settings__advanced');
+    expect(advanced?.open).toBe(false);
+    expect(advanced?.querySelector('.bt-agent-bridge')).not.toBeNull();
   });
 });
 

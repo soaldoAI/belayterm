@@ -306,6 +306,9 @@ export default async function scenario(ui) {
     console.log('The agent bridge lets a program on this computer read the sessions, once allowed');
     await js(`document.querySelector('.bt-settings-button').click()`);
     await until('Settings', `document.querySelector('.bt-agent-bridge__switch') !== null`);
+    // Owner 2026-12-27: the bridge sits under Advanced, closed.
+    check('the agent bridge is under Advanced, closed', await js(`document.querySelector('.bt-settings__advanced').open === false && document.querySelector('.bt-settings__advanced .bt-agent-bridge') !== null`));
+    await js(`document.querySelector('.bt-settings__advanced').open = true`);
     await js(`document.querySelector('.bt-agent-bridge__switch').click()`);
     await until('the bridge on', `document.querySelector('.bt-agent-bridge__state')?.textContent.includes('127.0.0.1:41923')`);
     await js(`[...document.querySelectorAll('.bt-agent-bridge button')].find((b) => b.textContent === 'Copy the Claude Code command').click()`);
@@ -424,6 +427,26 @@ export default async function scenario(ui) {
       awayModel.close();
     }
     await js(`[...document.querySelectorAll('.bt-dialog button')].find((b) => b.textContent === 'Done').click()`);
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+
+    // Owner 2026-12-27: Needs attention. A command runs in the real session and ends; the
+    // window, seen running and then back at its prompt, is listed as finished.
+    console.log('Needs attention lists a window that finished, and opens it');
+    check('nothing needs the user at first', (await js(`document.querySelector('.bt-attention-entry').textContent`)) === 'Nothing needs you');
+    await typeText('echo attention-start; sleep 20; echo attention-end');
+    await key('Enter', 'Enter', 13);
+    await until('the sidebar saw it running', `document.querySelector('.bt-tree')?.textContent.includes('running')`, 25_000);
+    await until('the command ended', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'attention-end')`, 30_000);
+    await until('Needs attention counts it', `document.querySelector('.bt-attention-entry').textContent === 'Needs attention1'`, 25_000);
+    await js(`document.querySelector('.bt-attention-entry').click()`);
+    await until('the panel', `document.querySelector('.bt-attention__item') !== null`);
+    check('it is listed as finished, on its host', (await js(`document.querySelector('.bt-attention__item').textContent`)).includes('Finished') && (await js(`document.querySelector('.bt-attention__item').textContent`)).includes('on box'));
+    check('Summarise is not offered with AI off', await js(`document.querySelector('.bt-attention__summarise') === null`));
+    await shot('needs-attention');
+    await js(`document.querySelector('.bt-attention__open').click()`);
+    await until('the panel closed', `document.querySelector('.bt-attention') === null`);
+    await until('opening it cleared it', `document.querySelector('.bt-attention-entry').textContent === 'Nothing needs you'`);
+    check('opening it cleared it from the list', true);
     await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
 
     // 0.1.8: a Session menu shortcut pressed in the terminal reaches the menu, not the program

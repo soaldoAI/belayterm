@@ -167,6 +167,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       commandItem('Toggle Sidebar', 'menu:toggleSidebar', 'CmdOrCtrl+B'),
       // Ctrl+` on every platform, macOS included, as in VS Code and Cursor.
       commandItem('Terminal Panel', 'menu:toggleTerminalPanel', 'Ctrl+`'),
+      commandItem('Needs Attention', 'menu:showAttention', null),
       { role: 'zoomIn' },
       { role: 'zoomOut' },
       { role: 'resetZoom' },

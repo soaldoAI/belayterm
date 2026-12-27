@@ -38,6 +38,9 @@ import {
   type ParsedHostResult,
   type UpdateLink,
   BRIDGE_COPIES,
+  ATTENTION_SWITCHES,
+  type AttentionSettings,
+  type AttentionSwitch,
   type BridgeCopy,
   AI_MODELS,
   AI_PROVIDERS,
@@ -799,6 +802,41 @@ function handleSetUpdateCheck(event: IpcMainInvokeEvent, ...args: unknown[]): vo
   updateControl.setEnabled(args[0]);
 }
 
+/** Needs attention's two notification switches (owner 2026-12-27), kept in preferences.json. */
+export interface AttentionControl {
+  get(): AttentionSettings;
+  set(which: AttentionSwitch, on: boolean): AttentionSettings;
+}
+
+function memoryAttention(): AttentionControl {
+  const settings: AttentionSettings = { needs: true, done: false };
+  return {
+    get: () => ({ ...settings }),
+    set: (which, on) => {
+      settings[which] = on;
+      return { ...settings };
+    },
+  };
+}
+
+let attentionControl: AttentionControl = memoryAttention();
+
+function handleGetAttention(event: IpcMainInvokeEvent, ...args: unknown[]): AttentionSettings {
+  assertTrustedSender(event);
+  assertArgumentCount('settings:getAttention', args, 0);
+  return attentionControl.get();
+}
+
+function handleSetAttention(event: IpcMainInvokeEvent, ...args: unknown[]): AttentionSettings {
+  assertTrustedSender(event);
+  assertArgumentCount('settings:setAttention', args, 2);
+  const [which, on] = args;
+  if (typeof which !== 'string' || !(ATTENTION_SWITCHES as readonly string[]).includes(which) || typeof on !== 'boolean') {
+    throw new Error(`IPC rejected: settings:setAttention expects one of ${ATTENTION_SWITCHES.join(', ')} and true or false`);
+  }
+  return attentionControl.set(which as AttentionSwitch, on);
+}
+
 /** One of two words. The URL is built in main (update-check.ts); none crosses from the page. */
 function handleOpenUpdate(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
@@ -1053,6 +1091,8 @@ const INVOKE_HANDLERS = {
   'settings:setAppearance': handleSetAppearance,
   'settings:getUpdates': handleGetUpdates,
   'settings:setUpdateCheck': handleSetUpdateCheck,
+  'settings:getAttention': handleGetAttention,
+  'settings:setAttention': handleSetAttention,
   'bridge:get': handleBridgeGet,
   'bridge:set': handleBridgeSet,
   'bridge:copy': handleBridgeCopy,
@@ -1124,7 +1164,9 @@ export function registerIpcHandlers(
   locals: LocalTerminals = new LocalTerminals(() => undefined, () => null),
   bridge: BridgeControl = memoryBridge(),
   ai: AiControl = memoryAi(),
+  attention: AttentionControl = memoryAttention(),
 ): void {
+  attentionControl = attention;
   bridgeControl = bridge;
   aiControl = ai;
   localTerminals = locals;

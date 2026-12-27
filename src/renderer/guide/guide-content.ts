@@ -219,6 +219,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'needs-attention',
+    title: 'Needs attention: what is waiting for you',
+    keywords: ['attention', 'waiting', 'notification', 'notify', 'failed', 'finished', 'agents', 'inbox', 'needs you'],
+    blocks: [
+      p('The Needs attention entry at the top of the sidebar lists every window, on all your connected hosts, that may be waiting for you, has failed, or has just finished. Press it (or View → Needs Attention) to see them; Open takes you straight to that window, and Dismiss hides one until it changes.'),
+      p('It works without any AI: belayterm reads it from what each window shows, every 15 to 20 seconds, on this computer only. "May be waiting" is a guess, from a question or prompt on screen after a minute of quiet. If you set up AI in Settings → AI, each item also has Summarise, which shows what would be sent before anything goes.'),
+      p('When belayterm is not in front, it can also tell you with a system notification. Choose what in Settings → Notifications: waiting or failed (on at first), and finished (off at first).'),
+    ],
+  },
+  {
     id: 'while-away',
     title: 'While you were away: what happened in a session',
     keywords: ['ai', 'summary', 'summarise', 'summarize', 'away', 'catch up', 'what happened', 'claude', 'agent'],

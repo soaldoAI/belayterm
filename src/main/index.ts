@@ -27,6 +27,7 @@ import {
 import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
+import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
@@ -41,6 +42,8 @@ import {
   saveHostSort,
   saveHostOrder,
   loadUpdateCheck,
+  loadAttention,
+  saveAttention,
   saveAppearance,
   saveHostChoice,
   saveUpdateCheck,
@@ -142,6 +145,39 @@ app.on("second-instance", () => {
  * One service for the whole app. Every window sees the same hosts in the same states, so a
  * state change goes to all of them.
  */
+/*
+ * Needs attention (owner 2026-12-27; attention.ts). Every listing of a connected host is
+ * compared with the one before; what changed may become a system notification, when belayterm
+ * is not in front and the user has not switched that kind off. In front, the sidebar's Needs
+ * attention count and panel are enough.
+ */
+const attentionWatch = new AttentionWatch();
+/** When each connected host was last listed, by anyone: the window's refresh or the watch. */
+const lastListed = new Map<string, number>();
+
+function tellAttention(events: AttentionEvent[]): void {
+  const wanted = loadAttention(app.getPath("userData"));
+  const shown = events.filter((event) => (event.kind === "done" ? wanted.done : wanted.needs));
+  if (shown.length === 0 || BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()) {
+    return;
+  }
+  void hostService.list().then((listing) => {
+    const aliasOf = (hostId: string): string => listing.hosts.find((host) => host.id === hostId)?.alias ?? "a host";
+    const text = notificationText(shown, aliasOf);
+    if (text === null) return;
+    const notice = new Notification({ title: text.title, body: text.body, silent: false });
+    notice.on("click", () => {
+      const [window] = BrowserWindow.getAllWindows();
+      if (window === undefined) return;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      sendMenuCommand(window, "menu:showAttention");
+    });
+    notice.show();
+  });
+}
+
 const hostService = createHostService({
   // Nothing is written to ~/.ssh without the user's answer in a dialog only main can show.
   confirmWrite: (request) => confirmSshWrite(request),
@@ -156,6 +192,10 @@ const hostService = createHostService({
       }
     : {}),
   notify: (event) => {
+    if (event.state !== "connected") {
+      attentionWatch.forget(event.id);
+      lastListed.delete(event.id);
+    }
     for (const window of BrowserWindow.getAllWindows()) {
       sendHostState(window, event);
     }
@@ -164,6 +204,13 @@ const hostService = createHostService({
   // Linux; nothing on Windows) — no pop-up, no sound. 0 clears it.
   onAwaiting: (count) => {
     app.setBadgeCount(count);
+  },
+  onListed: (hostId, result) => {
+    lastListed.set(hostId, Date.now());
+    const events = attentionWatch.observe(hostId, result);
+    if (events.length > 0) {
+      tellAttention(events);
+    }
   },
   // RTM F-12: which hosts the sidebar shows, in belayterm's own preferences, never ~/.ssh.
   hostChoice: {
@@ -900,6 +947,14 @@ void app.whenReady().then(() => {
     localTerminals,
     agentBridge,
     aiControl,
+    {
+      get: () => loadAttention(app.getPath("userData")),
+      set: (which, on) => {
+        const next = { ...loadAttention(app.getPath("userData")), [which]: on };
+        saveAttention(app.getPath("userData"), next);
+        return next;
+      },
+    },
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
@@ -911,7 +966,27 @@ void app.whenReady().then(() => {
   });
   createWindow();
   updateChecker?.start();
+  startAttentionWatch();
 });
+
+/** The window stops refreshing while hidden; this keeps listing, so notifications still come. */
+const ATTENTION_POLL_MS = 20_000;
+
+function startAttentionWatch(): void {
+  const timer = setInterval(() => {
+    void hostService.list().then((listing) => {
+      const now = Date.now();
+      for (const host of listing.hosts) {
+        // Read-only: the same `list-sessions` the sidebar runs. Skipped when the window has
+        // just listed this host, so the two never double up.
+        if (host.state === "connected" && now - (lastListed.get(host.id) ?? 0) >= ATTENTION_POLL_MS - 2_000) {
+          void hostService.listSessions(host.id);
+        }
+      }
+    });
+  }, ATTENTION_POLL_MS);
+  timer.unref();
+}
 
 /*
  * Intercepting 'close' makes quitting hang unless the guard stands down: app.quit() closes

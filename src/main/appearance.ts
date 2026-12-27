@@ -168,6 +168,21 @@ export function saveBridgePreferences(userDataDir: string, preferences: BridgePr
  * One preference, unchecked, for a module that keeps its own parser beside its own logic
  * (ai/ai-settings.ts). The caller must check every field it reads back.
  */
+/**
+ * Needs attention's notifications (owner 2026-12-27). `needs` (waiting for input, or failed)
+ * is on unless switched off; `done` (something finished) is off unless switched on, since a
+ * shell returning to its prompt is common.
+ */
+export function loadAttention(userDataDir: string): { needs: boolean; done: boolean } {
+  const saved = readPreferences(userDataDir)['attention'];
+  const record = typeof saved === 'object' && saved !== null ? (saved as Record<string, unknown>) : {};
+  return { needs: record['needs'] !== false, done: record['done'] === true };
+}
+
+export function saveAttention(userDataDir: string, settings: { needs: boolean; done: boolean }): void {
+  writePreference(userDataDir, 'attention', { needs: settings.needs, done: settings.done });
+}
+
 export function loadPreference(userDataDir: string, key: string): unknown {
   return readPreferences(userDataDir)[key];
 }

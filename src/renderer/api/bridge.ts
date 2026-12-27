@@ -32,6 +32,8 @@ import type {
   AwayAnswer,
   AwayPrepare,
   Appearance,
+  AttentionSettings,
+  AttentionSwitch,
   BridgeCopy,
   BridgeState,
   AttachEvent,
@@ -394,6 +396,23 @@ export function getUpdates(): Promise<UpdateState> | undefined {
 }
 
 /** Resolves true once main has it; false if there is no bridge or main refused. */
+/** Needs attention's notification switches; null where the bridge cannot answer. */
+export function getAttentionSettings(): Promise<AttentionSettings | null> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "getAttention")) {
+    return Promise.resolve(null);
+  }
+  return settings.getAttention().catch(() => null);
+}
+
+export function setAttentionSetting(which: AttentionSwitch, on: boolean): Promise<AttentionSettings | null> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "setAttention")) {
+    return Promise.resolve(null);
+  }
+  return settings.setAttention(which, on).catch(() => null);
+}
+
 export function setUpdateCheck(enabled: boolean): Promise<boolean> {
   const settings = settingsApi();
   if (

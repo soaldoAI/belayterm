@@ -454,9 +454,27 @@ connected hosts, is the app icon's badge — the Dock on macOS, launchers that s
 Linux, nothing on Windows. No pop-up, no sound. A host that disconnects, fails to list, or
 leaves the config takes its share of the count with it.
 
+**Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
+from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a
+connected host that may be waiting for the user, has failed, or has just finished (was seen
+running, and is now back at its prompt or exited 0), each with how long and an **Open** that
+attaches it at that window. **Dismiss** hides an item until that window's status changes;
+opening a session clears its "finished" items. It needs no AI and sends nothing anywhere
+(`src/renderer/attention.ts`). Where Settings → AI has a provider, each item also offers
+**Summarise**, which is While you were away for that session, preview first. And a **system
+notification** when, with belayterm *not* in front, a window starts waiting or fails (on by
+default) or finishes (off by default; a shell back at its prompt is common), from
+Settings → Notifications. Main keeps listing connected hosts every 20 s itself, skipping one
+the window has just listed, because the window stops refreshing while hidden. Only changes
+notify: the first listing after a host connects is a baseline, a window seen for the first
+time says nothing, a burst is one notification naming at most three, and the same window and
+kind is not repeated within 5 minutes (`src/main/attention.ts`). The notification names the
+session and the host's alias, shown on this computer only; clicking it opens the list.
+
 **Honesty constraint:** "awaiting you" is a heuristic, not a fact. The UI must never claim
-certainty it does not have — show it as a hint, never as a notification that interrupts, and
-never auto-respond to an agent on the user's behalf.
+certainty it does not have: it says "may be waiting", never flashes or pulses, and never
+auto-responds to an agent on the user's behalf. The notifications above are the user's
+choice and can be switched off.
 
 **Letting the user's own agents see it (agent bridge, built 2026-12-26):** the same statuses
 and the last lines of a window, offered read-only over MCP to programs on this computer, so an
