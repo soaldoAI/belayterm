@@ -119,6 +119,11 @@ export interface UpdateCheckerOptions {
   downloadInstaller?: (version: string, onProgress: (received: number, total: number | null) => void) => Promise<DownloadResult>;
   /** Opens the saved installer: the system's own handler, never run from here. */
   openFile?: (path: string) => void;
+  /**
+   * Once a download ends, saved or failed (owner 2026-12-27: "after download can I be
+   * informed"); download-notice.ts tells the user when the window is behind another app.
+   */
+  onDownloadDone?: (outcome: { ok: boolean; version: string }) => void;
   setTimer?: (run: () => void, ms: number) => { cancel(): void };
 }
 
@@ -213,6 +218,7 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
           download = { phase: 'failed', reason: result.reason };
         }
         options.onChange();
+        options.onDownloadDone?.({ ok: result.ok, version });
       });
   }
 

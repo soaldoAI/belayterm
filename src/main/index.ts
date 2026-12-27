@@ -14,6 +14,7 @@ import {
   Menu,
   nativeTheme,
   net,
+  Notification,
   powerMonitor,
   protocol,
   safeStorage,
@@ -25,6 +26,7 @@ import {
 } from "electron";
 import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
+import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import {
   loadAppearance,
@@ -711,8 +713,42 @@ function createChecker(): UpdateChecker {
       process.platform === "linux"
         ? shell.showItemInFolder(path)
         : void shell.openPath(path),
+    onDownloadDone: (outcome) => tellDownloadDone(outcome, downloadAttention()),
   });
   return updateChecker;
+}
+
+/** The desktop's ways of getting the user's attention, for download-notice.ts. */
+function downloadAttention(): AttentionDependencies {
+  const window = () => BrowserWindow.getAllWindows()[0];
+  return {
+    platform: process.platform,
+    focused: () => BrowserWindow.getFocusedWindow() !== null,
+    notificationsSupported: () => Notification.isSupported(),
+    notify: (title, body, onClick) => {
+      const notice = new Notification({ title, body, silent: false });
+      notice.on("click", onClick);
+      notice.show();
+    },
+    bounce: () => {
+      app.dock?.bounce("informational");
+    },
+    flash: () => {
+      const target = window();
+      if (target === undefined) return;
+      target.flashFrame(true);
+      // Linux keeps flashing until told to stop; Windows stops on focus, and this is harmless.
+      target.once("focus", () => target.flashFrame(false));
+    },
+    show: () => {
+      const target = window();
+      if (target === undefined) return;
+      if (target.isMinimized()) target.restore();
+      target.show();
+      target.focus();
+    },
+    openInstaller: () => updateChecker?.open("open"),
+  };
 }
 
 /** What the window last said is open; the Session menu is enabled from it. */
@@ -766,6 +802,11 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 void app.whenReady().then(() => {
+  // Windows shows a notification only for an app with an id, the installer's own (package.json
+  // build.appId), so the download-finished notice (download-notice.ts) can appear.
+  if (process.platform === "win32") {
+    app.setAppUserModelId("dev.belayterm.app");
+  }
   if (!isPrimaryInstance) {
     return;
   }
