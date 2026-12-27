@@ -103,8 +103,8 @@ export class AgentBridge {
   }
 
   /**
-   * The token, unsealed or made the first time the bridge is switched on or used, and never
-   * at start-up while it is off. Regression (0.1.13's macOS release check: "the installed app
+   * The token, unsealed or made the first time an agent connects or Settings copies a setup,
+   * and never at start-up, on or off. Regression (0.1.13's macOS release check: "the installed app
    * never opened a window"): sealing in the constructor touched the macOS keychain on every
    * start, which can ask for the user's password and blocked the app on a fresh Mac, for a
    * feature nobody had switched on.
@@ -166,7 +166,10 @@ export class AgentBridge {
     if (this.server !== null) {
       return;
     }
-    this.ensureToken();
+    // No ensureToken here: the server asks for the token when the first request arrives.
+    // Regression (owner 2026-12-27, 0.1.17 on macOS): with the bridge left on, unsealing at
+    // start asked for the login keychain password on every launch after an update, since an
+    // unsigned build is a new app to the keychain. Now only an agent connecting asks.
     try {
       this.server = await startBridgeServer({
         port: this.port(),
@@ -255,8 +258,9 @@ export class AgentBridge {
       running: this.server !== null,
       port: this.server?.port ?? this.port(),
       problem: this.problem,
-      // Shown only while the bridge is on, when the token exists; before that, the safe guess.
-      tokenKept: this.kept ?? 'until-quit',
+      // Before the token is first unsealed, a sealed one on disk says where it will come from;
+      // asking the keychain itself would bring up the very prompt this waits to avoid.
+      tokenKept: this.kept ?? (loadBridgePreferences(this.options.userDataDir).sealedToken !== null ? 'keychain' : 'until-quit'),
       allowedAgents: this.server?.allowedCount() ?? 0,
     };
   }

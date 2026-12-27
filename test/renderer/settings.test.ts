@@ -688,7 +688,20 @@ describe('the update notice', () => {
     expect(notice()?.querySelector('progress')?.value).toBe(42);
     await downloadIs('0.1.11', { phase: 'ready', fileName: 'belayterm-0.1.11-mac-arm64.dmg' });
     expect(notice()?.textContent).toContain('belayterm-0.1.11-mac-arm64.dmg');
-    act(() => button('Open installer').click());
+    expect(notice()?.textContent).toContain('belayterm closes so the installer can replace it');
+    expect(notice()?.textContent).toContain('Your sessions keep running on your servers');
+    act(() => button('Install (closes belayterm)').click());
+    await settle();
+    expect(harness.updateOpens).toEqual([['open']]);
+  });
+
+  // Owner 2026-12-27: Open installer left belayterm running, so the install said it was in use.
+  it('says Install closes belayterm on macOS and Windows, and only shows the file on Linux', async () => {
+    await downloadIs('0.1.11', { phase: 'ready', fileName: 'belayterm-0.1.11-windows-setup.exe' });
+    expect(button('Install (closes belayterm)')).toBeDefined();
+    await downloadIs('0.1.12', { phase: 'ready', fileName: 'belayterm-0.1.12-linux-x86_64.AppImage' });
+    expect(notice()?.textContent).not.toContain('closes');
+    act(() => button('Show in folder').click());
     await settle();
     expect(harness.updateOpens).toEqual([['open']]);
   });
