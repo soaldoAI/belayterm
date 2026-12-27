@@ -37,6 +37,9 @@ import {
   type NewHostPreview,
   type ParsedHostResult,
   type UpdateLink,
+  BRIDGE_COPIES,
+  type BridgeCopy,
+  type BridgeState,
   type UpdateCheckResult,
   type LocalOpenResult,
   type OpenLinkResult,
@@ -784,6 +787,62 @@ function handleCheckUpdates(event: IpcMainInvokeEvent, ...args: unknown[]): Prom
   return updateControl.checkNow();
 }
 
+/** The agent bridge's controls (agent-bridge/bridge.ts). */
+export interface BridgeControl {
+  state(): BridgeState;
+  setEnabled(enabled: boolean): Promise<BridgeState>;
+  renewToken(): Promise<BridgeState>;
+  copy(which: BridgeCopy): Promise<void>;
+}
+
+function memoryBridge(): BridgeControl {
+  let enabled = false;
+  const state = (): BridgeState => ({ enabled, running: enabled, port: 41923, problem: null, tokenKept: 'until-quit', allowedAgents: 0 });
+  return {
+    state,
+    setEnabled: (on) => {
+      enabled = on;
+      return Promise.resolve(state());
+    },
+    renewToken: () => Promise.resolve(state()),
+    copy: () => Promise.resolve(),
+  };
+}
+
+let bridgeControl: BridgeControl = memoryBridge();
+
+function handleBridgeGet(event: IpcMainInvokeEvent, ...args: unknown[]): BridgeState {
+  assertTrustedSender(event);
+  assertNoArguments('bridge:get', args);
+  return bridgeControl.state();
+}
+
+function handleBridgeSet(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BridgeState> {
+  assertTrustedSender(event);
+  assertArgumentCount('bridge:set', args, 1);
+  if (typeof args[0] !== 'boolean') {
+    throw new Error('IPC rejected: bridge:set expects true or false');
+  }
+  return bridgeControl.setEnabled(args[0]);
+}
+
+/** One of two words. What is copied, token included, is built in main. */
+function handleBridgeCopy(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<void> {
+  assertTrustedSender(event);
+  assertArgumentCount('bridge:copy', args, 1);
+  const which = args[0];
+  if (typeof which !== 'string' || !(BRIDGE_COPIES as readonly string[]).includes(which)) {
+    throw new Error(`IPC rejected: bridge:copy expects one of ${BRIDGE_COPIES.join(', ')}`);
+  }
+  return bridgeControl.copy(which as BridgeCopy);
+}
+
+function handleBridgeNewToken(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BridgeState> {
+  assertTrustedSender(event);
+  assertNoArguments('bridge:newToken', args);
+  return bridgeControl.renewToken();
+}
+
 const INVOKE_HANDLERS = {
   'app:getInfo': handleGetInfo,
   'window:resolveClose': handleResolveClose,
@@ -815,6 +874,10 @@ const INVOKE_HANDLERS = {
   'settings:setAppearance': handleSetAppearance,
   'settings:getUpdates': handleGetUpdates,
   'settings:setUpdateCheck': handleSetUpdateCheck,
+  'bridge:get': handleBridgeGet,
+  'bridge:set': handleBridgeSet,
+  'bridge:copy': handleBridgeCopy,
+  'bridge:newToken': handleBridgeNewToken,
   'settings:openUpdate': handleOpenUpdate,
   'settings:checkUpdates': handleCheckUpdates,
   'attach:open': handleAttachOpen,
@@ -868,7 +931,9 @@ export function registerIpcHandlers(
   clipboardPng: () => Promise<Buffer | null> = () => Promise.resolve(null),
   openLink: (url: URL, seen: boolean) => Promise<OpenLinkResult> = () => Promise.resolve('cancelled'),
   locals: LocalTerminals = new LocalTerminals(() => undefined, () => null),
+  bridge: BridgeControl = memoryBridge(),
 ): void {
+  bridgeControl = bridge;
   localTerminals = locals;
   sessionMenu = onSessionMenu;
   readClipboardPng = clipboardPng;

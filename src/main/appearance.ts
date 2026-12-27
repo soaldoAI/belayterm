@@ -124,3 +124,30 @@ export function loadCloudHosts(userDataDir: string): string[] {
 export function saveCloudHosts(userDataDir: string, aliases: readonly string[]): void {
   writePreference(userDataDir, 'cloudHosts', [...aliases]);
 }
+
+/**
+ * The agent bridge (agent-bridge/bridge.ts): whether it is on, its port, and its token
+ * ENCRYPTED by the OS keychain (Electron safeStorage), base64. Never the token itself: where
+ * the keychain cannot encrypt, the token is not kept at all and a new one is made each start.
+ */
+export interface BridgePreferences {
+  enabled: boolean;
+  port: number | null;
+  sealedToken: string | null;
+}
+
+export function loadBridgePreferences(userDataDir: string): BridgePreferences {
+  const value = readPreferences(userDataDir)['agentBridge'];
+  const record = typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const port = record['port'];
+  const sealed = record['sealedToken'];
+  return {
+    enabled: record['enabled'] === true,
+    port: typeof port === 'number' && Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : null,
+    sealedToken: typeof sealed === 'string' && /^[A-Za-z0-9+/=]{1,4096}$/.test(sealed) ? sealed : null,
+  };
+}
+
+export function saveBridgePreferences(userDataDir: string, preferences: BridgePreferences): void {
+  writePreference(userDataDir, 'agentBridge', preferences);
+}

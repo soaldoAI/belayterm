@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AdoptHostResult, Appearance, BelaytermApi, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
+import type { AdoptHostResult, Appearance, BelaytermApi, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
 import { applyChoice } from '../helpers/host-choice-fake';
@@ -79,6 +79,9 @@ interface Harness {
   /** What main answers saveEdit and remove with. */
   editAnswer: EditHostResult;
   adoptAnswer: AdoptHostResult;
+  /** The agent bridge as main has it; every call the page made to it. */
+  bridge: BridgeState;
+  bridgeCalls: { method: string; args: unknown[] }[];
 }
 
 let container: HTMLDivElement;
@@ -100,6 +103,8 @@ function install(): Harness {
     hostCalls: [],
     editAnswer: { ok: true },
     adoptAnswer: { ok: true },
+    bridge: { enabled: false, running: false, port: 41923, problem: null, tokenKept: 'keychain', allowedAgents: 0 },
+    bridgeCalls: [],
     hostState: (event) => {
       act(() => {
         for (const handler of stateHandlers) handler(event);
@@ -122,6 +127,22 @@ function install(): Harness {
     onMenuCommand: (handler) => {
       menuHandlers.add(handler);
       return () => menuHandlers.delete(handler);
+    },
+    bridge: {
+      get: () => Promise.resolve(structuredClone(h.bridge)),
+      set: (enabled: boolean) => {
+        h.bridgeCalls.push({ method: 'set', args: [enabled] });
+        h.bridge = { ...h.bridge, enabled, running: enabled };
+        return Promise.resolve(structuredClone(h.bridge));
+      },
+      copy: (which) => {
+        h.bridgeCalls.push({ method: 'copy', args: [which] });
+        return Promise.resolve();
+      },
+      newToken: () => {
+        h.bridgeCalls.push({ method: 'newToken', args: [] });
+        return Promise.resolve(structuredClone(h.bridge));
+      },
     },
     local: {
       open: () => new Promise<never>(() => undefined),
@@ -741,5 +762,44 @@ describe('About: is there a newer version?', () => {
     await settle();
     expect(harness.checks).toBe(1);
     expect(line()?.dataset.update).toBe('current');
+  });
+});
+
+describe('the agent bridge (RTM F-48h)', () => {
+  const section = (): HTMLElement | null => dialog()?.querySelector<HTMLElement>('.bt-agent-bridge') ?? null;
+  const button = (name: string): HTMLButtonElement | undefined =>
+    [...(section()?.querySelectorAll('button') ?? [])].find((each) => each.textContent === name);
+
+  it('is off at first, and offers nothing to copy until it is on', async () => {
+    await openFromSidebar();
+    expect(section()?.querySelector<HTMLInputElement>('.bt-agent-bridge__switch')?.checked).toBe(false);
+    expect(section()?.textContent).toContain('Off. No program can reach belayterm.');
+    expect(button('Copy the Claude Code command')).toBeUndefined();
+  });
+
+  it('switches on, says where it listens, and copies through main, never seeing the token', async () => {
+    await openFromSidebar();
+    act(() => section()!.querySelector<HTMLInputElement>('.bt-agent-bridge__switch')!.click());
+    await settle();
+    expect(harness.bridgeCalls).toContainEqual({ method: 'set', args: [true] });
+    expect(section()?.textContent).toContain('127.0.0.1:41923, for programs on this computer only');
+    expect(section()?.textContent).toContain('system keychain');
+    act(() => button('Copy the Claude Code command')!.click());
+    await settle();
+    act(() => button('Copy MCP config')!.click());
+    await settle();
+    expect(harness.bridgeCalls.filter((call) => call.method === 'copy').map((call) => call.args[0])).toEqual(['claude-code', 'config']);
+    expect(section()?.textContent).toContain('Copied.');
+    act(() => button('New token')!.click());
+    await settle();
+    expect(harness.bridgeCalls).toContainEqual({ method: 'newToken', args: [] });
+    expect(section()?.textContent).toContain('cut off');
+  });
+
+  it('says when the token lasts only until quit, and when the port is taken', async () => {
+    harness.bridge = { enabled: true, running: false, port: 41923, problem: 'port-in-use', tokenKept: 'until-quit', allowedAgents: 0 };
+    await openFromSidebar();
+    expect(section()?.textContent).toContain('port 41923 is in use');
+    expect(section()?.textContent).toContain('lasts until belayterm quits');
   });
 });

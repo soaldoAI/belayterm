@@ -20,6 +20,7 @@ import {
   EXPECTED_HOSTS_KEYS,
   EXPECTED_CLOUD_KEYS,
   EXPECTED_LOCAL_KEYS,
+  EXPECTED_BRIDGE_KEYS,
   EXPECTED_SESSIONS_KEYS,
   EXPECTED_WINDOW_KEYS,
 } from '../fixtures/ipc-surface';
@@ -232,6 +233,14 @@ describe('the preload bridge', () => {
     const nested = index === -1 ? null : objectLiteralAfter(literal, literal.indexOf(':', index) + 1);
     expect(nested, 'BelaytermApi.cloud should be an inline object literal').not.toBeNull();
     expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_CLOUD_KEYS].sort());
+  });
+
+  it('exposes exactly the bridge sub-surface (the agent bridge), with nothing that reads the token', () => {
+    const literal = exposedSurface() ?? '';
+    const index = literal.search(/\bbridge\s*:\s*\{/);
+    const nested = index === -1 ? null : objectLiteralAfter(literal, literal.indexOf(':', index) + 1);
+    expect(nested, 'BelaytermApi.bridge should be an inline object literal').not.toBeNull();
+    expect(topLevelKeys(nested ?? '').sort()).toEqual([...EXPECTED_BRIDGE_KEYS].sort());
   });
 
   it('exposes exactly the local sub-surface (the terminal panel)', () => {

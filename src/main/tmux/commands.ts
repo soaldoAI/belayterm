@@ -163,6 +163,24 @@ export function listSessionsCommand(): RemoteCommand {
   return tmux(`-u list-sessions -F "${SESSION_FORMAT}" ";" list-sessions -F "${FOLDER_FORMAT}"`);
 }
 
+/** The most lines the agent bridge reads from one window at a time (DESIGN §6, Agent bridge). */
+export const MAX_WINDOW_LINES = 200;
+
+/**
+ * The last lines of one window's active pane, for the agent bridge: plain text (no `-e`), wrapped
+ * lines joined (`-J`), history included up to `lines`. The window is named by tmux's own id
+ * (`@5`), passed as `$1` like a session id; `lines` is a whole number main chose.
+ */
+export function readWindowCommand(windowId: string, lines: number): RemoteCommand {
+  if (!/^@\d{1,9}$/.test(windowId)) {
+    throw new Error('refusing to read something that is not a tmux window id');
+  }
+  if (!Number.isInteger(lines) || lines < 1 || lines > MAX_WINDOW_LINES) {
+    throw new Error('refusing to read an unreasonable number of lines');
+  }
+  return tmux(`-u capture-pane -p -J -t "$1" -S -${String(lines)}`, [windowId]);
+}
+
 /**
  * Attaches a CONTROL-MODE client (`-C`) to one session, by tmux's id (DESIGN §3, Attachment).
  *

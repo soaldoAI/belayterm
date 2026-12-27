@@ -87,6 +87,12 @@ function install(hosts: HostSummary[]): Harness {
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
     },
+    bridge: {
+      get: () => new Promise<never>(() => undefined),
+      set: () => new Promise<never>(() => undefined),
+      copy: () => Promise.resolve(),
+      newToken: () => new Promise<never>(() => undefined),
+    },
     local: {
       open: () => new Promise<never>(() => undefined),
       input: () => Promise.resolve(),

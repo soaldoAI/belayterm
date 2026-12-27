@@ -53,11 +53,12 @@ import {
   sessionFolderInput,
   type SessionFolder,
   PASTED_IMAGE_NAME,
+  readWindowCommand,
   savePastedImageCommand,
   sessionRenameCommand,
   type SessionName,
 } from '../tmux/commands.js';
-import { readCreateResult, readListResult } from '../tmux/sessions.js';
+import { readCreateResult, readListResult, readWindowText, type WindowTextOutcome } from '../tmux/sessions.js';
 import {
   diskConfigFiles,
   loadUserConfig,
@@ -101,6 +102,11 @@ export interface HostService {
   createSession(id: string, name: SessionName, folder?: SessionFolder | null): Promise<SessionListResult>;
   /** Renames the session with tmux id `sessionId`; resolves with the fresh list. */
   setSessionName(id: string, sessionId: string, name: SessionName): Promise<SessionListResult>;
+  /**
+   * The last `lines` lines of one window (`@5`) on a CONNECTED host, as plain text, for the
+   * agent bridge. Never connects. Reads only: `readWindowCommand`'s fixed template.
+   */
+  readWindow(id: string, windowId: string, lines: number): Promise<WindowTextOutcome>;
   /**
    * Starts a tmux control-mode client for one session over the host's EXISTING connection
    * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
@@ -626,6 +632,17 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return { ok: false, problem: problemOf(error) };
       }
       return listed(id, listOn(connection));
+    },
+    async readWindow(id, windowId, lines) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return readWindowText(await connection.run(readWindowCommand(windowId, lines)), lines);
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
     },
     async savePastedImage(id, png, name) {
       const connection = known.has(id) ? manager.connection(id) : null;
