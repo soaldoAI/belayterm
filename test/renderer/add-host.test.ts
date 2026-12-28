@@ -8,7 +8,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AddHostResult, BelaytermApi, HostList, NewHost, NewHostPreview, ParsedHostResult } from '@shared/ipc';
+import type { AddHostResult, BelaytermApi, HostList, NewHost, NewHostPreview, ParsedHostResult, UseDefaultKeyResult } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
 import { AddHostDialog, AI_REQUEST, toNewHost } from '../../src/renderer/components/AddHostDialog';
@@ -21,6 +21,8 @@ interface Main {
   pastes: string[];
   lookUps: string[];
   trusts: unknown[][];
+  defaultKeys: string[];
+  defaultKeyAnswer: UseDefaultKeyResult;
   addAnswer: AddHostResult;
   parseAnswer: ParsedHostResult;
   list: HostList;
@@ -42,6 +44,8 @@ function install(): void {
     pastes: [],
     lookUps: [],
     trusts: [],
+    defaultKeys: [],
+    defaultKeyAnswer: { ok: true },
     addAnswer: { ok: true, backup: true },
     parseAnswer: { ok: false, problem: 'not set' },
     list: { configProblem: null, choice: 'all', sort: 'own', hosts: [] },
@@ -82,6 +86,10 @@ function install(): void {
       trustHostKey: (...args: unknown[]) => {
         main.trusts.push(args);
         return Promise.resolve(true);
+      },
+      useDefaultKey: (id: string) => {
+        main.defaultKeys.push(id);
+        return Promise.resolve(main.defaultKeyAnswer);
       },
     },
     sessions: {
@@ -354,6 +362,31 @@ describe('a server not seen before', () => {
     await settle();
     expect(main.lookUps).toEqual(['new-box']);
     expect(main.trusts).toEqual([['new-box', `SHA256:${'Q'.repeat(43)}`]]);
+  });
+
+  it('offers "Use my default key…" for a host that names no key, and says why it could not when main cannot load keys (RTM F-06a)', async () => {
+    // Regression (2026-12-28): a host failed with "the key your config names" when the config
+    // named none, and offered no way on.
+    main.list = {
+      configProblem: null,
+      choice: 'all', sort: 'own',
+      hosts: [
+        {
+          id: 'nokey-box', alias: 'nokey-box', address: '10.0.0.7', skippedMatch: false, user: 'alice', port: 22,
+          jumpHosts: [], usesProxyCommand: false, keyFiles: [], shown: true, editable: false, adoptable: false,
+          alsoInOwnConfig: false, cloud: null, state: 'failed', reason: 'default-key-not-in-agent', failedHop: null,
+        },
+      ],
+    };
+    main.defaultKeyAnswer = { ok: false, problem: 'cannot-load' };
+    act(() => root.render(createElement(App)));
+    await settle();
+    expect(container.textContent).toContain('your default SSH key is not loaded in your SSH agent');
+    expect(container.textContent).not.toContain('the key your config names');
+    act(() => button('Use my default key…').click());
+    await settle();
+    expect(main.defaultKeys).toEqual(['nokey-box']);
+    expect(container.textContent).toContain('ssh-add ~/.ssh/id_ed25519');
   });
 
   it('offers Add host from the + button and the empty list', async () => {

@@ -276,6 +276,7 @@ function install(): Harness {
       adopt: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
+      useDefaultKey: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
     },
     sessions: {
       list: () => Promise.resolve({ ok: true, sessions: structuredClone(SESSIONS) }),

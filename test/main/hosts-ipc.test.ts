@@ -714,6 +714,15 @@ describe('adding a host and trusting a key: what the page may send', () => {
     expect(await call('hosts:trustHostKey', id, `SHA256:${'A'.repeat(43)}`)).toBe(false);
   });
 
+  it('takes exactly one listed host id on hosts:useDefaultKey, and nothing that names a file (RTM F-06a)', async () => {
+    const hosts = await list();
+    const id = hosts.hosts[0]?.id ?? '';
+    expect(attempt('hosts:useDefaultKey', 'not-a-host').refused).toBe(true);
+    expect(attempt('hosts:useDefaultKey').refused).toBe(true);
+    expect(attempt('hosts:useDefaultKey', id, '/home/alice/.ssh/id_rsa').refused).toBe(true);
+    expect(attempt('hosts:useDefaultKey', 42).refused).toBe(true);
+  });
+
   it('takes a listed host id, and for setEnabled a boolean, on the cloud channels (RTM F-65)', async () => {
     const hosts = await list();
     const id = hosts.hosts[0]?.id ?? '';

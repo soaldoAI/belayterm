@@ -38,6 +38,8 @@ import {
   loadAppearance,
   loadHostChoice,
   loadCloudHosts,
+  loadDefaultKeyHosts,
+  saveDefaultKeyHosts,
   loadHostSort,
   loadHostOrder,
   saveCloudHosts,
@@ -223,6 +225,11 @@ const hostService = createHostService({
   cloudHosts: {
     get: () => loadCloudHosts(app.getPath("userData")),
     set: (aliases) => saveCloudHosts(app.getPath("userData"), aliases),
+  },
+  // RTM F-06a: hosts the user said may sign in with their default key. Off until they do.
+  defaultKeyHosts: {
+    get: () => loadDefaultKeyHosts(app.getPath("userData")),
+    set: (aliases) => saveDefaultKeyHosts(app.getPath("userData"), aliases),
   },
   // RTM F-12c: the sidebar's order and its sort, in the same preferences file.
   hostOrder: {
@@ -618,6 +625,22 @@ async function confirmSshWrite(request: WriteConfirmation): Promise<boolean> {
                   "Its disk is kept, and you can start it again from belayterm.",
                 ].join("\n"),
               }
+            : request.kind === "use-default-key"
+              ? {
+                  type: "question",
+                  title: "Use your default key",
+                  buttons: ["Cancel", "Use this key"],
+                  defaultId: 0,
+                  cancelId: 0,
+                  message: `Sign in to "${request.alias}" with your default SSH key?`,
+                  detail: [
+                    "This host's SSH config names no key, so ssh in a terminal falls back to your default key:",
+                    "",
+                    ...request.files,
+                    "",
+                    "belayterm signs in only through your SSH agent. With your OK, each time you connect to this host it asks the system's ssh-add to load this key into the agent, as it already does for keys a config names. belayterm never reads the private key itself, and nothing in ~/.ssh changes.",
+                  ].join("\n"),
+                }
             : {
               type: "warning",
               title: "Trust a new server",

@@ -591,6 +591,17 @@ hanging up mid-login ("Too many authentication failures") is reported as a rejec
 a failed handshake. All three were found on 2026-12-23 against a real fleet with 24 keys in
 the agent.
 
+When such a host is refused and the agent holds none of those defaults, the reason says so
+("your default SSH key is not loaded in your SSH agent"), not "the key your config names", and
+offers **Use my default key…** (RTM F-06a, found 2026-12-28: a host worked in Terminal, which
+reads `~/.ssh/id_ed25519` from disk, and failed in belayterm after a restart emptied the agent).
+Clicking it is the user pointing at the key: main shows the files in its own native dialog, and
+on a yes remembers the host (preferences, `defaultKeyHosts`; nothing in `~/.ssh` changes). From
+then on, while the host's config still names no key, its default keys that have a `.pub` are
+treated as named and loaded into the agent by `ssh-add` on each connect, exactly as above;
+belayterm still never opens the private key. Where there is no key loader (Windows and Linux,
+for now) the sidebar says which `ssh-add` command to run instead.
+
 Other deliberate limits of the phase-2 reader: `IdentityAgent` is honoured; `%`-tokens in `Include`
 paths and `[...]` glob classes are not expanded; a config file with unsafe ownership or
 permissions is refused, as OpenSSH refuses it.

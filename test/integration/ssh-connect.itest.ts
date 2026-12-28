@@ -254,6 +254,8 @@ function session(options: {
   keyLoader?: KeyLoader;
   /** Another home directory, for tests about the files in ~/.ssh. */
   homeDir?: string;
+  /** Answers main's own dialogs. Without one, nothing is ever agreed to. */
+  confirmWrite?: (request: WriteConfirmation) => Promise<boolean>;
 }): Session {
   const events: HostStateEvent[] = [];
   const entries: KnownHostEntry[] = parseKnownHosts(options.knownHosts);
@@ -281,6 +283,7 @@ function session(options: {
     environment: options.homeDir === undefined ? environment : { ...environment, homeDir: options.homeDir },
     notify: (event) => events.push(event),
     ...(options.keyLoader === undefined ? {} : { keyLoader: options.keyLoader }),
+    ...(options.confirmWrite === undefined ? {} : { confirmWrite: options.confirmWrite }),
     transport: {
       loadKnownHosts: () => Promise.resolve(entries),
       agentSocket: () => options.agent,
@@ -625,6 +628,127 @@ describe('a named key the agent lacks is loaded, then used (macOS key loader)', 
       keyLoader: loader,
     });
     expect(await current.outcome('cancelled')).toEqual({ state: 'failed', reason: 'key-not-in-agent', failedHop: null });
+  });
+});
+
+describe('a host that names no key, with the default key not in the agent (RTM F-06a)', () => {
+  /** A home whose ~/.ssh/id_ed25519.pub is the key the server accepts; the private half stays out. */
+  function defaultsHome(name: string): string {
+    const home = join(workDir, name);
+    mkdirSync(join(home, '.ssh'), { recursive: true });
+    writeFileSync(join(home, '.ssh', 'id_ed25519.pub'), `${acceptedPublicLine} alice@example.com\n`);
+    return home;
+  }
+  /** Stands in for /usr/bin/ssh-add: adds the accepted key to the REAL agent, and records what it was asked. */
+  function addingLoader(asked: string[][]): KeyLoader {
+    return {
+      publicKeyOf: () => Promise.resolve(null),
+      async load(files, socket, stillMissing) {
+        asked.push([...files]);
+        if ((await stillMissing(files)).length > 0) {
+          execFileSync('ssh-add', ['-q', '-'], {
+            env: { ...process.env, SSH_AUTH_SOCK: socket },
+            input: `${acceptedPrivateKey.trimEnd()}\n`,
+            stdio: ['pipe', 'ignore', 'ignore'],
+          });
+        }
+      },
+    };
+  }
+
+  it('says the DEFAULT key is not in the agent, not "the key your config names"', async () => {
+    // Regression (2026-12-28): a host failed from belayterm after the computer restarted, while ssh
+    // in Terminal worked, and the message pointed at an IdentityFile line that does not exist.
+    const current = session({ config: boxConfig('nokey'), knownHosts: scanned, agent: strangerAgent.socket, homeDir: defaultsHome('home-nokey') });
+    expect(await current.outcome('nokey')).toEqual({ state: 'failed', reason: 'default-key-not-in-agent', failedHop: null });
+    current.service.shutdown();
+  });
+
+  it('does not load the default key on its own: only after the user says yes', async () => {
+    const asked: string[][] = [];
+    const empty = await startAgent(`defaults-quiet-${String(Date.now())}`);
+    const current = session({
+      config: boxConfig('quiet'),
+      knownHosts: scanned,
+      agent: empty.socket,
+      keyLoader: addingLoader(asked),
+      homeDir: defaultsHome('home-quiet'),
+    });
+    expect(await current.outcome('quiet')).toEqual({ state: 'failed', reason: 'default-key-not-in-agent', failedHop: null });
+    expect(asked.flat()).toEqual([]);
+    current.service.shutdown();
+  });
+
+  it('after "Use my default key" and a yes, loads it with the loader and connects', async () => {
+    const asked: string[][] = [];
+    const shown: WriteConfirmation[] = [];
+    const empty = await startAgent(`defaults-yes-${String(Date.now())}`);
+    const home = defaultsHome('home-yes');
+    const current = session({
+      config: boxConfig('usedefault'),
+      knownHosts: scanned,
+      agent: empty.socket,
+      keyLoader: addingLoader(asked),
+      homeDir: home,
+      confirmWrite: (request) => {
+        shown.push(request);
+        return Promise.resolve(true);
+      },
+    });
+    expect(await current.outcome('usedefault')).toEqual({ state: 'failed', reason: 'default-key-not-in-agent', failedHop: null });
+    const from = current.events.length;
+    expect(await current.service.useDefaultKey('usedefault')).toEqual({ ok: true });
+    // The dialog names the file in ~ form; never the private key's contents.
+    expect(shown).toEqual([{ kind: 'use-default-key', alias: 'usedefault', files: ['~/.ssh/id_ed25519'] }]);
+    await expect.poll(() => current.events.slice(from).find((event) => event.state !== 'connecting')?.state, { timeout: 30_000 }).toBe('connected');
+    // Before the yes it was asked for no file; after it, for exactly the default key.
+    expect(asked.flat()).toEqual([join(home, '.ssh', 'id_ed25519')]);
+    current.service.shutdown();
+  });
+
+  it('asks nothing and changes nothing when the user cancels', async () => {
+    const asked: string[][] = [];
+    const empty = await startAgent(`defaults-no-${String(Date.now())}`);
+    const current = session({
+      config: boxConfig('declined'),
+      knownHosts: scanned,
+      agent: empty.socket,
+      keyLoader: addingLoader(asked),
+      homeDir: defaultsHome('home-no'),
+      confirmWrite: () => Promise.resolve(false),
+    });
+    expect(await current.outcome('declined')).toEqual({ state: 'failed', reason: 'default-key-not-in-agent', failedHop: null });
+    expect(await current.service.useDefaultKey('declined')).toEqual({ ok: false, problem: 'cancelled' });
+    expect(await current.outcome('declined')).toEqual({ state: 'failed', reason: 'default-key-not-in-agent', failedHop: null });
+    expect(asked.flat()).toEqual([]);
+    current.service.shutdown();
+  });
+
+  it('refuses a host that names its own key, and says so where there is no key loader', async () => {
+    const named = session({
+      config: boxConfig('ownkey', `IdentityFile ${acceptedKeyPath}`),
+      knownHosts: scanned,
+      agent: strangerAgent.socket,
+      keyLoader: addingLoader([]),
+      homeDir: defaultsHome('home-own'),
+      confirmWrite: () => Promise.resolve(true),
+    });
+    await named.service.list();
+    expect(await named.service.useDefaultKey('ownkey')).toEqual({ ok: false, problem: 'not-eligible' });
+    named.service.shutdown();
+    const linux = session({ config: boxConfig('noloader'), knownHosts: scanned, agent: strangerAgent.socket, homeDir: defaultsHome('home-linux'), confirmWrite: () => Promise.resolve(true) });
+    await linux.service.list();
+    expect(await linux.service.useDefaultKey('noloader')).toEqual({ ok: false, problem: 'cannot-load' });
+    linux.service.shutdown();
+  });
+
+  it('says there is no default key when ~/.ssh has none with a .pub', async () => {
+    const bare = join(workDir, 'home-bare');
+    mkdirSync(join(bare, '.ssh'), { recursive: true });
+    const current = session({ config: boxConfig('bare'), knownHosts: scanned, agent: strangerAgent.socket, keyLoader: addingLoader([]), homeDir: bare, confirmWrite: () => Promise.resolve(true) });
+    await current.service.list();
+    expect(await current.service.useDefaultKey('bare')).toEqual({ ok: false, problem: 'no-default-key' });
+    current.service.shutdown();
   });
 });
 

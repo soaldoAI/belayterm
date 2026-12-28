@@ -68,6 +68,7 @@ export const EXPECTED_CHANNELS = [
   'hosts:adopt',
   'hosts:lookUpHostKey',
   'hosts:trustHostKey',
+  'hosts:useDefaultKey',
   // RTM F-65. A listed host id (and for setEnabled a boolean). Never an instance id, region or command.
   'cloud:setEnabled',
   'cloud:status',
@@ -252,6 +253,7 @@ export const EXPECTED_HOSTS_KEYS = [
   'adopt',
   'lookUpHostKey',
   'trustHostKey',
+  'useDefaultKey',
 ] as const;
 
 export const EXPECTED_SESSIONS_KEYS = ['list', 'create', 'rename'] as const;

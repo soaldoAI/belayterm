@@ -577,6 +577,7 @@ function installBridge(list: HostList): Bridge {
       adopt: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
+      useDefaultKey: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
     },
   };
   (window as { belayterm?: BelaytermApi }).belayterm = api;

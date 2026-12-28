@@ -28,6 +28,7 @@ import type {
   ParsedHostResult,
   SessionListResult,
   SessionProblem,
+  UseDefaultKeyResult,
 } from '../../shared/ipc.js';
 import {
   appendKnownHost,
@@ -73,7 +74,7 @@ import { checkHostKey, parseKnownHosts, type KnownHostEntry } from './known-host
 import { proxyCommandEnvironment, startProxyCommand } from './proxy-command.js';
 import { derivePublicKey, type KeyLoader } from './key-loader.js';
 import { readPublicKeyFor } from './public-keys.js';
-import { planRoute } from './route.js';
+import { defaultKeysWithPub, namesNoKey, planRoute, withDefaultKeys } from './route.js';
 import { awsCliCheck, awsRunner, awsTargetOf, runAws, type AwsRunner, type AwsTarget } from '../cloud/aws-instance.js';
 import {
   ConnectFailure,
@@ -158,6 +159,12 @@ export interface HostService {
    * user was shown and the key is still unknown (not changed) against a fresh read.
    */
   trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+  /**
+   * RTM F-06a, "Use my default key": for a host whose config names no key, after the user's
+   * yes in main's own dialog, its default key files (those with a `.pub`) are loaded into the
+   * agent on every connect, as named ones are (key-loader.ts). Then it connects.
+   */
+  useDefaultKey(id: string): Promise<UseDefaultKeyResult>;
   /** The computer woke from sleep: dropped connections being retried are tried now. */
   wake(): void;
   /** RTM F-65: per-host opt-in, then status, start and stop of its cloud server. */
@@ -182,6 +189,8 @@ export type WriteConfirmation =
   | { kind: 'remove-host'; alias: string; before: string; alsoInOwnConfig: boolean }
   | { kind: 'adopt-host'; alias: string; text: string; addsInclude: boolean }
   | { kind: 'trust-key'; alias: string; server: string; keyType: string; fingerprint: string }
+  /** Not a file write either: `files` are shown as `~/.ssh/…`, and loaded by `ssh-add` alone. */
+  | { kind: 'use-default-key'; alias: string; files: string[] }
   /** Not a file write, but the same rule: only after the user's yes in main's own dialog. */
   | { kind: 'stop-server'; alias: string; connected: boolean };
 
@@ -215,6 +224,8 @@ export interface HostServiceOptions {
   hostChoice?: HostChoiceStore;
   /** Hosts with cloud Start/Stop switched on (RTM F-65). Without one, kept in memory, all off. */
   cloudHosts?: CloudHostsStore;
+  /** Hosts the user said may use their default keys (RTM F-06a). Without one, kept in memory. */
+  defaultKeyHosts?: CloudHostsStore;
   /** Runs the `aws` CLI. Replaced in tests; never a shell. */
   awsRunner?: AwsRunner;
   /** The user's own sidebar order, as aliases (RTM F-12c). Without one, kept in memory. */
@@ -444,10 +455,19 @@ export function createHostService(options: HostServiceOptions = {}): HostService
   let tree: ConfigTree = { entries: [] };
   let known = new Set<string>();
 
+  const defaultKeyHosts = options.defaultKeyHosts ?? memoryCloudHosts();
+  const defaultKeysFound = (): Promise<string[]> => defaultKeysWithPub(environment.homeDir, (file) => transport.readPublicKey(file));
+
   const dial: Connector =
     options.connector ??
-    ((id, signal) => {
-      const plan = planRoute(id, (name) => resolveHost(tree, name, environment));
+    (async (id, signal) => {
+      const allowed = new Set(defaultKeyHosts.get());
+      // RTM F-06a: only for a host the user said yes for, and only while its config names no key.
+      const defaults = allowed.size > 0 ? await defaultKeysFound() : [];
+      const plan = planRoute(id, (name) => {
+        const host = resolveHost(tree, name, environment);
+        return allowed.has(name) ? withDefaultKeys(host, defaults) : host;
+      });
       if (!plan.ok) {
         return Promise.reject(new ConnectFailure('failed', plan.reason, plan.failedHop));
       }
@@ -866,6 +886,25 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       unknownKeys.delete(id);
       manager.connect(id);
       return true;
+    },
+    async useDefaultKey(id) {
+      if (!known.has(id) || !namesNoKey(resolveHost(tree, id, environment))) {
+        return { ok: false, problem: 'not-eligible' };
+      }
+      if (options.keyLoader === undefined) {
+        return { ok: false, problem: 'cannot-load' };
+      }
+      const files = await defaultKeysFound();
+      if (files.length === 0) {
+        return { ok: false, problem: 'no-default-key' };
+      }
+      const shown = files.map((file) => `~/.ssh/${nodePath.basename(file)}`);
+      if (!(await confirmWrite({ kind: 'use-default-key', alias: id, files: shown }))) {
+        return { ok: false, problem: 'cancelled' };
+      }
+      defaultKeyHosts.set([...defaultKeyHosts.get().filter((alias) => alias !== id), id]);
+      manager.connect(id);
+      return { ok: true };
     },
     wake() {
       manager.wake();

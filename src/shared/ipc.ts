@@ -99,6 +99,14 @@ export const IPC_CHANNELS = [
   'hosts:lookUpHostKey',
   'hosts:trustHostKey',
   /**
+   * RTM F-06a. A host whose config names no key: `ssh` in a terminal falls back to the default
+   * key files (~/.ssh/id_ed25519 …), belayterm only uses the agent. On the user's click, and
+   * their yes in main's own dialog, main remembers that this host may have its default keys
+   * loaded into the agent by `ssh-add` (key-loader.ts), as a named key is, and connects. Takes a
+   * listed host id only; which files that means is worked out in main.
+   */
+  'hosts:useDefaultKey',
+  /**
    * Start and stop a host's cloud server (RTM F-65). Each takes a listed host id and nothing
    * else: which instance, region and profile comes from the host's own ProxyCommand, read in
    * main, never from the page. Only for a host whose summary has `cloud`; status, start and
@@ -397,6 +405,15 @@ export type AdoptHostResult =
   | { ok: true }
   | { ok: false; problem: 'write-failed' | 'cancelled' | 'not-adoptable' | 'config-unsafe' };
 
+/**
+ * "Use my default key" (RTM F-06a). `no-default-key`: no default key file with a `.pub` beside
+ * it; `cannot-load`: belayterm cannot load keys on this system (macOS only, for now);
+ * `not-eligible`: the host names a key of its own, or is not listed.
+ */
+export type UseDefaultKeyResult =
+  | { ok: true }
+  | { ok: false; problem: 'cancelled' | 'no-default-key' | 'cannot-load' | 'not-eligible' };
+
 export type EditHostResult =
   | { ok: true }
   | { ok: false; errors: NewHostErrors }
@@ -522,6 +539,11 @@ export type HostStateReason =
    * the agent holds. The fix is `ssh-add` on that key.
    */
   | 'key-not-in-agent'
+  /**
+   * The same, for a host whose config names no key: the agent holds none of the default keys
+   * (`~/.ssh/id_ed25519` and the like) that `ssh` would read from disk itself (RTM F-06a).
+   */
+  | 'default-key-not-in-agent'
   // ---- failed: ProxyCommand.
   /** The ProxyCommand exited, or could not start, before SSH got through it. */
   | 'proxy-command-failed'
@@ -1003,6 +1025,8 @@ export interface BelaytermApi {
     lookUpHostKey(id: string): Promise<NewHostKey | null>;
     /** Resolves true once recorded and reconnecting; false if the fingerprint no longer matches. */
     trustHostKey(id: string, fingerprint: string): Promise<boolean>;
+    /** RTM F-06a: after the user's yes, loads this host's default keys when it connects, and connects. */
+    useDefaultKey(id: string): Promise<UseDefaultKeyResult>;
   };
   /** The terminal panel. Every function but `open` and `onEvent` takes the `termId` `open` returned. */
   local: {

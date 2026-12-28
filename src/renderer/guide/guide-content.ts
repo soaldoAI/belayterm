@@ -300,6 +300,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
       list(
         '“the host accepted none of the keys in your SSH agent”: add your key to the agent (ssh-add ~/.ssh/your_key), or check the server has your public key.',
         '“no SSH agent to authenticate with”: start your SSH agent and add your key to it (ssh-add).',
+        '“your default SSH key is not loaded in your SSH agent”: the host names no key, so ssh in a terminal uses ~/.ssh/id_ed25519 (or similar) straight from disk, while belayterm signs in only through the agent. Press Use my default key… and say yes: on a Mac, belayterm then has ssh-add load that key each time you connect to this host. Elsewhere, run ssh-add ~/.ssh/id_ed25519 yourself.',
         '“nothing is accepting SSH connections there” or “timed out”: the server may be off, asleep, or behind a firewall. Check the address and port.',
         '“the name could not be resolved”: check the address for typos, or your VPN.',
         '“tmux is not installed on this host”: install it on the server (for example sudo apt install tmux).',

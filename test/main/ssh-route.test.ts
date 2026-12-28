@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { loadUserConfig, type ConfigFiles, type ConfigTree } from '../../src/main/ssh/config-load';
 import { resolveHost } from '../../src/main/ssh/config-resolve';
-import { planRoute, type RoutePlan } from '../../src/main/ssh/route';
+import { defaultKeysWithPub, planRoute, withDefaultKeys, type RoutePlan } from '../../src/main/ssh/route';
 import { fixtureEnvironment, fixtureFiles } from '../helpers/ssh-home';
 
 const environment = fixtureEnvironment();
@@ -203,5 +203,21 @@ describe('a host whose config moves where its key is checked (security review, 2
 
   it('does not refuse a config that only spells out the defaults', () => {
     expect(route('spelled-default').ok).toBe(true);
+  });
+});
+
+describe('default keys for a host that names none (RTM F-06a)', () => {
+  it('offers only the default files that have a .pub, in ssh order', async () => {
+    const withPub = new Set(['/home/alice/.ssh/id_rsa', '/home/alice/.ssh/id_ed25519']);
+    const found = await defaultKeysWithPub('/home/alice', (file) => Promise.resolve(withPub.has(file) ? Buffer.from('k') : null));
+    expect(found).toEqual(['/home/alice/.ssh/id_rsa', '/home/alice/.ssh/id_ed25519']);
+  });
+
+  it('fills in the defaults only where the config names no key, and never replaces a named one', () => {
+    const base = resolveHost(tree, 'web', environment);
+    const unnamed = { ...base, identityFiles: [] };
+    const named = { ...base, identityFiles: ['/home/alice/.ssh/work_key'] };
+    expect(withDefaultKeys(unnamed, ['/home/alice/.ssh/id_ed25519']).identityFiles).toEqual(['/home/alice/.ssh/id_ed25519']);
+    expect(withDefaultKeys(named, ['/home/alice/.ssh/id_ed25519'])).toBe(named);
   });
 });
