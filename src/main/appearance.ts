@@ -96,6 +96,15 @@ export function parseCloudHosts(value: unknown): string[] {
   return value.filter((alias): alias is string => typeof alias === 'string' && alias.length > 0 && alias.length <= 255);
 }
 
+/** RTM F-06a: hosts whose default key may be loaded into the agent. Aliases, as above. */
+export function loadDefaultKeyHosts(userDataDir: string): string[] {
+  return parseCloudHosts(readPreferences(userDataDir)['defaultKeyHosts']);
+}
+
+export function saveDefaultKeyHosts(userDataDir: string, aliases: readonly string[]): void {
+  writePreference(userDataDir, 'defaultKeyHosts', [...aliases]);
+}
+
 /**
  * The user's own sidebar order (RTM F-12c): aliases, as for the host choice. Hosts not in it
  * keep their config order, after the ones that are. Anything malformed reads as "none".

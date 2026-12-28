@@ -48,7 +48,7 @@ import {
 } from './known-hosts.js';
 import type { KeyLoader } from './key-loader.js';
 import { expandProxyCommand, type ProxyProcess } from './proxy-command.js';
-import type { RouteHop } from './route.js';
+import { defaultIdentityFiles, type RouteHop } from './route.js';
 import type { RemoteCommand } from '../tmux/commands.js';
 import type { RemoteResult } from '../tmux/sessions.js';
 
@@ -488,11 +488,6 @@ export function classifyConnectError(error: unknown): HostStateReason {
   }
 }
 
-/** OpenSSH's default identities, in the order `ssh` tries them (ssh_config(5), IdentityFile). */
-export function defaultIdentityFiles(homeDir: string): string[] {
-  return ['id_rsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk'].map((name) => `${homeDir}/.ssh/${name}`);
-}
-
 const VERDICT_REASONS: Readonly<Record<Exclude<HostKeyVerdict, 'trusted'>, HostStateReason>> = {
   changed: 'host-key-changed',
   revoked: 'host-key-revoked',
@@ -597,7 +592,9 @@ function connectHop(
         reason = 'auth-rejected';
       }
       if (reason === 'auth-rejected' && agent.wanted.length > 0 && agent.matched === 0) {
-        return 'key-not-in-agent';
+        // Nothing named: what was looked for is ssh's default keys, and saying "the key your
+        // config names" sent the user looking for a line that is not there (RTM F-06a).
+        return hop.identityFiles.length === 0 ? 'default-key-not-in-agent' : 'key-not-in-agent';
       }
       return reason;
     };

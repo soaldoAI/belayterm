@@ -30,6 +30,42 @@ export interface RouteHop {
   proxyCommand: string | null;
 }
 
+/** OpenSSH's default identities, in the order `ssh` tries them (ssh_config(5), IdentityFile). */
+export function defaultIdentityFiles(homeDir: string): string[] {
+  return ['id_rsa', 'id_ecdsa', 'id_ecdsa_sk', 'id_ed25519', 'id_ed25519_sk'].map((name) => `${homeDir}/.ssh/${name}`);
+}
+
+/**
+ * RTM F-06a. The default key files that have a `.pub` beside them: only those can be matched to
+ * the agent's keys, so only those are offered for loading. `readPublicKey` reads the `.pub` alone.
+ */
+export async function defaultKeysWithPub(
+  homeDir: string,
+  readPublicKey: (file: string) => Promise<Buffer | null>,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of defaultIdentityFiles(homeDir)) {
+    if ((await readPublicKey(file)) !== null) {
+      found.push(file);
+    }
+  }
+  return found;
+}
+
+/** True when the host's config names no key of its own, so `ssh` would fall back to the defaults. */
+export function namesNoKey(host: Pick<ResolvedHost, 'identityFiles'>): boolean {
+  return host.identityFiles.length === 0;
+}
+
+/**
+ * RTM F-06a: a host the user said may use its default keys, while its config names none, gets
+ * those as if named, so the key loader puts them in the agent as it would a named key. Any host
+ * that names a key of its own is left exactly as its config says.
+ */
+export function withDefaultKeys(host: ResolvedHost, defaults: readonly string[]): ResolvedHost {
+  return namesNoKey(host) ? { ...host, identityFiles: [...defaults] } : host;
+}
+
 export type RoutePlan =
   | { ok: true; hops: RouteHop[] }
   | {

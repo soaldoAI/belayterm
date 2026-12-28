@@ -72,8 +72,10 @@ interface SidebarProps {
   canAdd: boolean;
   /** For a server not seen before: main looks up its key and asks the user. */
   onTrustHost: (host: Host) => void;
-  /** Per host id, what came of the last "Check identity" (when it could not ask). */
+  /** Per host id, what came of the last "Check identity" or "Use my default key", when there is news. */
   trustNotes: ReadonlyMap<string, string>;
+  /** RTM F-06a: main asks the user in its own dialog. Optional so older harnesses need not pass it. */
+  onUseDefaultKey?: (host: Host) => void;
   /** RTM F-65: cloud servers' state and Start/Stop. Optional so older harnesses need not pass it. */
   cloud?: CloudControls;
   /**
@@ -210,6 +212,7 @@ export function Sidebar({
   canAdd,
   onTrustHost,
   trustNotes,
+  onUseDefaultKey,
   onShowAbout,
   onShowGuide,
   onShowSettings,
@@ -761,6 +764,26 @@ export function Sidebar({
                 <span className="bt-tree__trust">
                   <button type="button" className="bt-button bt-trust-host" onClick={() => onTrustHost(host)}>
                     Check identity and trust…
+                  </button>
+                  {trustNotes.get(host.id) !== undefined ? (
+                    <span className="bt-tree__reason" role="status">
+                      {trustNotes.get(host.id)}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+              {host.reason === 'default-key-not-in-agent' && host.state === 'failed' && onUseDefaultKey !== undefined ? (
+                // RTM F-06a: the way on, where the failure is. Main says which key, in its own dialog.
+                <span className="bt-tree__trust">
+                  <button
+                    type="button"
+                    className="bt-button bt-use-default-key"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onUseDefaultKey(host);
+                    }}
+                  >
+                    Use my default key…
                   </button>
                   {trustNotes.get(host.id) !== undefined ? (
                     <span className="bt-tree__reason" role="status">

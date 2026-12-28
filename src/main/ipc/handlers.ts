@@ -31,6 +31,7 @@ import {
   type SessionListResult,
   type AddHostResult,
   type AdoptHostResult,
+  type UseDefaultKeyResult,
   type EditHostResult,
   type NewHost,
   type NewHostKey,
@@ -454,6 +455,12 @@ function handleTrustHostKey(event: IpcMainInvokeEvent, ...args: unknown[]): Prom
     throw new Error('IPC rejected: hosts:trustHostKey expects a SHA256 fingerprint');
   }
   return hostService().trustHostKey(id, fingerprint);
+}
+
+/** RTM F-06a. A listed host id and nothing else: which key files that means is main's to work out. */
+function handleUseDefaultKey(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<UseDefaultKeyResult> {
+  assertTrustedSender(event);
+  return hostService().useDefaultKey(listedHostId('hosts:useDefaultKey', args));
 }
 
 function handleListSessions(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SessionListResult> {
@@ -1095,6 +1102,7 @@ const INVOKE_HANDLERS = {
   'hosts:adopt': handleAdoptHost,
   'hosts:lookUpHostKey': handleLookUpHostKey,
   'hosts:trustHostKey': handleTrustHostKey,
+  'hosts:useDefaultKey': handleUseDefaultKey,
   'cloud:setEnabled': handleSetCloudEnabled,
   'cloud:status': handleCloudStatus,
   'cloud:start': handleCloudStart,

@@ -32,6 +32,7 @@ import {
   canAddHosts,
   getUpdates,
   lookUpHostKey,
+  askToUseDefaultKey,
   openAttachment,
   openUpdate,
   checkUpdates,
@@ -429,6 +430,31 @@ export function App(): JSX.Element {
       }
       note(null);
       void trustHostKey(host.id, key.fingerprint);
+    });
+  }
+
+  // RTM F-06a. Main says which key and asks; only what it could not do is said here.
+  function useDefaultKeyFor(host: Host): void {
+    const note = (text: string | null): void =>
+      setTrustNotes((previous) => {
+        const next = new Map(previous);
+        if (text === null) {
+          next.delete(host.id);
+        } else {
+          next.set(host.id, text);
+        }
+        return next;
+      });
+    void askToUseDefaultKey(host.id).then((result) => {
+      if (result === null || result.ok || result.problem === 'cancelled') {
+        note(null);
+      } else if (result.problem === 'cannot-load') {
+        note('belayterm can load keys only on a Mac for now. In a terminal, run: ssh-add ~/.ssh/id_ed25519 (or your key), then connect again.');
+      } else if (result.problem === 'no-default-key') {
+        note('no default key with a .pub file was found in ~/.ssh. Name this host’s key in its settings, or add it with ssh-add.');
+      } else {
+        note('this host names a key of its own: add that one with ssh-add.');
+      }
     });
   }
 
@@ -1038,6 +1064,7 @@ export function App(): JSX.Element {
         canAdd={canAddHosts()}
         onTrustHost={trustHost}
         trustNotes={trustNotes}
+        onUseDefaultKey={useDefaultKeyFor}
         cloud={cloud}
         onToggleTerminalPanel={togglePanel}
         terminalPanelOpen={panelOpen}

@@ -86,6 +86,7 @@ function install(hosts: HostSummary[]): Harness {
       adopt: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
       lookUpHostKey: () => Promise.resolve(null),
       trustHostKey: () => Promise.resolve(false),
+      useDefaultKey: () => Promise.resolve({ ok: false as const, problem: 'cancelled' as const }),
     },
     bridge: {
       get: () => new Promise<never>(() => undefined),

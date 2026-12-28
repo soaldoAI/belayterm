@@ -63,6 +63,7 @@ type NewHostPreview = import('../shared/ipc.js').NewHostPreview;
 type AddHostResult = import('../shared/ipc.js').AddHostResult;
 type ParsedHostResult = import('../shared/ipc.js').ParsedHostResult;
 type AdoptHostResult = import('../shared/ipc.js').AdoptHostResult;
+type UseDefaultKeyResult = import('../shared/ipc.js').UseDefaultKeyResult;
 type EditHostResult = import('../shared/ipc.js').EditHostResult;
 type UpdateState = import('../shared/ipc.js').UpdateState;
 type UpdateCheckResult = import('../shared/ipc.js').UpdateCheckResult;
@@ -223,6 +224,7 @@ const api: BelaytermApi = {
     // The fingerprint the user was shown goes back, so main records only that key.
     trustHostKey: (id: string, fingerprint: string) =>
       invoke('hosts:trustHostKey', id, fingerprint) as Promise<boolean>,
+    useDefaultKey: (id: string) => invoke('hosts:useDefaultKey', id) as Promise<UseDefaultKeyResult>,
   },
   // RTM F-65. A host id (and a boolean); which instance is main's to work out.
   cloud: {

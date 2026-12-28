@@ -59,6 +59,7 @@ import type {
   UpdateState,
   AddHostResult,
   AdoptHostResult,
+  UseDefaultKeyResult,
   EditHostResult,
   NewHost,
   NewHostKey,
@@ -603,6 +604,14 @@ export function trustHostKey(
   return hosts === undefined || !bridgeHasFunction(hosts, "trustHostKey")
     ? Promise.resolve(false)
     : hosts.trustHostKey(id, fingerprint).catch(() => false);
+}
+
+/** RTM F-06a. Main asks the user in its own dialog. Null without a bridge, or when main refused. */
+export function askToUseDefaultKey(id: string): Promise<UseDefaultKeyResult | null> {
+  const hosts = getBelaytermApi()?.hosts;
+  return hosts === undefined || !bridgeHasFunction(hosts, "useDefaultKey")
+    ? Promise.resolve(null)
+    : hosts.useDefaultKey(id).catch(() => null);
 }
 
 // RTM F-12b: edit or remove a host belayterm added. Null: no bridge, or main refused the call.

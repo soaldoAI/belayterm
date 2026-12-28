@@ -33,7 +33,9 @@ const REASON_TEXT: Readonly<Record<HostStateReason, string>> = {
   'agent-unavailable': 'no SSH agent to authenticate with',
   'auth-rejected': 'the host accepted none of the keys in your SSH agent',
   'key-not-in-agent':
-    'the key your config names for this host is not loaded in your SSH agent — add it with ssh-add',
+    'the key set for this host is not loaded in your SSH agent — add it with ssh-add',
+  'default-key-not-in-agent':
+    'your default SSH key is not loaded in your SSH agent. ssh in a terminal reads it from ~/.ssh itself; belayterm signs in only through the agent',
   'proxy-command-failed': 'its ProxyCommand stopped before connecting — is the server running?',
   'proxy-command-unsupported': 'its ProxyCommand uses something belayterm cannot run yet',
   'proxy-command-not-found':
