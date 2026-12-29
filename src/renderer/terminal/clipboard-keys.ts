@@ -42,6 +42,17 @@ export function isAppShortcut(event: KeyLike, isMac: boolean): boolean {
   return !isMac && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && /^Key[A-Z]$/.test(event.code);
 }
 
+/**
+ * Right-click in a terminal on Windows and Linux, as Windows Terminal and PuTTY do it: with
+ * text selected it copies the selection, otherwise it pastes (issue #40: select in
+ * one terminal, right-click in another). Before, right-click did nothing at all. macOS keeps
+ * its own convention — ⌘C and ⌘V — so null there, and the click is left alone.
+ */
+export function rightClickAction(hasSelection: boolean, isMac: boolean): ClipboardKey | null {
+  if (isMac) return null;
+  return hasSelection ? 'copy' : 'paste';
+}
+
 /** The renderer has no `process`; the user agent is what it can see. */
 export function runningOnMac(userAgent: string): boolean {
   return /\bMac/.test(userAgent);

@@ -114,11 +114,16 @@ export const SNAPSHOT_HISTORY_LINES = 2000;
  * Sent as two lines, pane output could land between the answers and the
  * cursor would be put back in the wrong place. Two replies come back, adjacent (verified on
  * 3.1c–3.5a, test/fixtures/tmux/control-*.txt).
+ *
+ * `-J`: a line tmux wrapped comes back as ONE line, which the terminal wraps again at the same
+ * width, marking the rows as one. Without it each wrapped row arrived as a line of its own, so
+ * a long URL copied out of a reopened tab came out in pieces (issue #40). The screen is the
+ * same rows either way, so the cursor still lands where tmux had it.
  */
 export function paneSnapshot(paneId: string): ControlCommand {
   const target = paneTarget(paneId);
   return line(
-    `display-message -p -t ${target} "${CURSOR_FORMAT}" ; capture-pane -p -e -S -${String(SNAPSHOT_HISTORY_LINES)} -t ${target}`,
+    `display-message -p -t ${target} "${CURSOR_FORMAT}" ; capture-pane -p -e -J -S -${String(SNAPSHOT_HISTORY_LINES)} -t ${target}`,
   );
 }
 export const PANE_SNAPSHOT_REPLIES = 2;

@@ -41,6 +41,7 @@ export const EXPECTED_CHANNELS = [
   'window:minimize',
   'window:maximize',
   'window:close',
+  'window:paste',
   'window:resolveClose',
   // Three booleans for the Session menu (0.1.8+). See test/main/ipc-validation.test.ts.
   'window:setSessionMenu',
@@ -305,7 +306,7 @@ export const EXPECTED_HOST_SUMMARY_KEYS = [
 
 export const EXPECTED_HOST_STATE_EVENT_KEYS = ['id', 'state', 'reason', 'failedHop'] as const;
 
-export const EXPECTED_WINDOW_KEYS = ['minimize', 'maximize', 'close', 'resolveClose', 'setSessionMenu'] as const;
+export const EXPECTED_WINDOW_KEYS = ['minimize', 'maximize', 'close', 'paste', 'resolveClose', 'setSessionMenu'] as const;
 
 export const EXPECTED_APP_INFO_KEYS = [
   'name',

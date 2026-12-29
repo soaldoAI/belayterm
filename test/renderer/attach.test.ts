@@ -244,6 +244,9 @@ function install(): Harness {
       minimize: () => undefined,
       maximize: () => undefined,
       close: () => undefined,
+      paste: () => {
+        h.calls.push({ method: 'window.paste', args: [] });
+      },
       resolveClose: (resolution) => {
         h.calls.push({ method: 'window.resolveClose', args: [resolution] });
       },

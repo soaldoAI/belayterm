@@ -3,7 +3,7 @@
  * instead of copying (found with real keys in the e2e run, 2026-12-23).
  */
 import { describe, expect, it } from 'vitest';
-import { clipboardKey, isAppShortcut, runningOnMac, type KeyLike } from '../../src/renderer/terminal/clipboard-keys';
+import { clipboardKey, isAppShortcut, rightClickAction, runningOnMac, type KeyLike } from '../../src/renderer/terminal/clipboard-keys';
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   type: 'keydown',
@@ -56,5 +56,20 @@ describe('app shortcuts in the terminal, off macOS', () => {
     expect(isAppShortcut(press('Digit1', { ctrlKey: true, shiftKey: true }), false)).toBe(false);
     expect(isAppShortcut(press('KeyD', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBe(false);
     expect(isAppShortcut(press('KeyD', { ctrlKey: true, shiftKey: true }), true)).toBe(false);
+  });
+});
+
+describe('right-click in a terminal (issue #40: right-click did nothing)', () => {
+  it('copies the selection on Windows and Linux when there is one', () => {
+    expect(rightClickAction(true, false)).toBe('copy');
+  });
+
+  it('pastes on Windows and Linux when nothing is selected', () => {
+    expect(rightClickAction(false, false)).toBe('paste');
+  });
+
+  it('leaves the click alone on macOS, which copies and pastes with ⌘C and ⌘V', () => {
+    expect(rightClickAction(true, true)).toBeNull();
+    expect(rightClickAction(false, true)).toBeNull();
   });
 });

@@ -30,6 +30,9 @@ tmux kill-server; sleep 0.3
 # capture shows how each version escapes each of them.
 cat >/tmp/show <<'EOF'
 printf 'plain\ttab back\\slash \303\274n\303\257 \345\220\215 \033[31mred\033[0m\n'
+# Longer than the 100-column pane, so tmux wraps it: the snapshot must give it back whole,
+# or a URL copied from history breaks in pieces (issue #40).
+printf 'https://example.com/path01-abcdefgh/path02-abcdefgh/path03-abcdefgh/path04-abcdefgh/path05-abcdefgh/path06-abcdefgh/path07-abcdefgh/path08-abcdefgh/end\n'
 EOF
 
 tmux -f /dev/null new-session -d -s work -x 80 -y 24
@@ -59,8 +62,8 @@ cmd 'send-keys -t %0 -H 73 68 20 2f 74 6d 70 2f 73 68 6f 77 0d' 1
 cmd 'send-keys -t %2 -H 73 65 71 20 31 20 35 30 0d' 1
 # A snapshot is one line, two commands: cursor, then the history and the screen
 # (control-commands.ts). %0 has no history; %2 does.
-cmd 'display-message -p -t %0 "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}" ; capture-pane -p -e -S -2000 -t %0'
-cmd 'display-message -p -t %2 "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}" ; capture-pane -p -e -S -2000 -t %2'
+cmd 'display-message -p -t %0 "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}" ; capture-pane -p -e -J -S -2000 -t %0'
+cmd 'display-message -p -t %2 "#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}" ; capture-pane -p -e -J -S -2000 -t %2'
 cmd 'select-window -t @1'
 cmd "new-window -t '\$0'"
 cmd 'rename-window -t @2 build'

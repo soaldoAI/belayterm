@@ -26,6 +26,12 @@ export const IPC_CHANNELS = [
   'window:maximize',
   'window:close',
   /**
+   * What Edit → Paste does: main pastes the clipboard into whatever has focus in this window,
+   * through the page's own paste event (so a paste still waits to be checked). Takes nothing:
+   * the page never reads the clipboard itself. Right-click in a terminal (issue #40).
+   */
+  'window:paste',
+  /**
    * The renderer's answer to a `menu:closeRequest`. See MAIN_EVENTS below for why this
    * round-trip exists. `'detach'` and `'kill'` are placeholders until there is a tmux
    * session for them to mean something about (phase 4); `'cancel'` means the user backed
@@ -980,6 +986,8 @@ export interface BelaytermApi {
     minimize(): void;
     maximize(): void;
     close(): void;
+    /** Edit → Paste, for right-click in a terminal: the clipboard goes in as a paste event. */
+    paste(): void;
     /** Answer an in-flight `menu:closeRequest`. */
     resolveClose(resolution: CloseResolution): void;
     /** Tells main which Session menu items apply now. */

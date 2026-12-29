@@ -1154,6 +1154,10 @@ const INVOKE_HANDLERS = {
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
+  // The same as the Edit menu's paste role. The window is the sender's own (windowCommand).
+  'window:paste': windowCommand('window:paste', (window) => {
+    window.webContents.paste();
+  }),
   'window:minimize': windowCommand('window:minimize', (window) => {
     window.minimize();
   }),

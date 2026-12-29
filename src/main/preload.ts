@@ -176,6 +176,9 @@ const api: BelaytermApi = {
     close: () => {
       send('window:close');
     },
+    paste: () => {
+      send('window:paste');
+    },
     resolveClose: (resolution: CloseResolution) => {
       /*
        * Fire-and-forget by contract (`void`), but sent on an invoke channel so main can

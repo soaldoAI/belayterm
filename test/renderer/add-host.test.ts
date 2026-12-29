@@ -52,7 +52,7 @@ function install(): void {
   };
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
-    window: { minimize: () => undefined, maximize: () => undefined, close: () => undefined, resolveClose: () => undefined, setSessionMenu: () => undefined },
+    window: { minimize: () => undefined, maximize: () => undefined, close: () => undefined, paste: () => undefined, resolveClose: () => undefined, setSessionMenu: () => undefined },
     onMenuCommand: () => () => undefined,
     hosts: {
       list: () => Promise.resolve(structuredClone(main.list)),

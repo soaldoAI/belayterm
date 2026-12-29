@@ -17,8 +17,9 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX, RefObject } from 'react';
 import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
-import { clipboardKey, isAppShortcut, runningOnMac } from '../terminal/clipboard-keys';
+import { clipboardKey, isAppShortcut, rightClickAction, runningOnMac } from '../terminal/clipboard-keys';
 import type { TerminalFeed } from '../terminal/feed';
+import { pasteClipboard } from '../api/bridge';
 import type { OpenLinkResult, PasteImageProblem, PasteImageResult } from '../../shared/ipc';
 import { findLinks } from '../../shared/links';
 import { needsCheck, pasteSize, type PasteCheck as PasteCheckSetting } from '../paste-check';
@@ -267,6 +268,22 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
         picture((text) => created.paste(text));
       };
       element.addEventListener('paste', onPaste, true);
+      // Right-click copies the selection, or pastes (rightClickAction says when). The paste is
+      // main's Edit → Paste, so it arrives as the paste event above and is checked like any
+      // other; the page never reads the clipboard itself.
+      const onContextMenu = (event: MouseEvent): void => {
+        const action = rightClickAction(created.hasSelection(), onMac);
+        if (action === null) return;
+        event.preventDefault();
+        created.focus();
+        if (action === 'copy') {
+          document.execCommand('copy');
+          created.clearSelection();
+        } else {
+          pasteClipboard();
+        }
+      };
+      element.addEventListener('contextmenu', onContextMenu);
       const disconnect = feed.connect(windowId, {
         write: (data) => {
           created.write(data);
@@ -281,6 +298,7 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
       setReady(true);
       cleanup = () => {
         element.removeEventListener('paste', onPaste, true);
+        element.removeEventListener('contextmenu', onContextMenu);
         links.dispose();
         disconnect();
         input.dispose();

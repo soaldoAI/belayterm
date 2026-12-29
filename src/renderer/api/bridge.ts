@@ -126,6 +126,14 @@ export function subscribeToMenuCommands(
  * the window close until the renderer replies, so an answer that silently went nowhere is
  * the difference between "the user cancelled" and "the window can never be closed again".
  */
+/** Edit → Paste into whatever has focus (right-click in a terminal). Nothing without a bridge. */
+export function pasteClipboard(): void {
+  const api = getBelaytermApi();
+  if (api !== undefined && bridgeHasFunction(api.window, "paste")) {
+    api.window.paste();
+  }
+}
+
 /** Tells main which Session menu items apply. Nothing to do without a bridge, or an older one. */
 export function setSessionMenu(state: SessionMenuState): void {
   const api = getBelaytermApi();
