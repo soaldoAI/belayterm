@@ -104,8 +104,11 @@ describe('folders:set and folders:get', () => {
     call('folders:set', 'web', { moved: { api: '~/code/app' }, extra: ['~/code/new/'] });
     expect(call('folders:get')).toEqual({ web: { moved: { api: '~/code/app' }, extra: ['~/code/new'] } });
     expect(ran.length).toBe(before);
-    // Only the user can read the file it lives in, like every other preference.
-    expect(statSync(join(dir, 'preferences.json')).mode & 0o077).toBe(0);
+    // Only the user can read the file it lives in, like every other preference. Windows has
+    // no POSIX mode bits to check (its ACLs are not what statSync reports).
+    if (process.platform !== 'win32') {
+      expect(statSync(join(dir, 'preferences.json')).mode & 0o077).toBe(0);
+    }
   });
 
   it('removes the host entry when its layout is empty again', () => {
