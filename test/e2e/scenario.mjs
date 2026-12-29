@@ -260,8 +260,8 @@ export default async function scenario(ui) {
 
   // RTM F-22g: a picture dropped onto the session. A real PNG, drawn and encoded by the page's
   // own canvas, dropped as a file; main checks it, re-encodes it and saves it on the real
-  // server; the path is pasted after `ls -l `, so the server itself says the file is there,
-  // a PNG, and private to the user.
+  // server; the path is pasted after `ls -l `, so the server itself says the file is there
+  // and private to the user.
   console.log('A picture dropped onto the session is saved on the server and its path typed');
   await typeText('ls -l ');
   const dropTaken = await js(`(async () => {
@@ -282,8 +282,10 @@ export default async function scenario(ui) {
   // Goes into the page's code as text and becomes part of a regex literal there, so `/` is escaped.
   const pastedPath = String.raw`\.belayterm\/pastes\/paste-\d{8}-\d{6}-[0-9a-f]{8}\.png`;
   await until('the dropped picture\'s path, typed', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => /ls -l \\/\\S*${pastedPath}\\s*$/.test(row.textContent))`, 20_000);
+  // Only the mode column: the whole `ls -l` line is long enough to wrap on a narrow runner.
+  await typeText('| cut -c1-10');
   await key('Enter', 'Enter', 13);
-  await until('the server lists the dropped picture, private to the user', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => /^-rw------- .*${pastedPath}\\s*$/.test(row.textContent.trim()))`, 10_000);
+  await until('the server lists the dropped picture, private to the user', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === '-rw-------')`, 10_000);
   check('the dropped picture was saved on the server, private, and its path typed', true);
 
   // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
