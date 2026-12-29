@@ -134,7 +134,9 @@ export function parseWindowLine(text: string): WindowState | null {
  */
 export function screenFromSnapshot(cursorLine: string | undefined, rows: readonly string[]): Buffer {
   const cursor = /^(\d{1,5})\|(\d{1,5})\|/.exec(cursorLine ?? '');
-  const body = rows.join('\r\n');
+  // `-J` keeps a line's trailing blanks, and 3.1c and 3.2a pad with them (fixtures): dropped,
+  // as tmux drops them without `-J`. The cursor is placed by position, so nothing moves.
+  const body = rows.map((row) => row.replace(/ +$/, '')).join('\r\n');
   const place = cursor === null ? '' : `\x1b[${String(Number(cursor[2]) + 1)};${String(Number(cursor[1]) + 1)}H`;
   return Buffer.from(`\x1b[0m\x1b[H\x1b[2J${body}\x1b[0m${place}`, 'utf8');
 }

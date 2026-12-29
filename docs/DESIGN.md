@@ -129,10 +129,16 @@ Two mechanisms, deliberately:
     screen came, and a reopened session had nothing to scroll to). tmux prints every screen
     row, blanks included, so the screen is always the last pane_height lines (3.1c–3.5a,
     fixtures). `%output` for a pane is forwarded only after that snapshot, which already
-    contains it.
+    contains it. The snapshot uses `capture-pane -J`, so a line tmux wrapped arrives whole and
+    the terminal wraps it again as one line: before, a long URL copied from a reopened tab came
+    out in pieces (issue #40). Trailing blanks `-J` keeps (3.1c and 3.2a pad with them) are
+    dropped.
   - Copy and paste are xterm.js's own: a mouse selection is copied by Edit → Copy (⌘C), and
     Edit → Paste (⌘V) types the clipboard into the pane, bracketed when the program asked
     for it. The page never reads the clipboard by itself. Both are checked in the e2e run.
+    On Windows and Linux, right-click works as in Windows Terminal (issue #40): with a
+    selection it copies, without one it asks main for Edit → Paste (`window:paste`, no
+    arguments), so the paste goes through the same paste event and check. macOS keeps ⌘C/⌘V.
   - A split window shows its **active pane** and says so; switching panes is the user's tmux
     prefix. Drawing tmux's layout natively is deferred.
   - **tmux 3.1c never sends `%exit`**, not even when its session is killed. On every

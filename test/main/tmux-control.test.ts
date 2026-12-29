@@ -506,6 +506,16 @@ describe.each(captures.map((capture) => [capture.version, capture] as const))('a
     expect(text.slice(text.lastIndexOf(`${ESC}[0m`) + `${ESC}[0m`.length)).toMatch(/^.\[14;\d+H$/);
   });
 
+  it('keeps a line tmux wrapped whole, so a long URL copied from a reopened tab is not broken (issue #40)', async () => {
+    const tmux = await attached();
+    const reset = tmux.events.find((event) => event.kind === 'reset' && event.windowId === '@0');
+    const text = reset?.kind === 'reset' ? reset.data.toString('utf8') : '';
+    const url =
+      'https://example.com/path01-abcdefgh/path02-abcdefgh/path03-abcdefgh/path04-abcdefgh/path05-abcdefgh/path06-abcdefgh/path07-abcdefgh/path08-abcdefgh/end';
+    // 151 characters in a 100-column pane: one line, never split at the pane's edge.
+    expect(text.split('\r\n').some((line) => line.includes(url))).toBe(true);
+  });
+
   it('reports the windows as tabs, with no pane id crossing to the renderer', async () => {
     const tmux = await attached();
     expect(tmux.windows()).toEqual([

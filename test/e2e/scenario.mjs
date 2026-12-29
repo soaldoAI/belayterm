@@ -300,6 +300,37 @@ export default async function scenario(ui) {
     await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
     check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
 
+    // Issue #40: right-click did nothing. Now, as in Windows Terminal: with a selection it
+    // copies, without one it pastes — with a real right mouse button.
+    console.log('right-click copies the selection, and right-click again pastes it');
+    await typeText(`echo "rightme-$((6*7))"`);
+    await key('Enter', 'Enter', 13);
+    await until('the line to right-click copy', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'rightme-42')`);
+    const right = await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'rightme-42');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('rightme-42')) ?? row;
+      const r = row.getBoundingClientRect();
+      return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: right.left, y: right.top, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: right.right, y: right.top, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: right.right, y: right.top, button: 'left', clickCount: 1 });
+    await until('a selection to right-click', `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`);
+    const rightClick = async () => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: right.right, y: right.top, button: 'right', buttons: 2, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: right.right, y: right.top, button: 'right', clickCount: 1 });
+    };
+    await rightClick();
+    await until('the right-click copy cleared the selection', `!(document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0)`);
+    await typeText('echo again-');
+    await rightClick();
+    await until('the right-click paste waits to be checked', `document.querySelector('.bt-pastecheck__text')?.value === 'rightme-42'`, 10_000);
+    await key('Enter', 'Enter', 13);
+    await until('the right-click paste was sent', `document.querySelector('.bt-pastecheck') === null`);
+    await key('Enter', 'Enter', 13);
+    await until('the right-click paste ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-rightme-42')`, 10_000);
+    check('right-click copied the selection, and right-click with none pasted it', true);
+
     // Owner 2026-12-23, RTM F-48h: the agent bridge. Switched on in Settings, its command copied
     // (main puts it on the clipboard), then used the way Claude Code uses it: over HTTP on
     // 127.0.0.1, approved in a native dialog, reading the session's screen with secrets blanked.

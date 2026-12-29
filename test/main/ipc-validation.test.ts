@@ -30,6 +30,7 @@ const recorder = vi.hoisted(() => ({
   /** Flipped to false to simulate a sender with no owning window. */
   senderHasWindow: true,
   closeCalls: 0,
+  pasteCalls: 0,
   windowListeners: new Map<string, ((event: { preventDefault: () => void }) => void)[]>(),
   webContentsListeners: new Map<string, (() => void)[]>(),
 }));
@@ -47,6 +48,9 @@ vi.mock('electron', async () => {
       return webContents;
     },
     send: () => undefined,
+    paste: () => {
+      recorder.pasteCalls += 1;
+    },
   };
 
   const theWindow = {
@@ -208,6 +212,33 @@ describe('the accepted resolutions reach the close guard', () => {
 
 // The Session menu's three flags (0.1.8+). Main rebuilds the menu from them, so they are held
 // to exactly three booleans: nothing else crosses on this channel.
+describe('window:paste (right-click in a terminal, issue #40)', () => {
+  const handler = (): IpcHandler | undefined => recorder.send.get('window:paste');
+
+  it('pastes into the sender\'s own window, as Edit → Paste does', () => {
+    const before = recorder.pasteCalls;
+    handler()?.(event);
+    expect(recorder.pasteCalls).toBe(before + 1);
+  });
+
+  it('takes nothing: anything passed is refused and nothing is pasted', () => {
+    const before = recorder.pasteCalls;
+    handler()?.(event, 'text the page chose');
+    expect(recorder.pasteCalls).toBe(before);
+  });
+
+  it('does nothing for a sender with no belayterm window', () => {
+    const before = recorder.pasteCalls;
+    recorder.senderHasWindow = false;
+    try {
+      handler()?.(event);
+    } finally {
+      recorder.senderHasWindow = true;
+    }
+    expect(recorder.pasteCalls).toBe(before);
+  });
+});
+
 describe('window:setSessionMenu input validation', () => {
   const handler = (): IpcHandler | undefined => recorder.invoke.get('window:setSessionMenu');
   const valid = { open: true, hasWindow: false, canReopen: false };
