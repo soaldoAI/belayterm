@@ -10,6 +10,10 @@
  *  - Nothing here may carry a private key, passphrase or password. Ever.
  */
 
+import type { FolderLayout, FolderLayouts } from './folder-layout.js';
+
+export type { FolderLayout, FolderLayouts };
+
 /* ------------------------------------------------------------------ *
  * Renderer → main (request/response)
  * ------------------------------------------------------------------ */
@@ -284,6 +288,15 @@ export const IPC_CHANNELS = [
    */
   'approvals:read',
   'approvals:answer',
+  /**
+   * The user's own folder groups (RTM F-27c, F-27d), kept on this computer only: never a
+   * command on the host, since tmux cannot change where a session started. `get` takes
+   * nothing and answers every host's layout. `set` takes a listed host id and exactly one
+   * `FolderLayout` (shared/folder-layout.ts); main refuses the whole value if any part of it
+   * fails the check, and an empty layout removes the host's entry.
+   */
+  'folders:get',
+  'folders:set',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -1196,6 +1209,12 @@ export interface BelaytermApi {
   approvals: {
     read(hostId: string, windowId: string): Promise<ApprovalReadResult>;
     answer(hostId: string, windowId: string, fingerprint: string, choice: ApprovalChoice): Promise<ApprovalAnswerResult>;
+  };
+  /** RTM F-27c, F-27d. Local only; see `folders:get` / `folders:set`. */
+  folders: {
+    get(): Promise<FolderLayouts>;
+    /** Rejects unless `hostId` is listed and `layout` passes `parseFolderLayout`. */
+    set(hostId: string, layout: FolderLayout): Promise<void>;
   };
 }
 

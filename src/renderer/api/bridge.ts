@@ -24,6 +24,8 @@
  */
 
 import type {
+  FolderLayout,
+  FolderLayouts,
   AiKeyAnswer,
   ApprovalAnswerResult,
   ApprovalChoice,
@@ -773,4 +775,36 @@ export function answerApproval(
     return Promise.resolve({ ok: false, problem: "failed" });
   }
   return approvals.answer(hostId, windowId, fingerprint, choice).catch(() => ({ ok: false, problem: "failed" }) as const);
+}
+
+/**
+ * Folder groups (RTM F-27c, F-27d), kept by main on this computer. Without the bridge (a
+ * browser, an older preload) there are none and a change is simply not remembered.
+ */
+function foldersApi(): BelaytermApi["folders"] | undefined {
+  const api = getBelaytermApi();
+  const folders = (api as unknown as { folders?: BelaytermApi["folders"] } | undefined)?.folders;
+  return folders !== undefined && bridgeHasFunction(folders, "get") && bridgeHasFunction(folders, "set")
+    ? folders
+    : undefined;
+}
+
+export function getFolderLayouts(): Promise<FolderLayouts> {
+  const folders = foldersApi();
+  if (folders === undefined) {
+    return Promise.resolve({});
+  }
+  return folders.get().catch(() => ({}));
+}
+
+/** Resolves false when main did not take it, so the sidebar can say it was not kept. */
+export function setFolderLayout(hostId: string, layout: FolderLayout): Promise<boolean> {
+  const folders = foldersApi();
+  if (folders === undefined) {
+    return Promise.resolve(false);
+  }
+  return folders.set(hostId, layout).then(
+    () => true,
+    () => false,
+  );
 }

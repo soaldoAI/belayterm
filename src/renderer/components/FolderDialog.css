@@ -1,0 +1,60 @@
+.bt-folder-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 22rem;
+  max-width: 32rem;
+}
+
+.bt-folder-dialog__note {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--bt-text-muted);
+}
+
+.bt-folder-dialog__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.bt-folder-dialog__choice {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.bt-folder-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.bt-folder-dialog__input {
+  padding: 0.3rem 0.45rem;
+  font: inherit;
+  color: var(--bt-text);
+  background: var(--bt-bg);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 4px;
+}
+
+.bt-folder-dialog__input:focus-visible {
+  outline: 2px solid var(--bt-accent);
+  outline-offset: 0;
+}
+
+.bt-folder-dialog__problem {
+  margin: 0;
+  color: var(--bt-status-failed);
+}
+
+/* A session row being dragged over a folder group it can go in. */
+.bt-tree__folder[data-drop-target='true'] > .bt-tree__row {
+  outline: 2px dashed var(--bt-accent);
+  outline-offset: -2px;
+}

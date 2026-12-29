@@ -228,6 +228,24 @@ command. The fixed script reads one line, expands a leading `~`, enters it with 
 `#(…)` in a folder's name would run as a command. A folder that is not there gives
 `no-such-folder`, and nothing is started.
 
+**Folder groups of the user's own (0.1.22, RTM F-27c, F-27d).** A session can be moved to another
+group by dragging it onto a folder row, or with right-click → **Move to folder group…** (the
+host's groups, **Where it started**, or another folder). Right-click a host → **New folder
+group…** adds a group that may hold no session yet; an empty group the user made can be removed
+from its own right-click menu, and its moved sessions go back to where they started. tmux cannot
+change where a session started and nothing about grouping is worth a command on the host, so
+**nothing reaches the server**: this is a layout kept on this computer, in `preferences.json`
+under `folderLayouts`, per host id: `{ moved: { <session name>: <folder> }, extra: [<folder>] }`.
+Keyed by session **name**, because tmux reuses `$N` ids after a restart; a renamed session keeps
+its group. Both dialogs say the session itself is untouched, and a moved session's tooltip says
+where tmux says it started. The page reads it with `folders:get` and saves one host with
+`folders:set`; main refuses the whole value unless the host is listed and the layout is exactly
+those two keys, with folders that pass the same shape check as a folder to start a session in
+(`~`, `~/…` or absolute, ≤ 1024, no control character; a trailing `/` dropped), session names of
+≤ 256 characters with no control character (and not `__proto__`), at most 500 moved sessions
+and 100 groups per host. A damaged entry read back from the file is dropped, the rest kept.
+Making the folder on the server as well is a separate, later change.
+
 ### 4.2 Add host
 
 Built 2026-12-23. `~/.ssh/config` stays the one format, so a host added here works in

@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { APPEARANCES, HOST_SORTS, type Appearance, type HostChoice, type HostSort } from '../shared/ipc.js';
+import { isEmptyLayout, parseFolderLayouts, type FolderLayout, type FolderLayouts } from '../shared/folder-layout.js';
 import { parseHostChoice } from './host-choice.js';
 
 export { APPEARANCES, type Appearance };
@@ -198,4 +199,23 @@ export function loadPreference(userDataDir: string, key: string): unknown {
 
 export function savePreference(userDataDir: string, key: string, value: unknown): void {
   writePreference(userDataDir, key, value);
+}
+
+/**
+ * The user's own folder groups per host (RTM F-27c, F-27d). Read back through the shared
+ * check, so a hand-edited entry that fails it is dropped rather than shown.
+ */
+export function loadFolderLayouts(userDataDir: string): FolderLayouts {
+  return parseFolderLayouts(readPreferences(userDataDir)['folderLayouts']);
+}
+
+/** Sets one host's layout; an empty one removes the host's entry. */
+export function saveFolderLayout(userDataDir: string, hostId: string, layout: FolderLayout): void {
+  const next: FolderLayouts = { ...loadFolderLayouts(userDataDir) };
+  if (isEmptyLayout(layout)) {
+    delete next[hostId];
+  } else {
+    next[hostId] = layout;
+  }
+  writePreference(userDataDir, 'folderLayouts', next);
 }
