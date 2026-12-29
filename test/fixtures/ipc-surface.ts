@@ -32,6 +32,7 @@ import type {
   LocalEventChannel,
   MainEvent,
   SessionListResult,
+  TaskRecord,
   TmuxSessionSummary,
 } from '@shared/ipc';
 
@@ -132,6 +133,12 @@ export const EXPECTED_CHANNELS = [
   'local:close',
   'approvals:read',
   'approvals:answer',
+  // Agent tasks (RTM F-70). `prepare` takes the form and starts nothing; `start` and `forget`
+  // take an id main handed out. Never a command. See test/main/tasks-ipc.test.ts.
+  'tasks:get',
+  'tasks:prepare',
+  'tasks:start',
+  'tasks:forget',
 ] as const;
 
 /** Main → renderer. */
@@ -186,6 +193,8 @@ export const EXPECTED_SHARED_RUNTIME_EXPORTS = [
   // The AI provider and model words (owner 2026-12-27), for the same reason.
   'AI_PROVIDERS',
   'AI_MODELS',
+  // The agents a task can be started with (RTM F-70), for the same reason.
+  'TASK_AGENTS',
   // The four Add-host template names, for the same reason.
   'HOST_TEMPLATES',
   // The three Session menu flags, so main checks exactly those keys (0.1.8+).
@@ -208,6 +217,7 @@ export const EXPECTED_API_KEYS = [
   'local',
   'cloud',
   'approvals',
+  'tasks',
 ] as const;
 
 /** The terminal panel. No program, folder or environment: main chooses those. */
@@ -218,6 +228,9 @@ export const EXPECTED_BRIDGE_KEYS = ['get', 'set', 'copy', 'newToken', 'connect'
 
 /** AI settings. No getter for the key, and no way to hand one over: main reads the clipboard. */
 export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'removeKey', 'setModel', 'findLocalModels', 'setLocal', 'setSpendLimit', 'prepareAway', 'sendAway', 'dropAway'] as const;
+
+/** Agent tasks. No way to hand over a command: `start` takes a plan's id. */
+export const EXPECTED_TASKS_KEYS = ['get', 'prepare', 'start', 'forget'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 
@@ -391,6 +404,18 @@ export type AssertHostTerminalTakesAHostAndASize = Expect<
 >;
 export type AssertLocalEventChannelMatches = Expect<
   Equals<LocalEventChannel, (typeof EXPECTED_LOCAL_EVENTS)[number]>
+>;
+export type AssertTasksKeysMatch = Expect<
+  Equals<keyof BelaytermApi['tasks'], (typeof EXPECTED_TASKS_KEYS)[number]>
+>;
+/** Starting takes one id: what runs is the plan main made and showed, never anything new. */
+export type AssertTaskStartTakesOnlyAPlanId = Expect<Equals<Parameters<BelaytermApi['tasks']['start']>, [planId: string]>>;
+/** What is kept about a task has no field for the brief. */
+export type AssertTaskRecordHoldsNoBrief = Expect<
+  Equals<
+    keyof TaskRecord,
+    'id' | 'title' | 'hostId' | 'agent' | 'folder' | 'branch' | 'sessionName' | 'sessionId' | 'sessionCreatedAt' | 'windowId' | 'startedAt'
+  >
 >;
 export type AssertCloudKeysMatch = Expect<
   Equals<keyof BelaytermApi['cloud'], (typeof EXPECTED_CLOUD_KEYS)[number]>

@@ -32,6 +32,8 @@ import { AttentionWatch, notificationText, type AttentionEvent } from "./attenti
 import { openInstaller } from "./installer-open.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { createApprovals } from "./agents/approvals.js";
+import { taskStore } from "./agents/task-store.js";
+import { createTasks } from "./agents/tasks.js";
 import { connectAgent, nodeConnectDeps } from "./agent-bridge/connect.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
@@ -1052,6 +1054,7 @@ void app.whenReady().then(() => {
     }),
     // A dropped picture is decoded here, in main, only after its header passed (attach:dropImage).
     droppedPictureToPng,
+    createTasks(hostService, taskStore(() => app.getPath("userData"))),
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

@@ -98,6 +98,9 @@ interface SidebarProps {
   /** Needs attention (owner 2026-12-27): how many items, and opening the panel. */
   attentionCount?: number;
   onShowAttention?: () => void;
+  /** Agent tasks (RTM F-70): how many are running, and opening the board. */
+  tasksRunning?: number;
+  onShowTasks?: () => void;
 }
 
 /** A switched-on cloud host whose server EC2 last called stopped. */
@@ -226,6 +229,8 @@ export function Sidebar({
   allHostIds,
   attentionCount,
   onShowAttention,
+  tasksRunning,
+  onShowTasks,
 }: SidebarProps): JSX.Element {
   /*
    * Sorted "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
@@ -637,6 +642,18 @@ export function Sidebar({
         >
           <span>{(attentionCount ?? 0) === 0 ? 'Nothing needs you' : 'Needs attention'}</span>
           {(attentionCount ?? 0) > 0 ? <span className="bt-attention-entry__count">{String(attentionCount)}</span> : null}
+        </button>
+      ) : null}
+
+      {onShowTasks !== undefined ? (
+        <button
+          type="button"
+          className="bt-attention-entry bt-tasks-entry"
+          onClick={onShowTasks}
+          title="Start a coding agent on one of your servers, and see how each one is doing"
+        >
+          <span>Agent tasks</span>
+          {(tasksRunning ?? 0) > 0 ? <span className="bt-tasks-entry__count">{String(tasksRunning)} running</span> : null}
         </button>
       ) : null}
 

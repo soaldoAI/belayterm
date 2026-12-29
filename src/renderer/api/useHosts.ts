@@ -69,6 +69,7 @@ function toSession(summary: TmuxSessionSummary): TmuxSession {
     windowStatuses: summary.windowStatuses,
     windows: [],
     folder: summary.folder,
+    createdAt: summary.createdAt,
   };
 }
 

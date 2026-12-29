@@ -66,7 +66,13 @@ import {
   SESSION_MENU_KEYS,
   type UpdateState,
   HOST_SORTS,
+  TASK_AGENTS,
+  type TaskList,
+  type TaskPrepareResult,
+  type TaskRequest,
+  type TaskStartResult,
 } from '../../shared/ipc.js';
+import { briefProblem, MAX_BRIEF_BYTES, MAX_TASK_TITLE, tidyBrief } from '../../shared/task-brief.js';
 import { isHostSort } from '../appearance.js';
 import { DEFAULT_LIMIT_USD, isAiModel, isAiProvider, isSpendLimit, MAX_LIMIT_USD } from '../ai/ai-service.js';
 import { isLocalModelName, parseLocalAddress } from '../ai/local-address.js';
@@ -80,6 +86,8 @@ import { isWindowName } from '../tmux/control-commands.js';
 import { MAX_INPUT_BYTES } from '../tmux/attachment.js';
 import { isSessionId, isWindowId } from '../tmux/control.js';
 import { noApprovals, type ApprovalControl } from '../agents/approvals.js';
+import { isTaskAgent } from '../agents/task-store.js';
+import { noTasks, type TaskControl } from '../agents/tasks.js';
 import { isTerminalSize } from '../tmux/control-commands.js';
 import { getAppInfo } from '../app-info.js';
 import { resolveClose } from '../close-guard.js';
@@ -709,6 +717,84 @@ async function handleApprovalsAnswer(event: IpcMainInvokeEvent, ...args: unknown
   return approvalControl.answer(hostId, windowId, fingerprint, args[3]);
 }
 
+/*
+ * Agent tasks (RTM F-70). `prepare` is the only channel that takes what the user typed, and it
+ * starts nothing; `start` takes the id of a plan main holds. See agents/tasks.ts.
+ */
+let taskControl: TaskControl = noTasks();
+
+const TASK_REQUEST_KEYS = ['hostId', 'folder', 'agent', 'brief', 'title', 'ownBranch'] as const;
+
+/** Exactly the form's six fields, each checked. The brief comes back tidied, as it will be shown. */
+function taskRequestArgument(value: unknown): TaskRequest {
+  const refuse = (what: string): Error => new Error(`IPC rejected: tasks:prepare expects ${what}`);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw refuse('one request object');
+  }
+  const keys = Object.keys(value);
+  if (keys.length !== TASK_REQUEST_KEYS.length || !TASK_REQUEST_KEYS.every((key) => keys.includes(key))) {
+    throw refuse(`exactly ${TASK_REQUEST_KEYS.join(', ')}`);
+  }
+  const { hostId, folder, agent, brief, title, ownBranch } = value as Record<string, unknown>;
+  const id = parseHostId(hostId);
+  if (id === null || !hostService().knows(id)) {
+    throw refuse('the id of a host returned by hosts:list');
+  }
+  const place = parseSessionFolder(folder);
+  if (place === null) {
+    throw refuse('a folder: ~, ~/… or absolute, on one line');
+  }
+  if (!isTaskAgent(agent)) {
+    throw refuse(`one of ${TASK_AGENTS.join(', ')}`);
+  }
+  // Length first: nothing else should run over a megabyte of text.
+  if (typeof brief !== 'string' || brief.length > MAX_BRIEF_BYTES * 2) {
+    throw refuse('a brief of a reasonable length');
+  }
+  const tidied = tidyBrief(brief);
+  if (briefProblem(tidied) !== null) {
+    throw refuse('a brief that passes shared/task-brief.ts');
+  }
+  if (typeof title !== 'string' || title.length > MAX_TASK_TITLE || title !== title.trim() || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(title)) {
+    throw refuse('a title on one line, or an empty one');
+  }
+  if (typeof ownBranch !== 'boolean') {
+    throw refuse('ownBranch as a boolean');
+  }
+  return { hostId: id, folder: place, agent, brief: tidied, title, ownBranch };
+}
+
+/** 16 random bytes, base64url: what tasks.ts hands out for a plan and for a task. */
+function taskIdArgument(channel: IpcChannel, args: readonly unknown[]): string {
+  assertArgumentCount(channel, args, 1);
+  if (typeof args[0] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(args[0])) {
+    throw new Error(`IPC rejected: ${channel} expects an id belayterm handed out`);
+  }
+  return args[0];
+}
+
+function handleTasksGet(event: IpcMainInvokeEvent, ...args: unknown[]): TaskList {
+  assertTrustedSender(event);
+  assertNoArguments('tasks:get', args);
+  return taskControl.get();
+}
+
+async function handleTasksPrepare(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<TaskPrepareResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('tasks:prepare', args, 1);
+  return taskControl.prepare(taskRequestArgument(args[0]));
+}
+
+async function handleTasksStart(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<TaskStartResult> {
+  assertTrustedSender(event);
+  return taskControl.start(taskIdArgument('tasks:start', args));
+}
+
+function handleTasksForget(event: IpcMainInvokeEvent, ...args: unknown[]): TaskList {
+  assertTrustedSender(event);
+  return taskControl.forget(taskIdArgument('tasks:forget', args));
+}
+
 let localTerminals: LocalTerminals = new LocalTerminals(() => undefined, () => null);
 
 function knownLocal(channel: IpcChannel, value: unknown): string {
@@ -1241,6 +1327,10 @@ const INVOKE_HANDLERS = {
   'local:close': handleLocalClose,
   'approvals:read': handleApprovalsRead,
   'approvals:answer': handleApprovalsAnswer,
+  'tasks:get': handleTasksGet,
+  'tasks:prepare': handleTasksPrepare,
+  'tasks:start': handleTasksStart,
+  'tasks:forget': handleTasksForget,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -1285,7 +1375,9 @@ export function registerIpcHandlers(
   attention: AttentionControl = memoryAttention(),
   approvals: ApprovalControl = noApprovals(),
   dropToPng: (bytes: Buffer) => Buffer | null = () => null,
+  tasks: TaskControl = noTasks(),
 ): void {
+  taskControl = tasks;
   droppedToPng = dropToPng;
   approvalControl = approvals;
   attentionControl = attention;

@@ -11,6 +11,8 @@
  * `RemoteCommand` is a branded string so the transport's `run` cannot be handed anything
  * else: the only `as RemoteCommand` in the codebase is below, and a test holds it there.
  */
+import type { TaskAgent } from '../../shared/ipc.js';
+import { isTaskBrief } from '../../shared/task-brief.js';
 
 declare const remoteCommandBrand: unique symbol;
 /** A command built by this module. The transport runs these and nothing else. */
@@ -335,4 +337,139 @@ export function savePastedImageCommand(name: string): RemoteCommand {
     'umask 077; set -C; d="$HOME/.belayterm/pastes"; mkdir -p "$d" || exit 3; f="$d/$1.png"; cat >"$f" || exit 4; printf "%s" "$f"',
     [name],
   );
+}
+
+/*
+ * Agent tasks (RTM F-70, F-72, F-87). Two fixed scripts: one that only looks, one that starts
+ * the agent. As everywhere in this file, nothing the user typed and nothing the server printed
+ * is written into either. The folder, the paths and the brief arrive on stdin; only the task's
+ * name (parseSessionName) and the agent's program (AGENT_PROGRAMS) are parameters.
+ */
+
+/** The program each agent is started with. The page names the agent; it never names a program. */
+export const AGENT_PROGRAMS: Readonly<Record<TaskAgent, string>> = {
+  'claude-code': 'claude',
+  codex: 'codex',
+  gemini: 'gemini',
+};
+
+/** What each agent takes its first instructions as: checked against each one's own help. */
+export const AGENT_PROMPT_FLAG: Readonly<Record<TaskAgent, string | null>> = {
+  'claude-code': null,
+  codex: null,
+  gemini: '--prompt-interactive',
+};
+
+/** A folder, branch or session of that name is already there: nothing was started or changed. */
+export const TASK_TAKEN_EXIT = 6;
+/** git refused to make the branch and folder. Nothing was started. */
+export const TASK_GIT_EXIT = 7;
+/** tmux refused to start the session (after the branch was made, if one was asked for). */
+export const TASK_START_EXIT = 8;
+
+const FIND_TMUX = [
+  `T=; for t in ${TMUX_LOCATIONS.join(' ')}; do if command -v "$t" >/dev/null 2>&1; then T=$t; break; fi; done`,
+  `[ -n "$T" ] || exit ${String(TMUX_NOT_FOUND_EXIT)}`,
+];
+
+/*
+ * The agent is looked for on the PATH of the user's own login shell, not this one's: an SSH
+ * command's shell reads none of the files where `~/.local/bin` or nvm are added. `env` prints
+ * it in every shell; only the PATH line is kept. TMUX is set because it will be when the agent
+ * runs, and a startup file that opens tmux by itself is normally written to stop at that.
+ */
+const LOGIN_PATH = 'P=$(TMUX=belayterm "${SHELL:-/bin/sh}" -lic env </dev/null 2>/dev/null | sed -n "s/^PATH=//p" | tail -n 1)';
+
+/**
+ * Looks, and changes nothing: is the folder there, is it a git project with a commit, is the
+ * agent installed, and which of `name`, `name-2` … `name-9` is free. stdin: the folder.
+ */
+export function taskCheckCommand(name: SessionName, agent: TaskAgent): RemoteCommand {
+  if (parseSessionName(name) === null) {
+    throw new Error('refusing to check a task whose name did not pass parseSessionName');
+  }
+  return forRemoteShell(
+    [
+      `IFS= read -r d || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      'case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/${d#??}";; esac',
+      `cd -- "$d" 2>/dev/null || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      ...FIND_TMUX,
+      LOGIN_PATH,
+      'a=no; if (PATH="${P:-$PATH}"; command -v "$2") >/dev/null 2>&1; then a=yes; fi',
+      'g=none; top=; sub=',
+      'if command -v git >/dev/null 2>&1; then top=$(git rev-parse --show-toplevel 2>/dev/null); else g=missing; fi',
+      'if [ -n "$top" ]; then if git rev-parse -q --verify HEAD >/dev/null 2>&1; then g=repo; sub=$(git rev-parse --show-prefix); else g=empty; fi; fi',
+      'if [ -n "$sub" ]; then git cat-file -e "HEAD:$sub" 2>/dev/null || sub=; fi',
+      'n=; for c in "$1" "$1-2" "$1-3" "$1-4" "$1-5" "$1-6" "$1-7" "$1-8" "$1-9"; do ' +
+        'if "$T" has-session -t "=$c" 2>/dev/null; then continue; fi; ' +
+        'if [ "$g" = repo ]; then if [ -e "$top-tasks/$c" ] || [ -L "$top-tasks/$c" ] || git show-ref -q --verify "refs/heads/task/$c"; then continue; fi; fi; ' +
+        'n=$c; break; done',
+      'for v in "@@task" "agent $a" "git $g" "name $n" "home $(cd && pwd -P)" "here $(pwd -P)" "top $top" "sub $sub"; do printf "%s" "$v"; echo; done',
+    ].join('; '),
+    [name, AGENT_PROGRAMS[agent]],
+  );
+}
+
+/** What the start script reads. `worktree` is null to start in `folder` itself. */
+export interface TaskStart {
+  name: SessionName;
+  agent: TaskAgent;
+  /** The project's own folder: where git runs, and where the agent starts when `worktree` is null. */
+  folder: SessionFolder;
+  worktree: SessionFolder | null;
+  /** The part of the project the user picked (`web/`), when they did not pick its top. */
+  sub: string;
+  brief: string;
+}
+
+/*
+ * The two lines that run in the new window. Constants, sent on stdin beside the data because
+ * a script handed to the remote shell may hold no quote they need (forRemoteShell).
+ *
+ * The brief is only ever the VALUE of a variable. The user's own login shell then starts the
+ * agent, so it has the PATH and keys it has when they start it by hand; `"$NAME"` in double
+ * quotes means the same, "exactly these bytes, one argument", in bash, zsh, fish and dash.
+ * `env -u` keeps the variable from the agent and what it runs.
+ */
+const PANE_SCRIPT = 'BELAYTERM_BRIEF=${3%.}; export BELAYTERM_BRIEF; exec "$1" -lic "$2"';
+
+export function agentLine(agent: TaskAgent): string {
+  const flag = AGENT_PROMPT_FLAG[agent];
+  return `exec env -u BELAYTERM_BRIEF ${AGENT_PROGRAMS[agent]}${flag === null ? '' : ` ${flag}`} "$BELAYTERM_BRIEF"`;
+}
+
+/**
+ * Starts the agent in a session of its own. Never replaces anything: a session, folder or
+ * branch of that name ends it before anything is made, and git and tmux refuse again on their
+ * own. The window stays when the agent ends (`remain-on-exit`), so its last words can be read
+ * and "finished" and "failed" are tmux's to report, not a guess.
+ */
+export function taskStartCommand(name: SessionName): RemoteCommand {
+  if (parseSessionName(name) === null) {
+    throw new Error('refusing to start a task whose name did not pass parseSessionName');
+  }
+  return forRemoteShell(
+    [
+      `{ IFS= read -r p && IFS= read -r l && IFS= read -r d && IFS= read -r w && IFS= read -r s; } || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      // The full stop keeps line breaks at the end, and keeps tmux from reading a last `;` as its own.
+      'b=$(cat; echo .)',
+      `cd -- "$d" 2>/dev/null || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      ...FIND_TMUX,
+      `if "$T" has-session -t "=$1" 2>/dev/null; then exit ${String(TASK_TAKEN_EXIT)}; fi`,
+      'if [ -n "$w" ]; then ' +
+        `if [ -e "$w" ] || [ -L "$w" ] || git show-ref -q --verify "refs/heads/task/$1"; then exit ${String(TASK_TAKEN_EXIT)}; fi; ` +
+        `git worktree add -b "task/$1" -- "$w" HEAD </dev/null >/dev/null 2>&1 || exit ${String(TASK_GIT_EXIT)}; ` +
+        `cd -- "$w/$s" || exit ${String(TASK_GIT_EXIT)}; fi`,
+      `"$T" new-session -d -P -F "#{session_id}|#{session_created}|#{window_id}" -s "$1" sh -c "$p" belayterm "\${SHELL:-/bin/sh}" "$l" "$b" ";" set-option -w -t "=$1:" remain-on-exit on || exit ${String(TASK_START_EXIT)}`,
+    ].join('; '),
+    [name],
+  );
+}
+
+export function taskStartInput(start: TaskStart): Buffer {
+  const lines = [PANE_SCRIPT, agentLine(start.agent), start.folder, start.worktree ?? '', start.sub];
+  if (lines.some((line) => /[\n\r\0]/.test(line)) || !isTaskBrief(start.brief)) {
+    throw new Error('refusing to send a task that did not pass its checks');
+  }
+  return Buffer.from(`${lines.join('\n')}\n${start.brief}`, 'utf8');
 }

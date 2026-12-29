@@ -21,6 +21,8 @@ interface DialogProps {
   footer: ReactNode;
   /** For content that is a table rather than a sentence: the Settings page. */
   wide?: boolean;
+  /** For the agent tasks board, whose columns need the window's width. */
+  board?: boolean;
 }
 
 /**
@@ -44,7 +46,7 @@ function supportsDialogMethod(element: HTMLDialogElement, method: string): boole
   return typeof (element as unknown as Record<string, unknown>)[method] === 'function';
 }
 
-export function Dialog({ title, onDismiss, children, footer, wide = false }: DialogProps): JSX.Element {
+export function Dialog({ title, onDismiss, children, footer, wide = false, board = false }: DialogProps): JSX.Element {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [nativeModal, setNativeModal] = useState(true);
   const titleId = useId();
@@ -80,7 +82,7 @@ export function Dialog({ title, onDismiss, children, footer, wide = false }: Dia
   return (
     <dialog
       ref={dialogRef}
-      className={wide ? 'bt-dialog bt-dialog--wide' : 'bt-dialog'}
+      className={board ? 'bt-dialog bt-dialog--board' : wide ? 'bt-dialog bt-dialog--wide' : 'bt-dialog'}
       data-native-modal={nativeModal}
       aria-labelledby={titleId}
       /*

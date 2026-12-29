@@ -11,6 +11,11 @@
   max-width: min(56rem, calc(100vw - 2rem));
 }
 
+.bt-dialog--board {
+  width: min(76rem, calc(100vw - 2rem));
+  max-width: min(76rem, calc(100vw - 2rem));
+}
+
 .bt-dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
