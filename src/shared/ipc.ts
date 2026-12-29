@@ -247,6 +247,12 @@ export const IPC_CHANNELS = [
    */
   'attach:pasteImage',
   /**
+   * A picture dropped onto a session (RTM F-22g). Takes the attach id and the dropped file's
+   * bytes, never its name or path. Main checks the bytes are a PNG or JPEG of a sane size
+   * (dropped-image.ts), turns them into a PNG, and saves that as `attach:pasteImage` does.
+   */
+  'attach:dropImage',
+  /**
    * A link in a session, ⌘/Ctrl-clicked (owner 2026-12-26): main opens it in the user's
    * browser. Only http(s), through parseExternalUrl. Opened at once only if that attachment's
    * panes printed it; otherwise main asks first, showing the address (seen-links.ts says why).
@@ -960,7 +966,8 @@ export type AttachEndReason =
   | 'protocol-error';
 
 /** Why a picture was not pasted. `no-image`: the clipboard holds none. */
-export type PasteImageProblem = 'no-image' | 'too-large' | 'not-connected' | 'failed';
+/** `not-image`: dropped bytes that are not a PNG or JPEG main will decode (attach:dropImage). */
+export type PasteImageProblem = 'no-image' | 'not-image' | 'too-large' | 'not-connected' | 'failed';
 export type PasteImageResult = { ok: true; path: string } | { ok: false; problem: PasteImageProblem };
 
 /**
@@ -1179,6 +1186,8 @@ export interface BelaytermApi {
     setJournal(attachId: string, on: boolean): Promise<void>;
     /** Saves the clipboard's picture on the host; resolves with its path there, or why not. */
     pasteImage(attachId: string): Promise<PasteImageResult>;
+    /** Saves a dropped picture's bytes on the host as PNG; resolves with its path there, or why not. */
+    dropImage(attachId: string, bytes: Uint8Array): Promise<PasteImageResult>;
     /** Opens a link from the session in the user's browser; main checks it, and may ask first. */
     openLink(attachId: string, url: string): Promise<OpenLinkResult>;
     onEvent(handler: (event: AttachEvent) => void): () => void;

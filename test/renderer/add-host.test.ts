@@ -154,6 +154,7 @@ function install(): void {
       renameWindow: () => Promise.resolve(),
       setJournal: () => Promise.resolve(),
       pasteImage: () => Promise.resolve({ ok: false as const, problem: 'no-image' as const }),
+      dropImage: () => Promise.resolve({ ok: false as const, problem: 'not-image' as const }),
       openLink: () => Promise.resolve('refused' as const),
       onEvent: () => () => undefined,
     },

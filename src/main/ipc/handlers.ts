@@ -88,6 +88,7 @@ import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
 import { parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { readPictureHeader } from '../dropped-image.js';
 import { parseExternalUrl } from '../external-url.js';
 import { LocalTerminals } from '../local-terminals.js';
 import { randomBytes } from 'node:crypto';
@@ -601,6 +602,47 @@ async function handleAttachPasteImage(event: IpcMainInvokeEvent, ...args: unknow
   const png = await readClipboardPng().catch(() => null);
   if (png === null || png.length === 0) {
     return { ok: false, problem: 'no-image' };
+  }
+  if (png.length > MAX_PASTED_IMAGE_BYTES) {
+    return { ok: false, problem: 'too-large' };
+  }
+  return hostService().savePastedImage(hostId, png, pastedImageName(new Date(), randomBytes(4).toString('hex')));
+}
+
+/** Dropped bytes as a PNG, or null when they do not decode. Main's own decoder, set in index.ts. */
+let droppedToPng: (bytes: Buffer) => Buffer | null = () => null;
+
+/**
+ * A picture dropped onto a session (RTM F-22g). The bytes are the only thing taken from the
+ * page; the header is read before anything decodes them, and what is saved is main's own PNG
+ * of the picture, so whatever else the file carried (a photo's location, say) stays behind.
+ */
+async function handleAttachDropImage(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PasteImageResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:dropImage', args, 2);
+  knownAttachment('attach:dropImage', args[0]);
+  const bytes = args[1];
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
+    throw new Error('IPC rejected: attach:dropImage expects the dropped picture\'s bytes');
+  }
+  if (bytes.length > MAX_PASTED_IMAGE_BYTES) {
+    return { ok: false, problem: 'too-large' };
+  }
+  const hostId = attachmentRegistry().hostOf(args[0] as string);
+  if (hostId === undefined) {
+    return { ok: false, problem: 'not-connected' };
+  }
+  if (readPictureHeader(bytes) === null) {
+    return { ok: false, problem: 'not-image' };
+  }
+  let png: Buffer | null;
+  try {
+    png = droppedToPng(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  } catch {
+    png = null;
+  }
+  if (png === null || png.length === 0) {
+    return { ok: false, problem: 'not-image' };
   }
   if (png.length > MAX_PASTED_IMAGE_BYTES) {
     return { ok: false, problem: 'too-large' };
@@ -1190,6 +1232,7 @@ const INVOKE_HANDLERS = {
   'attach:renameWindow': handleAttachRenameWindow,
   'attach:setJournal': handleAttachSetJournal,
   'attach:pasteImage': handleAttachPasteImage,
+  'attach:dropImage': handleAttachDropImage,
   'attach:openLink': handleAttachOpenLink,
   'local:open': handleLocalOpen,
   'local:openOnHost': handleLocalOpenOnHost,
@@ -1241,7 +1284,9 @@ export function registerIpcHandlers(
   ai: AiControl = memoryAi(),
   attention: AttentionControl = memoryAttention(),
   approvals: ApprovalControl = noApprovals(),
+  dropToPng: (bytes: Buffer) => Buffer | null = () => null,
 ): void {
+  droppedToPng = dropToPng;
   approvalControl = approvals;
   attentionControl = attention;
   bridgeControl = bridge;

@@ -342,6 +342,16 @@ async function confirmDestructiveApproval(prompt: ApprovalPrompt): Promise<boole
  * The clipboard's picture as PNG, or null when it holds none. PNG as it is; another image
  * type (a JPEG copied from a browser) goes through nativeImage so the host always gets a PNG.
  */
+/**
+ * A dropped picture (attach:dropImage), already checked to be a PNG or JPEG of a sane size
+ * (dropped-image.ts). Decoded and written out again as PNG, so the host gets the picture and
+ * nothing else the file carried.
+ */
+function droppedPictureToPng(bytes: Buffer): Buffer | null {
+  const image = nativeImage.createFromBuffer(bytes);
+  return image.isEmpty() ? null : image.toPNG();
+}
+
 async function readClipboardPng(): Promise<Buffer | null> {
   for (const item of await clipboard.read()) {
     const type = item.types.find((each) => each === "image/png") ?? item.types.find((each) => each.startsWith("image/"));
@@ -1040,6 +1050,8 @@ void app.whenReady().then(() => {
       sendPromptKey: (id, windowId, key) => hostService.sendPromptKey(id, windowId, key),
       confirmDestructive: confirmDestructiveApproval,
     }),
+    // A dropped picture is decoded here, in main, only after its header passed (attach:dropImage).
+    droppedPictureToPng,
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));
