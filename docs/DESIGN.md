@@ -139,6 +139,11 @@ Two mechanisms, deliberately:
     On Windows and Linux, right-click works as in Windows Terminal (issue #40): with a
     selection it copies, without one it asks main for Edit → Paste (`window:paste`, no
     arguments), so the paste goes through the same paste event and check. macOS keeps ⌘C/⌘V.
+    Plain Ctrl+C and Ctrl+V work there too (RTM F-22h, request #8), as in Windows Terminal:
+    Ctrl+C copies only while text is selected, then clears the selection, and reaches the
+    program otherwise; Ctrl+V pastes through the same check. Ctrl+Shift+C/V still work. In a
+    program that takes the mouse (full-screen Claude Code), Shift+drag selects; on macOS
+    Option+drag, which xterm.js allows only with `macOptionClickForcesSelection`.
   - A split window shows its **active pane** and says so; switching panes is the user's tmux
     prefix. Drawing tmux's layout natively is deferred.
   - **tmux 3.1c never sends `%exit`**, not even when its session is killed. On every
@@ -457,8 +462,11 @@ lines never leave the main process; only the status word does.
 
 **Noticing without being interrupted (phase 7b):** the number of windows awaiting you, across
 connected hosts, is the app icon's badge — the Dock on macOS, launchers that support it on
-Linux, nothing on Windows. No pop-up, no sound. A host that disconnects, fails to list, or
-leaves the config takes its share of the count with it.
+Linux. Windows ignores a badge count, so there (RTM F-27e, owner 2026-12-29: it shows the
+waiting count, not open sessions or windows) the number is a small red dot drawn in code
+over the taskbar button (`badge.ts`, `setOverlayIcon`), 1 to 9 then 9+, read out as "may be
+waiting". No pop-up, no sound. A host that disconnects, fails to list, or leaves the config
+takes its share of the count with it.
 
 **Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
 from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a

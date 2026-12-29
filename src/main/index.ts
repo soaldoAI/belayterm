@@ -25,6 +25,7 @@ import {
   type BaseWindow,
 } from "electron";
 import { APP_ENTRY_URL, APP_SCHEME, serveAppRequest } from "./app-protocol.js";
+import { badgeBitmap, badgeDescription, badgeLabel } from "./badge.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
 import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
@@ -205,10 +206,9 @@ const hostService = createHostService({
       sendHostState(window, event);
     }
   },
-  // DESIGN §5: a hint, so a badge on the app icon (the Dock on macOS; Unity-style launchers on
-  // Linux; nothing on Windows) — no pop-up, no sound. 0 clears it.
+  // DESIGN §5: a hint, so a badge on the app icon — no pop-up, no sound. 0 clears it.
   onAwaiting: (count) => {
-    app.setBadgeCount(count);
+    showAwaitingBadge(count);
   },
   onListed: (hostId, result) => {
     lastListed.set(hostId, Date.now());
@@ -372,6 +372,32 @@ async function readClipboardPng(): Promise<Buffer | null> {
   return null;
 }
 
+/** The count last shown, so a window opened later gets the same badge. */
+let awaitingBadge = 0;
+
+/**
+ * The Dock on macOS and Unity-style launchers on Linux take a count; Windows ignores one, so
+ * there the number is drawn over the taskbar button (badge.ts, RTM F-27e).
+ */
+function showAwaitingBadge(count: number): void {
+  awaitingBadge = count;
+  app.setBadgeCount(count);
+  if (process.platform === "win32") {
+    for (const window of BrowserWindow.getAllWindows()) {
+      overlayAwaiting(window, count);
+    }
+  }
+}
+
+function overlayAwaiting(window: BrowserWindow, count: number): void {
+  const bitmap = badgeBitmap(badgeLabel(count));
+  const image =
+    bitmap === null
+      ? null
+      : nativeImage.createFromBitmap(bitmap.pixels, { width: bitmap.size, height: bitmap.size, scaleFactor: 2 });
+  window.setOverlayIcon(image, badgeDescription(count));
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -408,6 +434,9 @@ function createWindow(): BrowserWindow {
 
   window.once("ready-to-show", () => {
     window.show();
+    if (process.platform === "win32" && awaitingBadge > 0) {
+      overlayAwaiting(window, awaitingBadge);
+    }
   });
 
   // Routes the titlebar X and `window.belayterm.window.close()` through the same question the

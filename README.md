@@ -409,9 +409,11 @@ Passwords are not supported — keys through an agent only.
    tmux sessions appear under it, each with its agent status.
 3. **Open a session:** click it. It opens on the right, one tab per tmux window. Type as in any
    terminal. Scroll back with the mouse wheel. To copy, select with the mouse and press ⌘C on a
-   Mac, or **Ctrl+Shift+C** on Windows and Linux; paste with ⌘V or **Ctrl+Shift+V**. On
-   Windows and Linux, **right-click** also works: it copies the selection, or pastes when
-   nothing is selected. Plain Ctrl+C still stops the running program, as in any terminal.
+   Mac, or **Ctrl+C** on Windows and Linux; paste with ⌘V or **Ctrl+V**. Ctrl+C copies only
+   while text is selected; with nothing selected it still stops the running program, as in any
+   terminal. Ctrl+Shift+C / Ctrl+Shift+V and **right-click** work too: right-click copies the
+   selection, or pastes when nothing is selected. In a program that takes the mouse (Claude
+   Code in full screen, vim), hold **Shift** while you drag to select (**Option** on a Mac).
 4. **Start a session:** **+ New session** under a connected host starts one straight away
    (`session-1`, `session-2`, …) and opens it. To name it, click its name in the header, or
    right-click it in the list → **Rename…**. To give the name first: right-click the host →

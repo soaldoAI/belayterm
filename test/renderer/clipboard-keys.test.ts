@@ -17,23 +17,39 @@ const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({
 
 describe('copy and paste keys in the terminal', () => {
   it('copies on Ctrl+Shift+C and pastes on Ctrl+Shift+V, off macOS', () => {
-    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), false)).toBe('copy');
-    expect(clipboardKey(press('KeyV', { ctrlKey: true, shiftKey: true }), false)).toBe('paste');
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), false, true)).toBe('copy');
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), false, false)).toBe('copy');
+    expect(clipboardKey(press('KeyV', { ctrlKey: true, shiftKey: true }), false, false)).toBe('paste');
   });
 
-  it('leaves plain Ctrl+C and Ctrl+V to the program: Ctrl+C is how you stop one', () => {
-    expect(clipboardKey(press('KeyC', { ctrlKey: true }), false)).toBeNull();
-    expect(clipboardKey(press('KeyV', { ctrlKey: true }), false)).toBeNull();
+  // Request #8 (RTM F-22h): on Windows plain Ctrl+C and Ctrl+V did not copy or paste.
+  it('copies on plain Ctrl+C while text is selected, as Windows Terminal does', () => {
+    expect(clipboardKey(press('KeyC', { ctrlKey: true }), false, true)).toBe('copy');
   });
 
-  it('leaves other Ctrl+Shift keys, and Alt or Meta combinations, alone', () => {
-    expect(clipboardKey(press('KeyA', { ctrlKey: true, shiftKey: true }), false)).toBeNull();
-    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, altKey: true }), false)).toBeNull();
-    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, metaKey: true }), false)).toBeNull();
+  it('pastes on plain Ctrl+V, off macOS', () => {
+    expect(clipboardKey(press('KeyV', { ctrlKey: true }), false, false)).toBe('paste');
+    expect(clipboardKey(press('KeyV', { ctrlKey: true }), false, true)).toBe('paste');
+  });
+
+  it('leaves plain Ctrl+C to the program when nothing is selected: Ctrl+C is how you stop one', () => {
+    expect(clipboardKey(press('KeyC', { ctrlKey: true }), false, false)).toBeNull();
+  });
+
+  it('leaves other Ctrl keys, and Alt or Meta combinations, alone', () => {
+    expect(clipboardKey(press('KeyA', { ctrlKey: true, shiftKey: true }), false, true)).toBeNull();
+    expect(clipboardKey(press('KeyD', { ctrlKey: true }), false, true)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, altKey: true }), false, true)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true, metaKey: true }), false, true)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, altKey: true }), false, true)).toBeNull();
+    expect(clipboardKey(press('KeyV', { ctrlKey: true, altKey: true }), false, false)).toBeNull();
+    expect(clipboardKey(press('KeyC'), false, true)).toBeNull();
   });
 
   it('does nothing on macOS, where ⌘C and ⌘V are the menu\'s', () => {
-    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), true)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true, shiftKey: true }), true, true)).toBeNull();
+    expect(clipboardKey(press('KeyC', { ctrlKey: true }), true, true)).toBeNull();
+    expect(clipboardKey(press('KeyV', { ctrlKey: true }), true, false)).toBeNull();
   });
 
   it('tells macOS from Windows and Linux by the user agent', () => {

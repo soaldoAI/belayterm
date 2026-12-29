@@ -164,7 +164,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'agents',
     title: 'Agent status: which sessions need you',
-    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'notification', 'running', 'finished'],
+    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'taskbar', 'dock', 'number', 'notification', 'running', 'finished'],
     blocks: [
       p('belayterm watches each tmux window of a connected host and shows a hint next to it:'),
       list(
@@ -174,7 +174,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         '✕ failed: the program ended with an error.',
         '○ idle shell: just a shell, with nothing running.',
       ),
-      p('The number of windows awaiting you shows as a badge on the app icon (the Dock on a Mac). There is no pop-up and no sound, and belayterm never answers an agent for you.'),
+      p('The number of windows that may be waiting for you shows as a red number on belayterm’s icon: in the Dock on a Mac, on the taskbar button on Windows, and on Linux desktops that show app badges. It counts the same windows as Needs attention, shows 9+ above nine, and goes away at none. There is no pop-up and no sound, and belayterm never answers an agent for you.'),
     ],
   },
   {
@@ -254,9 +254,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'copy',
     title: 'Copy, paste and scrolling',
-    keywords: ['clipboard', 'select', 'right-click', 'right click', 'scrollback', 'history', 'ctrl c', 'picture', 'image', 'screenshot', 'drag', 'drop', 'drag and drop', 'check paste', 'password', 'link', 'url', 'browser', 'open link'],
+    keywords: ['clipboard', 'select', 'right-click', 'right click', 'scrollback', 'history', 'ctrl c', 'ctrl v', 'shift', 'full screen', 'picture', 'image', 'screenshot', 'drag', 'drop', 'drag and drop', 'check paste', 'password', 'link', 'url', 'browser', 'open link'],
     blocks: [
-      p('Select text with the mouse, then copy: ⌘C on a Mac, Ctrl+Shift+C on Windows and Linux. Paste with ⌘V, or Ctrl+Shift+V. On Windows and Linux right-click also works, as in Windows Terminal: it copies the selection, or pastes when nothing is selected. Plain Ctrl+C still stops the running program, as in any terminal.'),
+      p('Select text with the mouse, then copy: ⌘C on a Mac, Ctrl+C on Windows and Linux. Paste with ⌘V, or Ctrl+V. On Windows and Linux Ctrl+C copies only while text is selected; with nothing selected it stops the running program, as in any terminal. Ctrl+Shift+C and Ctrl+Shift+V work too, and so does right-click, as in Windows Terminal: it copies the selection, or pastes when nothing is selected.'),
+      p('Some programs take the mouse for themselves, such as Claude Code in full screen or vim, so a plain drag does not select there. Hold Shift while you drag (Option on a Mac) and it selects as usual.'),
       p('A paste first waits in a box above the terminal, showing exactly what will be pasted, so you can check or edit it. Enter pastes it, Shift+Enter adds a line, Esc cancels. After any paste belayterm says how much it pasted, such as “Pasted 12 characters”, so a paste into a password prompt, which shows nothing, is not a guess. Settings → Pasting can show only pastes of more than one line, or none.'),
       p('Paste a picture, such as a screenshot, and it is saved on the server in ~/.belayterm/pastes, readable only by you, and its path is pasted, so an AI agent there can open it. Nothing deletes old pictures: clear that folder when you like.'),
       p('You can also drag a picture file (PNG or JPEG) from your desktop or a folder and drop it onto the session: it is saved the same way and its path is pasted. Up to five at a time, each up to 25 MB. belayterm sends the picture only, not the file’s name or where it was on your computer, and saves a fresh copy as PNG, so details hidden in the file, such as where a photo was taken, stay behind.'),

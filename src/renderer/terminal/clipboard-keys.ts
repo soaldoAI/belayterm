@@ -1,10 +1,15 @@
 /**
  * Copy and paste keys for the terminal on Windows and Linux.
  *
- * There, Ctrl+C has to reach the program (it is how you stop one), so the terminal convention
- * is Ctrl+Shift+C to copy and Ctrl+Shift+V to paste, as in Windows Terminal and GNOME
- * Terminal. xterm.js does not know that convention: it sent Ctrl+Shift+C to the program as a
- * plain Ctrl+C, so the copy key stopped whatever was running (e2e with real keys, 2026-12-23).
+ * Ctrl+C has to reach the program when nothing is selected (it is how you stop one), so the
+ * old terminal convention is Ctrl+Shift+C and Ctrl+Shift+V, as in GNOME Terminal. xterm.js
+ * does not know that convention: it sent Ctrl+Shift+C to the program as a plain Ctrl+C, so the
+ * copy key stopped whatever was running (e2e with real keys, 2026-12-23).
+ *
+ * Windows users expect plain Ctrl+C and Ctrl+V too (request #8, RTM F-22h), and Windows
+ * Terminal does what is done here: Ctrl+C copies only while text is selected, and is the
+ * program's Ctrl+C otherwise; Ctrl+V pastes. The few programs that read Ctrl+V themselves
+ * lose it, as they do in Windows Terminal (vim takes Ctrl+Q for the same thing).
  *
  * macOS needs none of this: ⌘C and ⌘V are the Edit menu's, and no terminal program sees ⌘.
  */
@@ -21,12 +26,15 @@ export interface KeyLike {
   metaKey: boolean;
 }
 
-/** `code`, not `key`: the physical C and V, whatever the keyboard layout calls them. */
-export function clipboardKey(event: KeyLike, isMac: boolean): ClipboardKey | null {
-  if (isMac || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) {
+/**
+ * `code`, not `key`: the physical C and V, whatever the keyboard layout calls them.
+ * `hasSelection` decides plain Ctrl+C: a copy with text selected, the program's otherwise.
+ */
+export function clipboardKey(event: KeyLike, isMac: boolean, hasSelection: boolean): ClipboardKey | null {
+  if (isMac || !event.ctrlKey || event.altKey || event.metaKey) {
     return null;
   }
-  if (event.code === 'KeyC') return 'copy';
+  if (event.code === 'KeyC') return event.shiftKey || hasSelection ? 'copy' : null;
   if (event.code === 'KeyV') return 'paste';
   return null;
 }
