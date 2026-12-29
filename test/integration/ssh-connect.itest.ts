@@ -34,6 +34,7 @@ import { parseKnownHosts, type KnownHostEntry } from '../../src/main/ssh/known-h
 import type { KeyLoader } from '../../src/main/ssh/key-loader';
 import { parsePublicKeyLine } from '../../src/main/ssh/public-keys';
 import type { SessionFolder, SessionName } from '../../src/main/tmux/commands';
+import { createApprovals } from '../../src/main/agents/approvals';
 
 const run = promisify(execFile);
 
@@ -1008,6 +1009,73 @@ describe('pasting a picture (owner 2026-12-26), over real sshd', () => {
       // The same name again is refused, never written over.
       expect(await ssh.service.savePastedImage('box', Buffer.from('other'), name)).toEqual({ ok: false, problem: 'failed' });
     } finally {
+      ssh.service.shutdown();
+    }
+  });
+});
+
+describe('approval cards (RTM F-71), through real sshd to real tmux', () => {
+  /*
+   * A window shows Claude Code's permission prompt exactly as recorded from Claude Code 2.1.355
+   * (test/fixtures/agents/), and then reads ONE raw byte and writes it down in hex. So what
+   * reached the program is observed inside the container, not taken from the app.
+   */
+  const SHOWN = readFileSync(new URL('../fixtures/agents/claude-code-2.1.355-bash-prompt.txt', import.meta.url), 'utf8');
+  const asAlice = (...args: string[]): Promise<{ stdout: string }> => run('docker', ['exec', '-u', 'alice', container, ...args]);
+
+  async function promptWindow(name: string): Promise<string> {
+    const local = join(mkdtempSync(join(tmpdir(), 'belayterm-prompt-')), `${name}.prompt`);
+    writeFileSync(local, SHOWN);
+    await run('docker', ['cp', local, `${container}:/tmp/${name}.prompt`]);
+    await run('docker', ['exec', container, 'chmod', '644', `/tmp/${name}.prompt`]);
+    const script = `cat /tmp/${name}.prompt; stty raw -echo; dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' ' > /tmp/${name}.key; stty sane; sleep 600`;
+    await asAlice('tmux', 'new-session', '-d', '-s', name, '-x', '100', '-y', '50', 'sh', '-c', script);
+    for (let tries = 0; tries < 50; tries += 1) {
+      const screen = (await asAlice('tmux', 'capture-pane', '-p', '-t', `=${name}:`)).stdout;
+      if (screen.includes('esc to cancel')) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return (await asAlice('tmux', 'display', '-p', '-t', `=${name}:`, '#{window_id}')).stdout.trim();
+  }
+  const keyReceived = async (name: string): Promise<string> => {
+    for (let tries = 0; tries < 30; tries += 1) {
+      const { stdout } = await asAlice('sh', '-c', `cat /tmp/${name}.key 2>/dev/null || true`);
+      if (stdout.trim() !== '') return stdout.trim();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return '';
+  };
+
+  it('reads the question, presses "1" to approve and Esc to deny, and nothing for a card that no longer matches', async () => {
+    const ssh = session({ knownHosts: scanned, agent: goodAgent.socket });
+    expect(await ssh.outcome('box')).toEqual({ state: 'connected', reason: null, failedHop: null });
+    try {
+      const approvals = createApprovals({
+        readWindow: (id, windowId, lines) => ssh.service.readWindow(id, windowId, lines),
+        sendPromptKey: (id, windowId, key) => ssh.service.sendPromptKey(id, windowId, key),
+        confirmDestructive: () => Promise.resolve(false),
+      });
+      const yes = await promptWindow('approve');
+      const no = await promptWindow('deny');
+
+      const card = await approvals.read('box', yes);
+      if (!card.ok || card.prompt === null) throw new Error(`no card: ${JSON.stringify(card)}`);
+      expect(card.prompt).toMatchObject({ agent: 'Claude Code', command: 'touch /tmp/belayterm-probe-yes', risk: 'normal' });
+
+      // The same question in another window: its card is not valid here, and nothing is pressed.
+      expect(await approvals.answer('box', no, card.prompt.fingerprint, 'approve')).toEqual({ ok: false, problem: 'changed' });
+      expect(await keyReceived('deny')).toBe('');
+
+      expect(await approvals.answer('box', yes, card.prompt.fingerprint, 'approve')).toEqual({ ok: true });
+      expect(await keyReceived('approve')).toBe('31');
+
+      const other = await approvals.read('box', no);
+      if (!other.ok || other.prompt === null) throw new Error('no card');
+      expect(await approvals.answer('box', no, other.prompt.fingerprint, 'deny')).toEqual({ ok: true });
+      expect(await keyReceived('deny')).toBe('1b');
+    } finally {
+      await asAlice('tmux', 'kill-session', '-t', '=approve').catch(() => undefined);
+      await asAlice('tmux', 'kill-session', '-t', '=deny').catch(() => undefined);
       ssh.service.shutdown();
     }
   });

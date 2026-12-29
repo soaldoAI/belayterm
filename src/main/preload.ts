@@ -50,6 +50,9 @@ type HostSort = import('../shared/ipc.js').HostSort;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
 type PasteImageResult = import('../shared/ipc.js').PasteImageResult;
 type OpenLinkResult = import('../shared/ipc.js').OpenLinkResult;
+type ApprovalReadResult = import('../shared/ipc.js').ApprovalReadResult;
+type ApprovalAnswerResult = import('../shared/ipc.js').ApprovalAnswerResult;
+type ApprovalChoice = import('../shared/ipc.js').ApprovalChoice;
 type LocalEvent = import('../shared/ipc.js').LocalEvent;
 type LocalEventChannel = import('../shared/ipc.js').LocalEventChannel;
 type LocalOpenResult = import('../shared/ipc.js').LocalOpenResult;
@@ -307,6 +310,12 @@ const api: BelaytermApi = {
         ipcRenderer.removeListener(ATTACH_EVENT, listener);
       };
     },
+  },
+  // Ids and a choice only: main reads the screen and picks the key (agents/approvals.ts).
+  approvals: {
+    read: (hostId: string, windowId: string) => invoke('approvals:read', hostId, windowId) as Promise<ApprovalReadResult>,
+    answer: (hostId: string, windowId: string, fingerprint: string, choice: ApprovalChoice) =>
+      invoke('approvals:answer', hostId, windowId, fingerprint, choice) as Promise<ApprovalAnswerResult>,
   },
   local: {
     open: (columns: number, rows: number) => invoke('local:open', columns, rows) as Promise<LocalOpenResult>,

@@ -30,6 +30,7 @@ import { tellDownloadDone, type AttentionDependencies } from "./download-notice.
 import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
 import { openInstaller } from "./installer-open.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
+import { createApprovals } from "./agents/approvals.js";
 import { connectAgent, nodeConnectDeps } from "./agent-bridge/connect.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
@@ -95,7 +96,7 @@ import {
 } from "./ssh/host-service.js";
 import { proxyCommandEnvironment } from "./ssh/proxy-command.js";
 import { macKeyLoader } from "./ssh/key-loader.js";
-import type { MainEvent, OpenLinkResult, SessionMenuState } from "../shared/ipc.js";
+import type { ApprovalPrompt, MainEvent, OpenLinkResult, SessionMenuState } from "../shared/ipc.js";
 
 /*
  * Forces `sandbox: true` on every renderer this app will ever create, including any future
@@ -315,6 +316,27 @@ async function askToAllowAgent(client: string): Promise<boolean> {
 }
 
 let agentBridge: AgentBridge | null = null;
+
+/**
+ * Approval cards (RTM F-71): one more question before a destructive command is approved from
+ * a card. The command is shown whole, as the agent's own prompt shows it.
+ */
+async function confirmDestructiveApproval(prompt: ApprovalPrompt): Promise<boolean> {
+  const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const options: Electron.MessageBoxOptions = {
+    type: "warning",
+    title: "Approve this command?",
+    buttons: ["Cancel", "Approve once"],
+    defaultId: 0,
+    cancelId: 0,
+    message: `${prompt.agent} wants to run a command that ${prompt.riskReason === null ? "may delete or overwrite something" : prompt.riskReason.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}.`,
+    detail: [prompt.command, "", "belayterm checks the question is still on screen before it answers. Approve only if you meant this."].join("\n"),
+  };
+  const { response } = await (parent !== undefined
+    ? dialog.showMessageBox(parent, options)
+    : dialog.showMessageBox(options));
+  return response === 1;
+}
 
 /**
  * The clipboard's picture as PNG, or null when it holds none. PNG as it is; another image
@@ -984,6 +1006,11 @@ void app.whenReady().then(() => {
         return next;
       },
     },
+    createApprovals({
+      readWindow: (id, windowId, lines) => hostService.readWindow(id, windowId, lines),
+      sendPromptKey: (id, windowId, key) => hostService.sendPromptKey(id, windowId, key),
+      confirmDestructive: confirmDestructiveApproval,
+    }),
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

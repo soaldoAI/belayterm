@@ -27,6 +27,8 @@ import {
   type CloudResult,
   type HostList,
   type AttachOpenResult,
+  type ApprovalAnswerResult,
+  type ApprovalReadResult,
   type IpcChannel,
   type SessionListResult,
   type AddHostResult,
@@ -77,6 +79,7 @@ import type { Attachment } from '../tmux/attachment.js';
 import { isWindowName } from '../tmux/control-commands.js';
 import { MAX_INPUT_BYTES } from '../tmux/attachment.js';
 import { isSessionId, isWindowId } from '../tmux/control.js';
+import { noApprovals, type ApprovalControl } from '../agents/approvals.js';
 import { isTerminalSize } from '../tmux/control-commands.js';
 import { getAppInfo } from '../app-info.js';
 import { resolveClose } from '../close-guard.js';
@@ -622,6 +625,48 @@ async function handleAttachOpenLink(event: IpcMainInvokeEvent, ...args: unknown[
   return openLinkInBrowser(url, seen);
 }
 
+/*
+ * Approval cards (RTM F-71). The page names a listed host and a tmux window id, and for an
+ * answer the card's fingerprint and approve/deny. Which key is pressed, and whether any is,
+ * is decided in agents/approvals.ts from the screen as main reads it then.
+ */
+let approvalControl: ApprovalControl = noApprovals();
+
+function fingerprintArgument(channel: IpcChannel, value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
+    throw new Error(`IPC rejected: ${channel} expects the fingerprint of a card`);
+  }
+  return value;
+}
+
+function approvalHost(channel: IpcChannel, value: unknown): string {
+  const id = parseHostId(value);
+  if (id === null || !hostService().knows(id)) {
+    throw new Error(`IPC rejected: ${channel} expects the id of a host returned by hosts:list`);
+  }
+  return id;
+}
+
+async function handleApprovalsRead(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<ApprovalReadResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('approvals:read', args, 2);
+  const hostId = approvalHost('approvals:read', args[0]);
+  const windowId = windowIdArgument('approvals:read', args[1]);
+  return approvalControl.read(hostId, windowId);
+}
+
+async function handleApprovalsAnswer(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<ApprovalAnswerResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('approvals:answer', args, 4);
+  const hostId = approvalHost('approvals:answer', args[0]);
+  const windowId = windowIdArgument('approvals:answer', args[1]);
+  const fingerprint = fingerprintArgument('approvals:answer', args[2]);
+  if (args[3] !== 'approve' && args[3] !== 'deny') {
+    throw new Error('IPC rejected: approvals:answer expects "approve" or "deny"');
+  }
+  return approvalControl.answer(hostId, windowId, fingerprint, args[3]);
+}
+
 let localTerminals: LocalTerminals = new LocalTerminals(() => undefined, () => null);
 
 function knownLocal(channel: IpcChannel, value: unknown): string {
@@ -1151,6 +1196,8 @@ const INVOKE_HANDLERS = {
   'local:input': handleLocalInput,
   'local:resize': handleLocalResize,
   'local:close': handleLocalClose,
+  'approvals:read': handleApprovalsRead,
+  'approvals:answer': handleApprovalsAnswer,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -1193,7 +1240,9 @@ export function registerIpcHandlers(
   bridge: BridgeControl = memoryBridge(),
   ai: AiControl = memoryAi(),
   attention: AttentionControl = memoryAttention(),
+  approvals: ApprovalControl = noApprovals(),
 ): void {
+  approvalControl = approvals;
   attentionControl = attention;
   bridgeControl = bridge;
   aiControl = ai;

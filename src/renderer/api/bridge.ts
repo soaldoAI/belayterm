@@ -25,6 +25,9 @@
 
 import type {
   AiKeyAnswer,
+  ApprovalAnswerResult,
+  ApprovalChoice,
+  ApprovalReadResult,
   AiLocalModels,
   AiModel,
   AiProvider,
@@ -729,4 +732,37 @@ export function localClose(termId: string): void {
 
 export function onLocalEvent(handler: (event: LocalEvent) => void): () => void {
   return localApi()?.onEvent(handler) ?? (() => undefined);
+}
+
+/**
+ * Approval cards (RTM F-71). Ids and a choice only; main reads the screen and picks the key.
+ * An older preload without them reads as "no card", so the panel falls back to Open.
+ */
+function approvalsApi(): BelaytermApi["approvals"] | undefined {
+  const api = getBelaytermApi();
+  const approvals = (api as unknown as { approvals?: BelaytermApi["approvals"] } | undefined)?.approvals;
+  return approvals !== undefined && bridgeHasFunction(approvals, "read") && bridgeHasFunction(approvals, "answer")
+    ? approvals
+    : undefined;
+}
+
+export function readApproval(hostId: string, windowId: string): Promise<ApprovalReadResult> {
+  const approvals = approvalsApi();
+  if (approvals === undefined) {
+    return Promise.resolve({ ok: true, prompt: null });
+  }
+  return approvals.read(hostId, windowId).catch(() => ({ ok: false, problem: "failed" }) as const);
+}
+
+export function answerApproval(
+  hostId: string,
+  windowId: string,
+  fingerprint: string,
+  choice: ApprovalChoice,
+): Promise<ApprovalAnswerResult> {
+  const approvals = approvalsApi();
+  if (approvals === undefined) {
+    return Promise.resolve({ ok: false, problem: "failed" });
+  }
+  return approvals.answer(hostId, windowId, fingerprint, choice).catch(() => ({ ok: false, problem: "failed" }) as const);
 }

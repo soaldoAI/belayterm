@@ -181,6 +181,28 @@ export function readWindowCommand(windowId: string, lines: number): RemoteComman
   return tmux(`-u capture-pane -p -J -t "$1" -S -${String(lines)}`, [windowId]);
 }
 
+/** The keys an approval card may press, as tmux `send-keys -H` hex: a digit 1–9, or Esc. */
+const PROMPT_KEY_HEX: Readonly<Record<string, string>> = {
+  '1': '31', '2': '32', '3': '33', '4': '34', '5': '35', '6': '36', '7': '37', '8': '38', '9': '39',
+  escape: '1b',
+};
+
+/**
+ * ONE key into one window's active pane, for an approval card (RTM F-71): a digit or Esc,
+ * nothing else. The window is tmux's own id, passed as `$1`; the key comes from a fixed table,
+ * so no text the screen or the page chose can reach `send-keys`.
+ */
+export function sendPromptKeyCommand(windowId: string, key: string): RemoteCommand {
+  if (!/^@\d{1,9}$/.test(windowId)) {
+    throw new Error('refusing to press a key in something that is not a tmux window id');
+  }
+  const hex = Object.hasOwn(PROMPT_KEY_HEX, key) ? PROMPT_KEY_HEX[key] : undefined;
+  if (hex === undefined) {
+    throw new Error('refusing to press a key that is not a digit or Esc');
+  }
+  return tmux(`send-keys -t "$1" -H ${hex}`, [windowId]);
+}
+
 /**
  * Attaches a CONTROL-MODE client (`-C`) to one session, by tmux's id (DESIGN §3, Attachment).
  *

@@ -6,10 +6,11 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AgentStatus } from '@shared/ipc';
+import type { AgentStatus, ApprovalAnswerResult, ApprovalPrompt } from '@shared/ipc';
 
 import { ago, attentionItems, dismiss, emptyAttention, nextAttention, opened, runningCount, type AttentionState } from '../../src/renderer/attention';
 import { AttentionPanel, emptyText } from '../../src/renderer/components/AttentionPanel';
+import { answerText, type ApprovalCalls } from '../../src/renderer/components/ApprovalCard';
 import type { Host } from '../../src/renderer/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -148,5 +149,135 @@ describe('the panel', () => {
     expect(document.body.textContent).toContain('Nothing needs you right now. 1 window is running.');
     expect(emptyText(0, 0)).toContain('No host is connected');
     expect(emptyText(3, 2)).toBe('Nothing needs you right now. 3 windows are running.');
+  });
+});
+
+describe('approval cards (RTM F-71)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const PROMPT: ApprovalPrompt = {
+    agent: 'Claude Code',
+    title: 'Bash command',
+    description: 'Create an empty probe file',
+    command: 'touch /tmp/belayterm-probe-yes <b>not html</b>',
+    risk: 'normal',
+    riskLabel: 'Runs a command',
+    riskReason: null,
+    fingerprint: 'a'.repeat(64),
+  };
+
+  function fakeCalls(prompt: ApprovalPrompt | null, answer: ApprovalAnswerResult = { ok: true }) {
+    const log: string[] = [];
+    const calls: ApprovalCalls = {
+      read: (hostId, windowId) => {
+        log.push(`read ${hostId} ${windowId}`);
+        return Promise.resolve({ ok: true, prompt });
+      },
+      answer: (hostId, windowId, fingerprint, choice) => {
+        log.push(`answer ${hostId} ${windowId} ${fingerprint.slice(0, 4)} ${choice}`);
+        return Promise.resolve(answer);
+      },
+    };
+    return { calls, log };
+  }
+
+  async function render(calls: ApprovalCalls, opened: string[] = []): Promise<void> {
+    const list = [host('build-box', ['awaiting-you', 'failed'])];
+    const items = attentionItems(nextAttention(emptyAttention(), list, 0), list);
+    await act(async () => {
+      root.render(
+        createElement(AttentionPanel, {
+          items,
+          running: 0,
+          connectedHosts: 1,
+          now: 60_000,
+          onOpen: (item) => opened.push(item.windowId),
+          onDismiss: () => undefined,
+          onShowSettings: () => undefined,
+          onClose: () => undefined,
+          approvals: calls,
+        }),
+      );
+      await Promise.resolve();
+    });
+  }
+  const button = (name: string): HTMLButtonElement =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === name)!;
+
+  it('reads only the window that may be waiting, and shows its command as plain text', async () => {
+    const { calls, log } = fakeCalls(PROMPT);
+    await render(calls);
+    expect(log).toEqual(['read build-box @1']);
+    const cards = document.querySelectorAll('.bt-approval');
+    expect(cards).toHaveLength(1);
+    expect(document.querySelector('.bt-approval__command')?.textContent).toBe('touch /tmp/belayterm-probe-yes <b>not html</b>');
+    expect(document.querySelector('.bt-approval__command b')).toBeNull();
+    expect(cards[0]?.textContent).toContain('Claude Code asks to run a command');
+    expect(cards[0]?.textContent).toContain('Runs a command');
+  });
+
+  it('shows no card when no question was read, and the item keeps its Open', async () => {
+    const { calls } = fakeCalls(null);
+    await render(calls);
+    expect(document.querySelectorAll('.bt-approval')).toHaveLength(0);
+    expect(document.body.textContent).toContain('May be waiting for you');
+  });
+
+  it('approves once with the card\'s fingerprint, then says so', async () => {
+    const { calls, log } = fakeCalls(PROMPT);
+    await render(calls);
+    await act(async () => {
+      button('Approve once').click();
+      await Promise.resolve();
+    });
+    expect(log.at(-1)).toBe('answer build-box @1 aaaa approve');
+    expect(document.querySelector('.bt-approval')?.textContent).toBe('Approved once. Claude Code carries on.');
+  });
+
+  it('says nothing was sent when the screen changed', async () => {
+    const { calls } = fakeCalls(PROMPT, { ok: false, problem: 'changed' });
+    await render(calls);
+    await act(async () => {
+      button('Deny').click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.bt-approval')?.textContent).toContain('nothing was sent');
+  });
+
+  it('keeps the card when the user cancels the destructive check', async () => {
+    const { calls } = fakeCalls({ ...PROMPT, risk: 'destructive', riskLabel: 'Deletes or overwrites', riskReason: 'Deletes files.' }, { ok: false, problem: 'cancelled' });
+    await render(calls);
+    expect(document.querySelector('.bt-approval')?.getAttribute('data-risk')).toBe('destructive');
+    await act(async () => {
+      button('Approve once').click();
+      await Promise.resolve();
+    });
+    expect(button('Approve once').disabled).toBe(false);
+  });
+
+  it('never offers "always allow", and sends the rest to the window', async () => {
+    const opened: string[] = [];
+    const { calls } = fakeCalls(PROMPT);
+    await render(calls, opened);
+    expect(document.body.textContent?.toLowerCase()).not.toContain('always');
+    act(() => button('Other answers in the window').click());
+    expect(opened).toEqual(['@1']);
+  });
+
+  it('words every answer', () => {
+    expect(answerText('deny', { ok: true }, 'Claude Code')).toBe('Denied. Claude Code was told no.');
+    expect(answerText('approve', { ok: false, problem: 'cancelled' }, 'Claude Code')).toBeNull();
+    expect(answerText('approve', { ok: false, problem: 'not-connected' }, 'Claude Code')).toContain('not connected');
+    expect(answerText('approve', { ok: false, problem: 'failed' }, 'Claude Code')).toContain('answer there');
   });
 });

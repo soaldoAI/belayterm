@@ -10,6 +10,8 @@
 .bt-attention__item {
   display: flex;
   align-items: center;
+  /* An approval card takes its own row under the item. */
+  flex-wrap: wrap;
   gap: 0.75rem;
   padding: 0.6rem 0.25rem;
   border-bottom: 1px solid var(--bt-border);
