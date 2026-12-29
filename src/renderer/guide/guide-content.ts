@@ -164,7 +164,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'agents',
     title: 'Agent status: which sessions need you',
-    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'notification', 'running', 'finished'],
+    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'taskbar', 'dock', 'number', 'notification', 'running', 'finished'],
     blocks: [
       p('belayterm watches each tmux window of a connected host and shows a hint next to it:'),
       list(
@@ -174,7 +174,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         '✕ failed: the program ended with an error.',
         '○ idle shell: just a shell, with nothing running.',
       ),
-      p('The number of windows awaiting you shows as a badge on the app icon (the Dock on a Mac). There is no pop-up and no sound, and belayterm never answers an agent for you.'),
+      p('The number of windows that may be waiting for you shows as a red number on belayterm’s icon: in the Dock on a Mac, on the taskbar button on Windows, and on Linux desktops that show app badges. It counts the same windows as Needs attention, shows 9+ above nine, and goes away at none. There is no pop-up and no sound, and belayterm never answers an agent for you.'),
     ],
   },
   {

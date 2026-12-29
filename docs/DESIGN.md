@@ -457,8 +457,11 @@ lines never leave the main process; only the status word does.
 
 **Noticing without being interrupted (phase 7b):** the number of windows awaiting you, across
 connected hosts, is the app icon's badge — the Dock on macOS, launchers that support it on
-Linux, nothing on Windows. No pop-up, no sound. A host that disconnects, fails to list, or
-leaves the config takes its share of the count with it.
+Linux. Windows ignores a badge count, so there (RTM F-27e, owner 2026-12-29: it shows the
+waiting count, not open sessions or windows) the number is a small red dot drawn in code
+over the taskbar button (`badge.ts`, `setOverlayIcon`), 1 to 9 then 9+, read out as "may be
+waiting". No pop-up, no sound. A host that disconnects, fails to list, or leaves the config
+takes its share of the count with it.
 
 **Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
 from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a
