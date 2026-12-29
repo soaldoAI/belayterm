@@ -454,6 +454,7 @@ function installBridge(list: HostList): Bridge {
     };
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
+    approvals: { read: () => Promise.resolve({ ok: true, prompt: null }), answer: () => Promise.resolve({ ok: true }) },
     window: {
       minimize: () => undefined,
       maximize: () => undefined,

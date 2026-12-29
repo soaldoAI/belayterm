@@ -63,6 +63,7 @@ function install(hosts: HostSummary[]): Harness {
   };
   const api = {
     getInfo: () => new Promise(() => undefined),
+    approvals: { read: () => Promise.resolve({ ok: true, prompt: null }), answer: () => Promise.resolve({ ok: true }) },
     window: { minimize: () => undefined, maximize: () => undefined, close: () => undefined, paste: () => undefined, resolveClose: () => undefined, setSessionMenu: () => undefined },
     onMenuCommand: () => () => undefined,
     hosts: {

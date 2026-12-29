@@ -1,0 +1,82 @@
+/* Approval cards (RTM F-71). Calm: no flashing or pulsing (DESIGN §5); the tag's words carry the risk. */
+.bt-approval {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0.4rem 0 0.2rem 1.95rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--bt-border);
+  border-radius: var(--bt-radius);
+  background: var(--bt-bg-raised);
+}
+
+.bt-approval--answered {
+  color: var(--bt-text-muted);
+  font-size: 12px;
+}
+
+.bt-approval__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bt-approval__asks {
+  font-weight: 600;
+}
+
+.bt-approval__risk {
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--bt-border-strong);
+  color: var(--bt-text-muted);
+}
+
+.bt-approval[data-risk='caution'] .bt-approval__risk {
+  border-color: var(--bt-status-awaiting);
+  color: var(--bt-status-awaiting);
+}
+
+.bt-approval[data-risk='destructive'] .bt-approval__risk {
+  border-color: var(--bt-danger);
+  color: var(--bt-danger);
+}
+
+.bt-approval__why,
+.bt-approval__reason {
+  color: var(--bt-text-muted);
+  font-size: 12px;
+  margin-top: 0.25rem;
+}
+
+.bt-approval__command {
+  margin: 0.45rem 0 0;
+  padding: 0.45rem 0.6rem;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: var(--bt-font-mono);
+  font-size: 12px;
+  background: var(--bt-terminal-bg);
+  border-radius: var(--bt-radius);
+}
+
+.bt-approval__note {
+  color: var(--bt-status-failed);
+  font-size: 12px;
+  margin-top: 0.35rem;
+}
+
+.bt-approval__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.bt-approval__other {
+  margin-left: auto;
+}

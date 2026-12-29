@@ -10,6 +10,7 @@
 import type { JSX } from 'react';
 import { ago, KIND_LABEL, type AttentionItem } from '../attention';
 import { Dialog } from './Dialog';
+import { ApprovalCard, type ApprovalCalls } from './ApprovalCard';
 import './AttentionPanel.css';
 
 const GLYPH = { awaiting: '◆', failed: '✕', done: '✓' } as const;
@@ -26,6 +27,8 @@ interface AttentionPanelProps {
   onSummarise?: ((item: AttentionItem) => void) | undefined;
   onShowSettings: () => void;
   onClose: () => void;
+  /** Approval cards (RTM F-71): read and answer an agent's permission question. */
+  approvals?: ApprovalCalls | undefined;
 }
 
 export function placeText(item: AttentionItem): string {
@@ -85,6 +88,9 @@ export function AttentionPanel(props: AttentionPanelProps): JSX.Element {
                     Dismiss
                   </button>
                 </div>
+                {item.kind === 'awaiting' && props.approvals !== undefined ? (
+                  <ApprovalCard hostId={item.host.id} windowId={item.windowId} calls={props.approvals} onOpen={() => props.onOpen(item)} />
+                ) : null}
               </li>
             ))}
           </ul>

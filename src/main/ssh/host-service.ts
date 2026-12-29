@@ -57,10 +57,12 @@ import {
   PASTED_IMAGE_NAME,
   readWindowCommand,
   savePastedImageCommand,
+  sendPromptKeyCommand,
   sessionRenameCommand,
   type SessionName,
 } from '../tmux/commands.js';
 import { readCreateResult, readListResult, readWindowText, type WindowTextOutcome } from '../tmux/sessions.js';
+import type { PromptKey } from '../agents/approval-prompt.js';
 import {
   diskConfigFiles,
   loadUserConfig,
@@ -111,6 +113,11 @@ export interface HostService {
    * agent bridge. Never connects. Reads only: `readWindowCommand`'s fixed template.
    */
   readWindow(id: string, windowId: string, lines: number): Promise<WindowTextOutcome>;
+  /**
+   * Presses ONE key in a window, for an approval card (RTM F-71). Never connects. Only
+   * `sendPromptKeyCommand`'s fixed template: a digit or Esc. True once tmux took it.
+   */
+  sendPromptKey(id: string, windowId: string, key: PromptKey): Promise<boolean>;
   /**
    * Starts a tmux control-mode client for one session over the host's EXISTING connection
    * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
@@ -684,6 +691,17 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return readWindowText(await connection.run(readWindowCommand(windowId, lines)), lines);
       } catch (error) {
         return { ok: false, problem: problemOf(error) };
+      }
+    },
+    async sendPromptKey(id, windowId, key) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return false;
+      }
+      try {
+        return (await connection.run(sendPromptKeyCommand(windowId, key))).code === 0;
+      } catch {
+        return false;
       }
     },
     async savePastedImage(id, png, name) {

@@ -129,6 +129,8 @@ export const EXPECTED_CHANNELS = [
   'local:input',
   'local:resize',
   'local:close',
+  'approvals:read',
+  'approvals:answer',
 ] as const;
 
 /** Main → renderer. */
@@ -204,6 +206,7 @@ export const EXPECTED_API_KEYS = [
   'attach',
   'local',
   'cloud',
+  'approvals',
 ] as const;
 
 /** The terminal panel. No program, folder or environment: main chooses those. */

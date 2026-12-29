@@ -221,10 +221,11 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'needs-attention',
     title: 'Needs attention: what is waiting for you',
-    keywords: ['attention', 'waiting', 'notification', 'notify', 'failed', 'finished', 'agents', 'inbox', 'needs you'],
+    keywords: ['attention', 'waiting', 'notification', 'notify', 'failed', 'finished', 'agents', 'inbox', 'needs you', 'approve', 'approval', 'deny', 'permission'],
     blocks: [
       p('The Needs attention entry at the top of the sidebar lists every window, on all your connected hosts, that may be waiting for you, has failed, or has just finished. Press it (or View → Needs Attention) to see them; Open takes you straight to that window, and Dismiss hides one until it changes.'),
       p('It works without any AI: belayterm reads it from what each window shows, every 15 to 20 seconds, on this computer only. "May be waiting" is a guess, from a question or prompt on screen after a minute of quiet. If you set up AI in Settings → AI, each item also has Summarise, which shows what would be sent before anything goes.'),
+      p('When Claude Code is asking to run a command, the item shows it as a card: the exact command, what it says the command is for, and a tag for how careful to be ("Deletes or overwrites", "Take a look" or "Runs a command"). Approve once and Deny answer it without opening the window. belayterm checks the same question is still on screen first, and sends nothing if it has changed; a command that deletes or overwrites asks you once more. To always allow something, or to answer any other way, open the window and answer there.'),
       p('When belayterm is not in front, it can also tell you with a system notification. Choose what in Settings → Notifications: waiting or failed (on at first), and finished (off at first).'),
     ],
   },

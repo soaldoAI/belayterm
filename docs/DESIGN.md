@@ -477,6 +477,31 @@ time says nothing, a burst is one notification naming at most three, and the sam
 kind is not repeated within 5 minutes (`src/main/attention.ts`). The notification names the
 session and the host's alias, shown on this computer only; clicking it opens the list.
 
+**Approval cards (RTM F-71, built 2026-12-29):** under a "may be waiting" item, when the
+window's screen shows Claude Code's own permission question for a Bash command, a card shows
+what the agent says it is for, the **exact command** as the prompt shows it (plain text: never
+run, linked or typed anywhere), and a **risk tag**: "Deletes or overwrites" (`rm -r`/`-f`,
+`git reset --hard`, `git push --force`, `git clean -f`, `dd of=`, `DROP TABLE`, `> file`,
+`kubectl delete`, `terraform apply`…), "Take a look" (`sudo`, `curl … | sh`, `git push`,
+`ssh`, installs, `kill`…) or "Runs a command" (`src/main/agents/command-risk.ts`; greedy on
+purpose, and a hint: nothing is ever approved because it looked safe). **Approve once** and
+**Deny**, and *Other answers in the window*, which opens it. The page sends a listed host id, a
+tmux window id, the card's fingerprint and `approve` or `deny`, nothing else
+(`approvals:read`, `approvals:answer`). Main then **reads the screen again** and presses a key
+only if the same question, by a SHA-256 over the host, the window and the prompt's lines, is
+still the last thing on it; otherwise nothing is sent and the card says the screen changed.
+Approve presses the key of the prompt's own plain "Yes" option; Deny presses Esc, which its
+footer offers to cancel; both through one fixed `send-keys -H` line with the window as `$1`
+and the key from a table of `1`–`9` and Esc. A destructive command is asked about once more
+in a native dialog (Cancel is the default). **Not offered:** "always allow", which changes the
+agent's own settings and is the user's to choose in the terminal; any prompt the parser does
+not recognise exactly, such as a password prompt or another tool's question
+(`src/main/agents/approval-prompt.ts`, tested against screens recorded from real Claude Code
+2.1.355 by `test/fixtures/agents/capture-claude-prompt.sh`, which also checked that `1`
+approves and Esc cancels). The screen is read only when the list is open, and only the
+question leaves main. This answers the agent only when the user clicks: it is not an
+auto-response, and the constraint below still holds.
+
 **Honesty constraint:** "awaiting you" is a heuristic, not a fact. The UI must never claim
 certainty it does not have: it says "may be waiting", never flashes or pulses, and never
 auto-responds to an agent on the user's behalf. The notifications above are the user's

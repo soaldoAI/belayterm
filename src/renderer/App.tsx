@@ -45,6 +45,8 @@ import {
   getEditableHost,
   adoptHost,
   getAi,
+  answerApproval,
+  readApproval,
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
 import { useHosts, type HostListStatus } from './api/useHosts';
@@ -60,6 +62,10 @@ import { HostKeyAlertDialog } from './components/HostKeyAlertDialog';
 import { SessionHeader } from './components/SessionHeader';
 import { AwayDialog } from './components/AwayDialog';
 import { AttentionPanel } from './components/AttentionPanel';
+import type { ApprovalCalls } from './components/ApprovalCard';
+
+/** One object for the app's life, so a card does not read its window again on every render. */
+const APPROVAL_CALLS: ApprovalCalls = { read: readApproval, answer: answerApproval };
 import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem } from './attention';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
@@ -1209,6 +1215,7 @@ export function App(): JSX.Element {
           }
           onShowSettings={() => setDialog({ kind: 'settings' })}
           onClose={() => setDialog(null)}
+          approvals={APPROVAL_CALLS}
         />
       ) : null}
       {away !== null ? (

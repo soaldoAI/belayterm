@@ -268,6 +268,16 @@ export const IPC_CHANNELS = [
   'local:input',
   'local:resize',
   'local:close',
+  /**
+   * Approval cards (RTM F-71). `read` takes a listed host id and a tmux window id; main reads
+   * that window's screen and answers the agent's permission question on it, or null. `answer`
+   * takes the same two, the card's 64-hex `fingerprint` and `'approve'` or `'deny'`. Main reads
+   * the screen again and presses ONE key only if the same question is still there; a command
+   * tagged destructive is asked about once more in a native dialog. No key or text is ever
+   * chosen by the page (agents/approvals.ts).
+   */
+  'approvals:read',
+  'approvals:answer',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -861,6 +871,37 @@ export type AiLocalModels =
   /** `not-local`: the address is not http on this computer. `unreachable`: nothing answered. `bad-answer`: it did not list models. */
   | { ok: false; problem: 'not-local' | 'unreachable' | 'bad-answer' };
 
+/** How careful to be with a command an agent asks to run (agents/command-risk.ts). A hint. */
+export type ApprovalRisk = 'destructive' | 'caution' | 'normal';
+
+/** An agent's permission question, read off a window's screen in main (RTM F-71). */
+export interface ApprovalPrompt {
+  /** "Claude Code". */
+  agent: string;
+  /** "Bash command". */
+  title: string;
+  /** What the agent says the command is for, if it said. */
+  description: string | null;
+  /** Exactly as the prompt shows it. */
+  command: string;
+  risk: ApprovalRisk;
+  riskLabel: string;
+  riskReason: string | null;
+  /** Ties an answer to this exact question on this window. */
+  fingerprint: string;
+}
+
+/** `prompt` is null when the window shows no question a card can answer. */
+export type ApprovalReadResult = { ok: true; prompt: ApprovalPrompt | null } | { ok: false; problem: 'not-connected' | 'failed' };
+
+export type ApprovalChoice = 'approve' | 'deny';
+
+/**
+ * `changed`: the question on screen is not the one on the card, so nothing was pressed.
+ * `cancelled`: the user said no in the confirmation. `failed`: tmux did not take the key.
+ */
+export type ApprovalAnswerResult = { ok: true } | { ok: false; problem: 'changed' | 'cancelled' | 'not-connected' | 'failed' };
+
 /** Why the sessions of a host could not be listed or a session could not be started. */
 export type SessionProblem =
   /** The host is not connected (any more). Connect first. */
@@ -1141,6 +1182,11 @@ export interface BelaytermApi {
     /** Opens a link from the session in the user's browser; main checks it, and may ask first. */
     openLink(attachId: string, url: string): Promise<OpenLinkResult>;
     onEvent(handler: (event: AttachEvent) => void): () => void;
+  };
+  /** RTM F-71. Both take a listed host id and a tmux window id (`@3`). */
+  approvals: {
+    read(hostId: string, windowId: string): Promise<ApprovalReadResult>;
+    answer(hostId: string, windowId: string, fingerprint: string, choice: ApprovalChoice): Promise<ApprovalAnswerResult>;
   };
 }
 
