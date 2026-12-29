@@ -140,9 +140,10 @@ maintained, cross-platform, auditable one.
 - **See a paste before it is sent.** Pasted text waits in a small box, where you can check and edit
   it; Enter sends it. belayterm then says how much it pasted, so a paste into a password prompt is
   not a guess. Settings → Pasting turns it down to multi-line pastes only, or off.
-- **Paste pictures** into a session (⌘V, or Ctrl+Shift+V). The picture is saved on the server,
-  in `~/.belayterm/pastes/` where only you can read it, and its path is pasted where you are
-  typing, so an AI agent like Claude Code running there can look at it.
+- **Paste pictures** into a session (⌘V, or Ctrl+V), or **drag and drop** a PNG or JPEG onto
+  it. The picture is saved on the server, in `~/.belayterm/pastes/` where only you can read
+  it, and its path is pasted where you are typing, so an AI agent like Claude Code running
+  there can look at it. A dropped file's name and location on your computer are not sent.
 - **Links open on your computer.** ⌘-click a link a session prints (Ctrl-click on Windows and
   Linux) and it opens in your own browser, in front — a sign-in link from a tool on the server,
   say. Only web links; one belayterm did not see printed asks you first.

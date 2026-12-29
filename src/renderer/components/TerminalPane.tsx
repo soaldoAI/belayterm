@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { JSX, RefObject } from 'react';
 import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
 import { clipboardKey, isAppShortcut, rightClickAction, runningOnMac } from '../terminal/clipboard-keys';
+import { carriesFiles, planDrop } from '../terminal/dropped-files';
 import type { TerminalFeed } from '../terminal/feed';
 import { pasteClipboard } from '../api/bridge';
 import type { OpenLinkResult, PasteImageProblem, PasteImageResult } from '../../shared/ipc';
@@ -59,6 +60,12 @@ interface TerminalPaneProps {
    */
   onPasteImage?: () => Promise<PasteImageResult>;
   /**
+   * A picture dropped onto the terminal (RTM F-22g): its bytes go to main, which checks them,
+   * saves a PNG on the host, and answers the path, pasted as text like a pasted picture's.
+   * Optional for older harnesses: without it, a drop does nothing.
+   */
+  onDropImage?: (bytes: Uint8Array) => Promise<PasteImageResult>;
+  /**
    * A link ⌘/Ctrl-clicked in the terminal (owner 2026-12-26): main opens it in the browser,
    * after its own checks. Optional for older harnesses: without it, links are plain text.
    */
@@ -70,6 +77,7 @@ interface TerminalPaneProps {
 /** What the terminal says when a pasted picture did not arrive. */
 export const PASTE_PROBLEM_TEXT: Record<PasteImageProblem, string> = {
   'no-image': 'There was no picture on the clipboard to paste.',
+  'not-image': 'That file is not a picture belayterm can send (PNG or JPEG, up to 16,384 pixels a side).',
   'too-large': 'That picture is over 25 MB, too large to paste.',
   'not-connected': 'The picture was not pasted: this session is no longer connected.',
   failed: 'The picture could not be saved on the server.',
@@ -122,6 +130,8 @@ interface XtermViewProps {
   onInput: (windowId: string, data: string) => void;
   onFit: (columns: number, rows: number) => void;
   onPicture: ((paste: (text: string) => void) => void) | undefined;
+  /** Files dropped onto the terminal; `paste` types text into it as a paste. */
+  onDropFiles: ((files: File[], paste: (text: string) => void) => void) | undefined;
   /**
    * A text paste. Answers whether it was taken over, to be pasted later (or never) through
    * `paste`; false lets xterm paste it now, as before.
@@ -158,14 +168,14 @@ function logicalLine(term: Terminal, row: number): { first: number; text: string
   return { first, text };
 }
 
-function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onText, onLink }: XtermViewProps): JSX.Element {
+function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onDropFiles, onText, onLink }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
   const [ready, setReady] = useState(false);
   // Latest callbacks, without re-creating the terminal when the parent re-renders.
-  const handlers = useRef({ onInput, onFit, onPicture, onText, onLink });
-  handlers.current = { onInput, onFit, onPicture, onText, onLink };
+  const handlers = useRef({ onInput, onFit, onPicture, onDropFiles, onText, onLink });
+  handlers.current = { onInput, onFit, onPicture, onDropFiles, onText, onLink };
   const initial = useRef({ columns: tmuxWindow.columns, rows: tmuxWindow.rows, theme });
 
   const windowId = tmuxWindow.id;
@@ -284,6 +294,25 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
         }
       };
       element.addEventListener('contextmenu', onContextMenu);
+      // Files dragged over the terminal (RTM F-22g). Taken only when the drag carries files and
+      // there is somewhere to send them; dragged text is left to the browser, as before. Taking
+      // `dragover` is what lets a drop happen here at all.
+      const onDragOver = (event: DragEvent): void => {
+        if (handlers.current.onDropFiles === undefined || !carriesFiles(event.dataTransfer?.types)) return;
+        event.preventDefault();
+        if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy';
+      };
+      const onDrop = (event: DragEvent): void => {
+        const dropFiles = handlers.current.onDropFiles;
+        if (dropFiles === undefined || !carriesFiles(event.dataTransfer?.types)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        created.focus();
+        // Pasted, not typed, as a pasted picture's path is: the agent sees a pasted path.
+        dropFiles([...(event.dataTransfer?.files ?? [])], (text) => created.paste(text));
+      };
+      element.addEventListener('dragover', onDragOver);
+      element.addEventListener('drop', onDrop);
       const disconnect = feed.connect(windowId, {
         write: (data) => {
           created.write(data);
@@ -299,6 +328,8 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
       cleanup = () => {
         element.removeEventListener('paste', onPaste, true);
         element.removeEventListener('contextmenu', onContextMenu);
+        element.removeEventListener('dragover', onDragOver);
+        element.removeEventListener('drop', onDrop);
         links.dispose();
         disconnect();
         input.dispose();
@@ -390,6 +421,7 @@ export function TerminalPane({
   onInput,
   onFit,
   onPasteImage,
+  onDropImage,
   onOpenLink,
   pasteCheck = 'always',
 }: TerminalPaneProps): JSX.Element {
@@ -417,6 +449,33 @@ export function TerminalPane({
               say(PASTE_PROBLEM_TEXT[result.problem], 6000);
             }
           });
+        };
+  const onDropFiles =
+    onDropImage === undefined
+      ? undefined
+      : (files: File[], paste: (text: string) => void): void => {
+          const plan = planDrop(files);
+          if (plan.send.length === 0) {
+            say(plan.note, 6000);
+            return;
+          }
+          say(plan.send.length === 1 ? 'Saving the picture on the server…' : `Saving ${String(plan.send.length)} pictures on the server…`);
+          // One after another, so the paths arrive in the order the pictures were dropped.
+          void (async () => {
+            let problem: string | null = null;
+            for (const file of plan.send) {
+              const result = await file
+                .arrayBuffer()
+                .then((buffer) => onDropImage(new Uint8Array(buffer)))
+                .catch((): PasteImageResult => ({ ok: false, problem: 'failed' }));
+              if (result.ok) {
+                paste(`${result.path} `);
+              } else {
+                problem ??= PASTE_PROBLEM_TEXT[result.problem];
+              }
+            }
+            say(problem ?? plan.note, problem === null && plan.note === null ? 0 : 6000);
+          })();
         };
   const onText = (text: string, paste: (text: string) => void, refocus: () => void): boolean => {
     // Said after every paste, as a size and never the text: a password prompt shows nothing.
@@ -485,6 +544,7 @@ export function TerminalPane({
             onInput={onInput}
             onFit={onFit}
             onPicture={onPicture}
+            onDropFiles={onDropFiles}
             onText={onText}
             onLink={onLink}
           />

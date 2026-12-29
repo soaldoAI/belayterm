@@ -254,11 +254,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'copy',
     title: 'Copy, paste and scrolling',
-    keywords: ['clipboard', 'select', 'right-click', 'right click', 'scrollback', 'history', 'ctrl c', 'picture', 'image', 'screenshot', 'check paste', 'password', 'link', 'url', 'browser', 'open link'],
+    keywords: ['clipboard', 'select', 'right-click', 'right click', 'scrollback', 'history', 'ctrl c', 'picture', 'image', 'screenshot', 'drag', 'drop', 'drag and drop', 'check paste', 'password', 'link', 'url', 'browser', 'open link'],
     blocks: [
       p('Select text with the mouse, then copy: ⌘C on a Mac, Ctrl+Shift+C on Windows and Linux. Paste with ⌘V, or Ctrl+Shift+V. On Windows and Linux right-click also works, as in Windows Terminal: it copies the selection, or pastes when nothing is selected. Plain Ctrl+C still stops the running program, as in any terminal.'),
       p('A paste first waits in a box above the terminal, showing exactly what will be pasted, so you can check or edit it. Enter pastes it, Shift+Enter adds a line, Esc cancels. After any paste belayterm says how much it pasted, such as “Pasted 12 characters”, so a paste into a password prompt, which shows nothing, is not a guess. Settings → Pasting can show only pastes of more than one line, or none.'),
       p('Paste a picture, such as a screenshot, and it is saved on the server in ~/.belayterm/pastes, readable only by you, and its path is pasted, so an AI agent there can open it. Nothing deletes old pictures: clear that folder when you like.'),
+      p('You can also drag a picture file (PNG or JPEG) from your desktop or a folder and drop it onto the session: it is saved the same way and its path is pasted. Up to five at a time, each up to 25 MB. belayterm sends the picture only, not the file’s name or where it was on your computer, and saves a fresh copy as PNG, so details hidden in the file, such as where a photo was taken, stay behind.'),
       p('A web link in a session is underlined when you point at it. ⌘-click it on a Mac, or Ctrl-click on Windows and Linux, and it opens in your browser on this computer, in front. A plain click still selects text. If belayterm did not see the exact link printed, for example because a program split it across lines, it shows you the address and asks first. A program on the server that tries to open a browser by itself opens it on the server, not here: ⌘-click the link it prints instead.'),
       p('Scroll with the mouse wheel or trackpad to see earlier output.'),
     ],

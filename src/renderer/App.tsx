@@ -26,6 +26,7 @@ import {
   attachCalls,
   openLink,
   pasteImage,
+  dropImage,
   connectHost,
   disconnectHost,
   getAppearance,
@@ -1161,6 +1162,11 @@ export function App(): JSX.Element {
           onPasteImage={() =>
             live?.attachId !== null && live?.attachId !== undefined
               ? pasteImage(live.attachId)
+              : Promise.resolve({ ok: false as const, problem: 'not-connected' as const })
+          }
+          onDropImage={(bytes) =>
+            live?.attachId !== null && live?.attachId !== undefined
+              ? dropImage(live.attachId, bytes)
               : Promise.resolve({ ok: false as const, problem: 'not-connected' as const })
           }
           onFit={(columns, rows) => {

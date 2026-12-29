@@ -199,6 +199,7 @@ const WINDOWS: AttachedWindow[] = [
 
 let harness: Harness;
 let pasteAnswer: PasteImageResult = { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261226-090507-0a1b2c3d.png' };
+const dropAnswers: PasteImageResult[] = [];
 
 function install(): Harness {
   const hostHandlers = new Set<(event: HostStateEvent) => void>();
@@ -359,6 +360,10 @@ function install(): Harness {
       pasteImage: (...args: unknown[]) => {
         h.calls.push({ method: 'attach.pasteImage', args });
         return Promise.resolve(structuredClone(pasteAnswer));
+      },
+      dropImage: (...args: unknown[]) => {
+        h.calls.push({ method: 'attach.dropImage', args });
+        return Promise.resolve(structuredClone(dropAnswers.shift() ?? pasteAnswer));
       },
       openLink: (...args: unknown[]) => {
         h.calls.push({ method: 'attach.openLink', args });
@@ -721,6 +726,86 @@ describe('pasting a picture (owner 2026-12-26)', () => {
       await Promise.resolve();
     });
     expect(document.querySelector('.bt-terminal__paste')?.textContent).toBe('The picture could not be saved on the server.');
+    expect(terminals[0]?.pasted).toEqual([]);
+  });
+});
+
+// RTM F-22g: a picture dragged from the desktop onto a session.
+describe('dropping a picture onto a session', () => {
+  /** A drag event as Chromium sends one, with the files it carries. */
+  function drag(type: 'dragover' | 'drop', files: File[], types = ['Files']): Event {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { types, files, dropEffect: 'none' } });
+    act(() => {
+      screen().dispatchEvent(event);
+    });
+    return event;
+  }
+  const screen = (): Element => document.querySelector('.bt-xterm[data-window="@0"]')!;
+  const png = (name: string, bytes = [0x89, 0x50, 0x4e, 0x47]): File => new File([new Uint8Array(bytes)], name, { type: 'image/png' });
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it('takes a drag that carries files, so the drop lands here and not in the window', async () => {
+    await openWork();
+    expect(drag('dragover', [png('a.png')]).defaultPrevented).toBe(true);
+  });
+
+  it('leaves dragged text alone, as before', async () => {
+    await openWork();
+    expect(drag('dragover', [], ['text/plain']).defaultPrevented).toBe(false);
+    expect(drag('drop', [], ['text/plain']).defaultPrevented).toBe(false);
+    expect(attachCalls().some((call) => call.method === 'attach.dropImage')).toBe(false);
+  });
+
+  it('sends the dropped picture\'s bytes and nothing else, then pastes its path', async () => {
+    pasteAnswer = { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261229-101010-0a1b2c3d.png' };
+    await openWork();
+    expect(drag('drop', [png('/Users/alice/Desktop/secret-name.png', [0x89, 0x50, 0x4e, 0x47, 7])]).defaultPrevented).toBe(true);
+    await settle();
+    const calls = attachCalls().filter((call) => call.method === 'attach.dropImage');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args[0]).toBe('A1');
+    expect(calls[0]?.args[1]).toBeInstanceOf(Uint8Array);
+    expect([...(calls[0]?.args[1] as Uint8Array)]).toEqual([0x89, 0x50, 0x4e, 0x47, 7]);
+    expect(calls[0]?.args).toHaveLength(2);
+    expect(terminals[0]?.pasted).toEqual(['/home/alice/.belayterm/pastes/paste-20261229-101010-0a1b2c3d.png ']);
+  });
+
+  it('pastes several dropped pictures\' paths in the order they were dropped', async () => {
+    dropAnswers.push(
+      { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261229-101010-00000001.png' },
+      { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261229-101010-00000002.png' },
+    );
+    await openWork();
+    drag('drop', [png('one.png'), png('two.png')]);
+    await settle();
+    expect(terminals[0]?.pasted).toEqual([
+      '/home/alice/.belayterm/pastes/paste-20261229-101010-00000001.png ',
+      '/home/alice/.belayterm/pastes/paste-20261229-101010-00000002.png ',
+    ]);
+  });
+
+  it('says why when a dropped file is not a picture, and sends and types nothing', async () => {
+    await openWork();
+    drag('drop', [new File(['#!/bin/sh'], 'run.sh', { type: 'text/x-sh' })]);
+    await settle();
+    expect(document.querySelector('.bt-terminal__paste')?.textContent).toBe('Only pictures (PNG or JPEG) can be dropped into a session.');
+    expect(attachCalls().some((call) => call.method === 'attach.dropImage')).toBe(false);
+    expect(terminals[0]?.pasted).toEqual([]);
+  });
+
+  it('says what main said when it turned the picture down, and types nothing', async () => {
+    dropAnswers.push({ ok: false, problem: 'not-image' });
+    await openWork();
+    drag('drop', [png('fake.png')]);
+    await settle();
+    expect(document.querySelector('.bt-terminal__paste')?.textContent).toBe(
+      'That file is not a picture belayterm can send (PNG or JPEG, up to 16,384 pixels a side).',
+    );
     expect(terminals[0]?.pasted).toEqual([]);
   });
 });

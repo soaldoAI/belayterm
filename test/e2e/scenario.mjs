@@ -258,6 +258,34 @@ export default async function scenario(ui) {
   check('hiding the panel gives the session the whole height again', true);
   await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea')?.focus()`);
 
+  // RTM F-22g: a picture dropped onto the session. A real PNG, drawn and encoded by the page's
+  // own canvas, dropped as a file; main checks it, re-encodes it and saves it on the real
+  // server; the path is pasted after `ls -l `, so the server itself says the file is there,
+  // a PNG, and private to the user.
+  console.log('A picture dropped onto the session is saved on the server and its path typed');
+  await typeText('ls -l ');
+  const dropTaken = await js(`(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 30;
+    canvas.height = 20;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#c43a31';
+    context.fillRect(0, 0, 30, 20);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'dropped.png', { type: 'image/png' }));
+    const target = document.querySelector('.bt-xterm:not([hidden])');
+    target.dispatchEvent(new DragEvent('dragover', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    return !target.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+  })()`);
+  check('the terminal took the dropped file', dropTaken === true);
+  // Goes into the page's code as text and becomes part of a regex literal there, so `/` is escaped.
+  const pastedPath = String.raw`\.belayterm\/pastes\/paste-\d{8}-\d{6}-[0-9a-f]{8}\.png`;
+  await until('the dropped picture\'s path, typed', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => /ls -l \\/\\S*${pastedPath}\\s*$/.test(row.textContent))`, 20_000);
+  await key('Enter', 'Enter', 13);
+  await until('the server lists the dropped picture, private to the user', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => /^-rw------- .*${pastedPath}\\s*$/.test(row.textContent.trim()))`, 10_000);
+  check('the dropped picture was saved on the server, private, and its path typed', true);
+
   // Real keys, through X and the app's menu (CDP keys skip the menu). Ctrl+C must reach the
   // program in the terminal on Windows and Linux: the Edit menu's Copy must not take it.
   // Pressing real keys needs X, so on the macOS and Windows runs (native.mjs) these steps wait

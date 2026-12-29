@@ -546,6 +546,14 @@ export function openLink(attachId: string, url: string): Promise<OpenLinkResult>
     : api.openLink(attachId, url).catch((): OpenLinkResult => "refused");
 }
 
+/** Saves a dropped picture's bytes on the attachment's host. Never rejects. */
+export function dropImage(attachId: string, bytes: Uint8Array): Promise<PasteImageResult> {
+  const api = attachApi();
+  return api === undefined || !bridgeHasFunction(api, "dropImage")
+    ? Promise.resolve({ ok: false, problem: "failed" })
+    : api.dropImage(attachId, bytes).catch((): PasteImageResult => ({ ok: false, problem: "failed" }));
+}
+
 /** Pastes the clipboard's picture into the attachment's host. Never rejects. */
 export function pasteImage(attachId: string): Promise<PasteImageResult> {
   const api = attachApi();

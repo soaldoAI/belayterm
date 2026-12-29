@@ -43,6 +43,11 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 let clipboard: Buffer | null = PNG;
 let printed: (name: string) => string = (name) => `/home/alice/.belayterm/pastes/${name}.png`;
 const uploads: { command: string; input: Buffer; timeoutMs: number }[] = [];
+/** What main's decoder was handed, and what it answers: a stand-in for nativeImage's PNG. */
+const decoded: Buffer[] = [];
+const REENCODED = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9]);
+let decode: (bytes: Buffer) => Buffer | null = () => REENCODED;
+const picture = (name: string): Buffer => readFileSync(join(__dirname, '..', 'fixtures', 'pictures', name));
 const event = ownPageEvent();
 
 function call(channel: string, ...args: unknown[]): unknown {
@@ -74,8 +79,23 @@ beforeAll(async () => {
         openShell: () => Promise.reject(new Error('not used here')),
       }),
   });
-  registerIpcHandlers(service, undefined, new AttachmentRegistry(service, () => undefined), undefined, undefined, () =>
-    Promise.resolve(clipboard),
+  registerIpcHandlers(
+    service,
+    undefined,
+    new AttachmentRegistry(service, () => undefined),
+    undefined,
+    undefined,
+    () => Promise.resolve(clipboard),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (bytes) => {
+      decoded.push(Buffer.from(bytes));
+      return decode(bytes);
+    },
   );
   await call('hosts:list');
   call('hosts:connect', 'web');
@@ -120,6 +140,69 @@ describe('attach:pasteImage', () => {
     printed = (name) => `/home/alice\u001b]0;x\u0007/.belayterm/pastes/${name}.png`;
     expect(await call('attach:pasteImage', attachId)).toEqual({ ok: false, problem: 'failed' });
     printed = (name) => `/home/alice/.belayterm/pastes/${name}.png`;
+  });
+});
+
+// RTM F-22g: a picture dropped onto a session. The page sends the bytes; main checks them,
+// decodes them itself, and saves its own PNG, never the bytes it was given.
+describe('attach:dropImage', () => {
+  it('saves main\'s own PNG of a dropped PNG or JPEG, and answers the path', async () => {
+    for (const name of ['ffmpeg-64x48.png', 'ffmpeg-64x48.jpg', 'pillow-40x30-exif.jpg']) {
+      uploads.length = 0;
+      decoded.length = 0;
+      const bytes = new Uint8Array(picture(name));
+      const result = (await call('attach:dropImage', attachId, bytes)) as PasteImageResult;
+      expect(result.ok, name).toBe(true);
+      expect(result.ok && result.path, name).toMatch(/^\/home\/alice\/\.belayterm\/pastes\/paste-\d{8}-\d{6}-[0-9a-f]{8}\.png$/);
+      expect(decoded[0]?.equals(picture(name)), name).toBe(true);
+      // What reaches the host is the re-encoded picture, not what the page sent.
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0]?.input.equals(REENCODED), name).toBe(true);
+    }
+  });
+
+  it('decodes nothing that is not a PNG or JPEG of a sane size, and sends nothing', async () => {
+    uploads.length = 0;
+    decoded.length = 0;
+    const huge = Buffer.from(picture('ffmpeg-64x48.png'));
+    huge.writeUInt32BE(100_000, 16);
+    for (const bytes of [picture('pillow-8x8.gif'), picture('pillow-8x8.webp'), Buffer.from('#!/bin/sh\n'), huge]) {
+      expect(await call('attach:dropImage', attachId, new Uint8Array(bytes))).toEqual({ ok: false, problem: 'not-image' });
+    }
+    expect(decoded).toEqual([]);
+    expect(uploads).toEqual([]);
+  });
+
+  it('says not-image when main cannot decode it after all, or its decoder throws', async () => {
+    uploads.length = 0;
+    decode = () => null;
+    expect(await call('attach:dropImage', attachId, new Uint8Array(picture('ffmpeg-64x48.png')))).toEqual({ ok: false, problem: 'not-image' });
+    decode = () => {
+      throw new Error('corrupt');
+    };
+    expect(await call('attach:dropImage', attachId, new Uint8Array(picture('ffmpeg-64x48.png')))).toEqual({ ok: false, problem: 'not-image' });
+    decode = () => REENCODED;
+    expect(uploads).toEqual([]);
+  });
+
+  it('turns down more than 25 MB before reading it', async () => {
+    uploads.length = 0;
+    decoded.length = 0;
+    const big = new Uint8Array(25 * 1024 * 1024 + 1);
+    big.set(picture('ffmpeg-64x48.png'));
+    expect(await call('attach:dropImage', attachId, big)).toEqual({ ok: false, problem: 'too-large' });
+    expect(decoded).toEqual([]);
+    expect(uploads).toEqual([]);
+  });
+
+  it('takes an open attachment\'s id and bytes, and nothing else', async () => {
+    const png = new Uint8Array(picture('ffmpeg-64x48.png'));
+    await expect(Promise.resolve().then(() => call('attach:dropImage', attachId))).rejects.toThrow(/IPC rejected/);
+    await expect(Promise.resolve().then(() => call('attach:dropImage', 'not-an-attachment', png))).rejects.toThrow(/IPC rejected/);
+    for (const bad of ['/home/alice/picture.png', [0x89, 0x50], 42, null, {}, new Uint8Array(0)]) {
+      await expect(Promise.resolve().then(() => call('attach:dropImage', attachId, bad))).rejects.toThrow(/IPC rejected/);
+    }
+    await expect(Promise.resolve().then(() => call('attach:dropImage', attachId, png, 'name.png'))).rejects.toThrow(/IPC rejected/);
   });
 });
 
