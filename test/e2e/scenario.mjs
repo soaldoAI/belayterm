@@ -510,6 +510,31 @@ export default async function scenario(ui) {
   await until('the tab has tmux\'s new name', `[...document.querySelectorAll('.bt-tabstrip [role="tab"] .bt-tab__name')].map((n) => n.textContent).includes('api server')`);
   await shot('tab-renamed');
 
+  // Owner on Windows, 2026-12-29: with several windows open, the wheel did not scroll. A tab
+  // whose terminal was made while hidden had a scroll area 0 lines high, and xterm.js never
+  // measured it again when the tab was shown. A window started in the background is one.
+  console.log('A tab opened in the background scrolls with the wheel once shown');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText(`tmux new-window -d -n bg "seq 1 300; exec sh"`);
+  await key('Enter', 'Enter', 13);
+  await until('a third tab, in the background', `document.querySelectorAll('.bt-tabstrip [role="tab"]').length === 3`, 20_000);
+  await until('its terminal is ready while hidden', `document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]').length === 3`);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await js(`[...document.querySelectorAll('.bt-tabstrip [role="tab"]')].find((t) => t.textContent.includes('bg')).click()`);
+  await until('the background tab is shown', `[...document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim() === '300')`);
+  const bgScreen = await js(`(() => { const r = document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const bgSeesThree = `[...document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim() === '3')`;
+  for (let i = 0; i < 100 && !(await js(bgSeesThree)); i += 1) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: bgScreen.x, y: bgScreen.y, deltaX: 0, deltaY: -400 });
+  }
+  await until('the background tab scrolled back to the start of seq', bgSeesThree, 5_000);
+  check('a tab opened in the background scrolls with the wheel', true);
+  await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('exit');
+  await key('Enter', 'Enter', 13);
+  await until('back to two tabs', `document.querySelectorAll('.bt-tabstrip [role="tab"]').length === 2`, 20_000);
+  await until('a tab is shown again', `document.querySelector('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]:not([hidden])') !== null`);
+
   // RTM F-27: a session started in another folder splits the host's list into folders.
   console.log('A session in another folder groups the sidebar by folder');
   await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
