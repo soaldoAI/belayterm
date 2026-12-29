@@ -300,6 +300,44 @@ export default async function scenario(ui) {
     await until('the pasted copy ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-copyme-42')`, 10_000);
     check('Ctrl+Shift+C then Ctrl+Shift+V carried the selection into a command', true);
 
+    // Request #8 (RTM F-22h): plain Ctrl+C and Ctrl+V did nothing useful on Windows. Now, as in
+    // Windows Terminal, Ctrl+C copies while text is selected (and clears it), Ctrl+V pastes, and
+    // Ctrl+C with nothing selected still stops the program. The program here asks for the
+    // mouse, as full-screen Claude Code does, so the selection has to be made with Shift+drag.
+    console.log('Shift+drag selects in a program that takes the mouse; Ctrl+C copies it, Ctrl+V pastes');
+    await typeText(`sh -c 'printf "\\033[?1000h"; echo "plainme-$((6*7))"; trap "echo stopped-\\$((6*7)); exit" INT; sleep 30 & wait'; printf "\\033[?1000l"`);
+    await key('Enter', 'Enter', 13);
+    await until('the line to plain copy', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'plainme-42')`);
+    const plain = await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'plainme-42');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('plainme-42')) ?? row;
+      const r = row.getBoundingClientRect();
+      return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+    })()`);
+    const SHIFT = 8;
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: plain.left, y: plain.top, button: 'left', clickCount: 1, modifiers: SHIFT });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: plain.right, y: plain.top, button: 'left', buttons: 1, modifiers: SHIFT });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: plain.right, y: plain.top, button: 'left', clickCount: 1, modifiers: SHIFT });
+    await until('a Shift+drag selection', `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`);
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    // endsWith: the terminal echoes ^C in front of what the trap prints.
+    const stopped = `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim().endsWith('stopped-42'))`;
+    realKeys('ctrl+c');
+    await until('the Ctrl+C copy cleared the selection', `!(document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0)`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    check('Ctrl+C with text selected copied it and did not stop the program', !(await js(stopped)));
+    realKeys('ctrl+c');
+    await until('Ctrl+C with nothing selected stopped the program', stopped, 10_000);
+    check('Ctrl+C with nothing selected still stops the program', true);
+    await typeText('echo again-');
+    realKeys('ctrl+v');
+    await until('the Ctrl+V paste waits to be checked', `document.querySelector('.bt-pastecheck__text')?.value === 'plainme-42'`, 10_000);
+    await key('Enter', 'Enter', 13);
+    await until('the Ctrl+V paste was sent', `document.querySelector('.bt-pastecheck') === null`);
+    await key('Enter', 'Enter', 13);
+    await until('the Ctrl+V paste ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-plainme-42')`, 10_000);
+    check('Ctrl+V pasted the copy, through the paste check', true);
+
     // Issue #40: right-click did nothing. Now, as in Windows Terminal: with a selection it
     // copies, without one it pastes — with a real right mouse button.
     console.log('right-click copies the selection, and right-click again pastes it');

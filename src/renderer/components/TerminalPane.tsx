@@ -190,6 +190,10 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
         // discipline.
         convertEol: false,
         allowProposedApi: false,
+        // A program that takes the mouse (full-screen Claude Code, vim) gets plain drags, so
+        // text there is selected with Shift+drag; on a Mac xterm wants Option+drag, and only
+        // with this on (request #8: no way to select text in full-screen Claude Code).
+        macOptionClickForcesSelection: true,
         // OSC 8 hyperlinks a program prints (ls --hyperlink, some agents): the same rule as a
         // plain link. Non-http(s) targets are not even offered; main refuses them anyway.
         linkHandler: {
@@ -200,15 +204,17 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
       const fitter = new FitAddon();
       created.loadAddon(fitter);
       created.open(element);
-      // Ctrl+Shift+C / Ctrl+Shift+V on Windows and Linux (clipboard-keys.ts says why). Neither
-      // ever reaches the program. Copy goes through the same copy event Edit → Copy uses; paste
-      // is left to the browser, whose paste event xterm already turns into input.
+      // Copy and paste keys on Windows and Linux (clipboard-keys.ts says which and why). A key
+      // taken here never reaches the program. Copy goes through the same copy event Edit → Copy
+      // uses, then clears the selection as Windows Terminal does, so the next Ctrl+C stops the
+      // program again; paste is left to the browser, whose paste event is checked below.
       const onMac = runningOnMac(navigator.userAgent);
       created.attachCustomKeyEventHandler((event) => {
-        const which = clipboardKey(event, onMac);
+        const which = clipboardKey(event, onMac, created.hasSelection());
         if (which === null) return !isAppShortcut(event, onMac);
         if (which === 'copy' && event.type === 'keydown' && created.hasSelection()) {
           document.execCommand('copy');
+          created.clearSelection();
         }
         return false;
       });
