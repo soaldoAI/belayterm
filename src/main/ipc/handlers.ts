@@ -68,6 +68,7 @@ import {
   HOST_SORTS,
 } from '../../shared/ipc.js';
 import { isHostSort } from '../appearance.js';
+import { isEmptyLayout, parseFolderLayout, type FolderLayout, type FolderLayouts } from '../../shared/folder-layout.js';
 import { DEFAULT_LIMIT_USD, isAiModel, isAiProvider, isSpendLimit, MAX_LIMIT_USD } from '../ai/ai-service.js';
 import { isLocalModelName, parseLocalAddress } from '../ai/local-address.js';
 
@@ -861,6 +862,52 @@ function handleSetAppearance(event: IpcMainInvokeEvent, ...args: unknown[]): voi
   appearanceControl.set(value as Appearance);
 }
 
+/* ------------------------------------------------------------------ *
+ * Folder groups (RTM F-27c, F-27d). On this computer only: no command reaches the host.
+ * ------------------------------------------------------------------ */
+
+export interface FolderLayoutControl {
+  get(): FolderLayouts;
+  set(hostId: string, layout: FolderLayout): void;
+}
+
+/** For tests and for a main that has not wired one: remembers in memory and nothing else. */
+export function memoryFolderLayouts(): FolderLayoutControl {
+  const layouts = new Map<string, FolderLayout>();
+  return {
+    get: () => Object.fromEntries(layouts),
+    set: (hostId, layout) => {
+      if (isEmptyLayout(layout)) {
+        layouts.delete(hostId);
+      } else {
+        layouts.set(hostId, layout);
+      }
+    },
+  };
+}
+
+let folderLayoutControl: FolderLayoutControl = memoryFolderLayouts();
+
+function handleFoldersGet(event: IpcMainInvokeEvent, ...args: unknown[]): FolderLayouts {
+  assertTrustedSender(event);
+  assertNoArguments('folders:get', args);
+  return folderLayoutControl.get();
+}
+
+/** A listed host and one whole layout that passes the shared check; nothing partial is kept. */
+function handleFoldersSet(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  if (args.length !== 2) {
+    throw new Error('IPC rejected: folders:set takes exactly two arguments');
+  }
+  const id = listedHostId('folders:set', args.slice(0, 1));
+  const layout = parseFolderLayout(args[1]);
+  if (layout === null) {
+    throw new Error('IPC rejected: folders:set expects { moved, extra } with session names and folders that are ~, ~/… or absolute');
+  }
+  folderLayoutControl.set(id, layout);
+}
+
 export interface UpdateControl {
   state(): UpdateState;
   setEnabled(enabled: boolean): void;
@@ -1241,6 +1288,8 @@ const INVOKE_HANDLERS = {
   'local:close': handleLocalClose,
   'approvals:read': handleApprovalsRead,
   'approvals:answer': handleApprovalsAnswer,
+  'folders:get': handleFoldersGet,
+  'folders:set': handleFoldersSet,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -1285,7 +1334,9 @@ export function registerIpcHandlers(
   attention: AttentionControl = memoryAttention(),
   approvals: ApprovalControl = noApprovals(),
   dropToPng: (bytes: Buffer) => Buffer | null = () => null,
+  folderLayouts: FolderLayoutControl = memoryFolderLayouts(),
 ): void {
+  folderLayoutControl = folderLayouts;
   droppedToPng = dropToPng;
   approvalControl = approvals;
   attentionControl = attention;

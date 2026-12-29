@@ -629,6 +629,51 @@ export default async function scenario(ui) {
   const fresh = await js(`[...[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere').querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent).find((name) => name !== 'away')`);
   await until('the new session is open', `document.querySelector('.bt-session-header')?.textContent.includes(${JSON.stringify(String(fresh))}) && document.querySelector('.bt-xterm:not([hidden])[data-ready="true"]') !== null`, 20_000);
 
+  // RTM F-27c, F-27d: the user's own groups, kept on this computer; tmux is never asked.
+  console.log('A folder group of your own, and a session moved into it');
+  const group = (label) => `[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector(':scope > .bt-tree__row .bt-tree__name').textContent === ${JSON.stringify(label)})`;
+  const groupSessions = (label) => `[...(${group(label)}?.querySelectorAll('.bt-tree__session .bt-tree__name') ?? [])].map((n) => n.textContent)`;
+  await tag('box');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('[role="menu"]') !== null`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'New folder group…').click()`);
+  await until('the New folder group dialog', `document.querySelector('.bt-folder-dialog__input') !== null`);
+  check('it says nothing is made on the server', await js(`document.querySelector('.bt-dialog').textContent.includes('Nothing is created on the server')`));
+  await js(`document.querySelector('.bt-folder-dialog__input').focus()`);
+  await typeText('~/grouped');
+  await key('Enter', 'Enter', 13);
+  await until('an empty grouped folder group', `${group('grouped')} !== undefined && ${groupSessions('grouped')}.length === 0`);
+  await shot('folder-group-new');
+  await js(`(() => { document.querySelectorAll('[data-e2e]').forEach((n) => n.removeAttribute('data-e2e')); [...${group('elsewhere')}.querySelectorAll('.bt-tree__session')].find((r) => r.querySelector('.bt-tree__name').textContent === 'away').setAttribute('data-e2e', 'session'); })()`);
+  await rightClick('[data-e2e="session"]');
+  await until('the session menu', `[...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent === 'Move to folder group…')`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Move to folder group…').click()`);
+  await until('the Move dialog', `document.querySelector('.bt-folder-dialog__choices') !== null`);
+  check('it says tmux is untouched', await js(`document.querySelector('.bt-dialog').textContent.includes('tmux cannot change where a session started')`));
+  await js(`[...document.querySelectorAll('.bt-folder-dialog__choice')].find((l) => l.textContent === '~/grouped').querySelector('input').click()`);
+  await js(`document.querySelector('.bt-folder-dialog__confirm').click()`);
+  await until('away listed under grouped', `${groupSessions('grouped')}.includes('away')`);
+  // Survives the next refresh from tmux, which still says it started in /tmp/elsewhere.
+  await tag('box');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('[role="menu"]') !== null`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Refresh sessions').click()`);
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  check('away is still under grouped after a refresh', await js(`${groupSessions('grouped')}.includes('away')`));
+  check('its row says where tmux says it started', await js(`[...${group('grouped')}.querySelectorAll('.bt-tree__session .bt-tree__name')].find((n) => n.textContent === 'away').title.includes('started in /tmp/elsewhere')`));
+  await shot('folder-group-moved');
+  // And by dragging: the other session under elsewhere goes to grouped too.
+  await js(`(() => {
+    const from = ${group('elsewhere')}.querySelector('.bt-tree__session');
+    const to = ${group('grouped')};
+    const data = new DataTransfer();
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }));
+  })()`);
+  await until('both sessions under grouped, and elsewhere gone', `${groupSessions('grouped')}.length === 2 && ${group('elsewhere')} === undefined`);
+
   console.log('Detach leaves the session on the server');
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
   await until('nothing attached', `document.querySelector('.bt-session-header__title--empty') !== null`);
@@ -647,6 +692,7 @@ export default async function scenario(ui) {
   await click('[data-e2e="row"] .bt-tree__connect');
   await until('box sessions back', `${sessionNames('box')}.includes('dev') && ${sessionNames('box')}.includes('build')`);
   await shot('reconnected');
+  check('the folder group of your own is kept after reconnecting', await js(`${groupSessions('grouped')}.includes('away')`));
 
   console.log('A host whose key CHANGED is blocked loudly');
   await tag('changed');

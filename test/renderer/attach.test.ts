@@ -242,6 +242,7 @@ function install(): Harness {
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
     approvals: { read: () => Promise.resolve({ ok: true, prompt: null }), answer: () => Promise.resolve({ ok: true }) },
+    folders: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
     window: {
       minimize: () => undefined,
       maximize: () => undefined,

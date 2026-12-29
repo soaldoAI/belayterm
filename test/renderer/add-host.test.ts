@@ -53,6 +53,7 @@ function install(): void {
   const api: BelaytermApi = {
     getInfo: () => new Promise(() => undefined),
     approvals: { read: () => Promise.resolve({ ok: true, prompt: null }), answer: () => Promise.resolve({ ok: true }) },
+    folders: { get: () => Promise.resolve({}), set: () => Promise.resolve() },
     window: { minimize: () => undefined, maximize: () => undefined, close: () => undefined, paste: () => undefined, resolveClose: () => undefined, setSessionMenu: () => undefined },
     onMenuCommand: () => () => undefined,
     hosts: {

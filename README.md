@@ -136,7 +136,9 @@ maintained, cross-platform, auditable one.
   tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
   when you change things from another terminal.
 - **Sessions by folder.** Each host lists its folders, then the sessions started in each. The **+**
-  on a folder starts a new session there; **New session with a name…** takes any folder.
+  on a folder starts a new session there; **New session with a name…** takes any folder. Drag a
+  session to another folder group, or add an empty group of your own: only the list changes, on
+  this computer, never the session on the server.
 - **See a paste before it is sent.** Pasted text waits in a small box, where you can check and edit
   it; Enter sends it. belayterm then says how much it pasted, so a paste into a password prompt is
   not a guess. Settings → Pasting turns it down to multi-line pastes only, or off.

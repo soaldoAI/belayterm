@@ -132,7 +132,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'sessions',
     title: 'Sessions and project folders',
-    keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session'],
+    keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session', 'move session', 'folder group', 'new folder', 'drag session'],
     blocks: [
       p('Under a connected host are its folders, and under each folder the tmux sessions started in it, such as ~/projects/api. Click a session to open it. Sessions tmux gave no folder for go under Other.'),
       list(
@@ -141,6 +141,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         'Right-click the host → New session with a name… lets you name it and give any folder, such as ~/projects/web.',
       ),
       p('Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
+      p('You can arrange the folder groups yourself. This changes only how belayterm lists sessions, on this computer: tmux cannot change where a session started, so the session and everything running in it stay as they are.'),
+      list(
+        'Drag a session onto another folder group, or right-click it → Move to folder group…. Choose Where it started to put it back.',
+        'Right-click the host → New folder group… adds an empty group, such as ~/projects/next. Nothing is created on the server.',
+        'Right-click a group you made → Remove folder group, once it is empty.',
+      ),
     ],
   },
   {
