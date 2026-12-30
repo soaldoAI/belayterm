@@ -81,6 +81,8 @@ interface TerminalPaneProps {
   pasteCheck?: PasteCheckSetting;
   /** An AI agent is, or may be, running in the window shown (RTM F-93): a secret is not pasted unasked. */
   toAgent?: boolean;
+  /** Opens Send a secret in place of a paste (RTM F-92); absent where it is not offered. */
+  onSendSafely?: (() => void) | undefined;
 }
 
 /** What the terminal says when a pasted picture did not arrive. */
@@ -514,6 +516,7 @@ export function TerminalPane({
   onOpenLink,
   pasteCheck = 'always',
   toAgent = false,
+  onSendSafely,
 }: TerminalPaneProps): JSX.Element {
   const [space, setSpace] = useState<{ columns: number; rows: number } | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -669,6 +672,14 @@ export function TerminalPane({
           key={waiting.text}
           text={waiting.text}
           toAgent={toAgent}
+          onSendSafely={
+            onSendSafely === undefined
+              ? undefined
+              : () => {
+                  setWaiting(null);
+                  onSendSafely();
+                }
+          }
           onPaste={(checked) => {
             setWaiting(null);
             if (checked === '') waiting.refocus();

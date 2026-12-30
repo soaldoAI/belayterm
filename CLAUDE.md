@@ -25,7 +25,8 @@ across several SSH hosts does not currently exist. That is the gap.
 - Not a replacement for tmux. tmux stays on the server and owns persistence.
 - Not a replacement for iTerm2/Windows Terminal as a daily local terminal.
 - Not a credential manager. We read the user's existing `~/.ssh/config` and keys; we do not
-  invent our own vault or sync anything to a cloud.
+  invent our own vault or sync anything to a cloud. (One stated exception, DESIGN §6: "Send a
+  secret" hands a copied key to a project's `.env` on the user's server, and keeps nothing.)
 - Not a collaboration tool. One user, their own hosts. (That is what `sshx` is for.)
 
 ---

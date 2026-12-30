@@ -647,9 +647,28 @@ export default async function scenario(ui) {
     await shot('paste-secret-warning');
     await key('Enter', 'Enter', 13);
     await until('Enter chose Cancel', `document.querySelector('.bt-pastecheck') === null`);
+    // RTM F-92: the same copied line, by way of Send a secret. The window never holds the value.
+    realKeys('ctrl+v');
+    await until('the warning, with a safer way', `document.querySelector('.bt-pastecheck__safely') !== null`);
+    await click('.bt-pastecheck__safely');
+    await until('Send a secret, with a plan for what was copied', `document.querySelector('.bt-secret__plan')?.textContent.includes('DB_PASSWORD') === true`, 30_000);
+    check('the value is nowhere in the window', !(await js(`document.querySelector('dialog').textContent.includes('hunter2') || [...document.querySelectorAll('dialog input')].some((i) => i.value.includes('hunter2'))`)));
+    await shot('send-secret');
+    await click('.bt-secret__send');
+    await until('it was sent', `document.querySelector('.bt-secret__done') !== null`, 30_000);
+    check('it says where the secret is, and that it is off the clipboard', await js(`document.querySelector('.bt-secret__done').textContent.includes('DB_PASSWORD is in ~/') && document.querySelector('.bt-secret__done').textContent.includes('off your clipboard')`));
+    await shot('send-secret-done');
+    await click('dialog .bt-button--primary');
+    await until('the box closed', `document.querySelector('dialog') === null`);
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
     check('the secret did not reach the agent', !(await js(`[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'DB_PASSWORD=hunter2' && row.previousElementSibling?.textContent.includes('hash-object'))`)));
     realKeys('ctrl+c');
-    await typeText('rm /tmp/claude; clear');
+    // Said as numbers, so this line on screen is not itself what is looked for.
+    await typeText('rm /tmp/claude; clear; grep -c "^DB_PASSWORD=hunter2$" .env | sed "s/^/saved-/"; ls -l .env | cut -c1-10');
+    await key('Enter', 'Enter', 13);
+    await until('the server has it', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === '-rw-------')`);
+    check('the value arrived whole, in a file only the user can read', await js(`[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'saved-1')`));
+    await typeText('rm .env; clear');
     await key('Enter', 'Enter', 13);
   }
 

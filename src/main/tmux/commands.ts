@@ -473,3 +473,151 @@ export function taskStartInput(start: TaskStart): Buffer {
   }
   return Buffer.from(`${lines.join('\n')}\n${start.brief}`, 'utf8');
 }
+
+/*
+ * Send a secret (RTM F-92): two fixed scripts, one that only looks and one that saves lines
+ * into a project's `.env`. The folder, the names and the values arrive on stdin and are never
+ * in a command, so no process list shows them. Values already in the file never leave the
+ * server: the check prints only which of the asked names are there.
+ */
+
+/** git would take `.env` along in a commit: it is not ignored. */
+export const ENV_NOT_IGNORED_EXIT = 10;
+/** `.env` is already part of the project's git history. */
+export const ENV_TRACKED_EXIT = 11;
+/** There is a git project, but git would not say (not installed, or it distrusts the folder). */
+export const ENV_GIT_UNSURE_EXIT = 12;
+/** `.env` is a link, a folder or something else that is not an ordinary file. */
+export const ENV_NOT_A_FILE_EXIT = 13;
+/** Not the user's own file, or it or the folder cannot be written. */
+export const ENV_NO_ACCESS_EXIT = 14;
+/** A quote in the file is never closed, so where one entry ends is a guess. */
+export const ENV_UNREADABLE_EXIT = 15;
+/** A name is in the file now that was not when the user was shown the plan. */
+export const ENV_CHANGED_EXIT = 16;
+/** The connection ended before every line arrived. Nothing was saved. */
+export const ENV_CUT_SHORT_EXIT = 17;
+
+/** A variable's name, as shells and every .env reader take it. */
+export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/*
+ * awk, on one line and sent on stdin, because it needs quotes and backslashes that a command
+ * may not hold (forRemoteShell). `name` reads the variable's name off a line; `opens` says
+ * which quote a value leaves open, so the lines of a value that spans several are neither
+ * taken for entries of their own nor left behind when it is replaced.
+ */
+const ENV_AWK_FUNCTIONS = [
+  String.raw`function name(l) { sub(/^[ \t]*(export[ \t]+)?/, "", l); if (match(l, /^[A-Za-z_][A-Za-z0-9_.-]*[ \t]*=/)) { l = substr(l, 1, RLENGTH - 1); sub(/[ \t]+$/, "", l); return l } return "" }`,
+  String.raw`function closes(l, c) { if (c == "\"") gsub(/\\./, "", l); return index(l, c) > 0 }`,
+  "function opens(l, c) { sub(/^[^=]*=[ \\t]*/, \"\", l); c = substr(l, 1, 1); if (c != \"\\\"\" && c != \"'\" && c != \"`\") return \"\"; return closes(substr(l, 2), c) ? \"\" : c }",
+].join(' ');
+
+/** stdin: the asked names. Prints those that `.env` holds, and never a value. */
+const ENV_NAMES_AWK = [
+  ENV_AWK_FUNCTIONS,
+  'NR == FNR { asked[$0] = 1; next }',
+  'q != "" { if (closes($0, q)) q = ""; next }',
+  '{ n = name($0); if (n == "") next; q = opens($0); if ((n in asked) && !(n in told)) { told[n] = 1; print "has " n } }',
+  `END { if (q != "") exit ${String(ENV_UNREADABLE_EXIT)} }`,
+].join(' ');
+
+/**
+ * stdin: `1 NAME=…` (may replace) or `0 NAME=…` (must be new) per line, then a full stop, which
+ * is how a connection that dropped half way through a value is told from a complete list.
+ * Prints the whole new file: every other line as it was, in its place.
+ */
+const ENV_MERGE_AWK = [
+  ENV_AWK_FUNCTIONS,
+  'NR == FNR { if ($0 == ".") { all = 1; next } n = name(substr($0, 3)); line[n] = substr($0, 3); may[n] = substr($0, 1, 1); order[++count] = n; next }',
+  'q != "" { if (closes($0, q)) q = ""; if (!drop) print; next }',
+  '{ n = name($0); drop = 0; if (n == "") { print; next } q = opens($0) }',
+  '!(n in line) { print; next }',
+  'may[n] != "1" { changed = 1; exit }',
+  String.raw`{ drop = 1; if (!(n in put)) { put[n] = 1; print ($0 ~ /^[ \t]*export[ \t]/ ? "export " : "") line[n] } }`,
+  `END { if (!all) exit ${String(ENV_CUT_SHORT_EXIT)}; if (changed) exit ${String(ENV_CHANGED_EXIT)}; if (q != "") exit ${String(ENV_UNREADABLE_EXIT)}; for (i = 1; i <= count; i++) if (!(order[i] in put)) print line[order[i]] }`,
+].join(' ');
+
+/*
+ * Run by both scripts, so what was true when the user looked is checked again before saving.
+ * `.git` is looked for by hand: git gives the same answer for "no project here" and "I will
+ * not read this project", and only the first means nothing can be committed.
+ */
+const ENV_GUARDS = [
+  `{ IFS= read -r p && IFS= read -r d; } || exit ${String(ENV_CUT_SHORT_EXIT)}`,
+  'case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/${d#??}";; esac',
+  `cd -- "$d" 2>/dev/null || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+  'g=none; r=$(pwd -P); while :; do if [ -e "$r/.git" ]; then g=ignored; break; fi; [ -n "$r" ] || break; r=${r%/*}; done',
+  'if [ "$g" = ignored ]; then git check-ignore -q -- .env </dev/null >/dev/null 2>&1; c=$?; case $c in ' +
+    `0) ;; 1) if git ls-files --error-unmatch -- .env </dev/null >/dev/null 2>&1; then exit ${String(ENV_TRACKED_EXIT)}; fi; exit ${String(ENV_NOT_IGNORED_EXIT)};; ` +
+    `*) exit ${String(ENV_GIT_UNSURE_EXIT)};; esac; fi`,
+  `if [ -L .env ]; then exit ${String(ENV_NOT_A_FILE_EXIT)}; fi`,
+  'f=no; if [ -e .env ]; then f=yes; ' +
+    `[ -f .env ] || exit ${String(ENV_NOT_A_FILE_EXIT)}; ` +
+    `{ [ -O .env ] && [ -r .env ] && [ -w .env ]; } || exit ${String(ENV_NO_ACCESS_EXIT)}; fi`,
+  `[ -w . ] || exit ${String(ENV_NO_ACCESS_EXIT)}`,
+  'if [ "$f" = yes ]; then set -- .env; else set --; fi',
+];
+
+/** Looks, and changes nothing. stdin: `envCheckInput`. */
+export function envCheckCommand(): RemoteCommand {
+  return forRemoteShell(
+    [
+      ...ENV_GUARDS,
+      'o=no; if [ "$f" = yes ]; then case $(ls -ld .env) in -r[w-]-------*) ;; *) o=yes;; esac; fi',
+      'for v in "@@env" "git $g" "file $f" "open $o" "home $(cd && pwd -P)" "here $(pwd -P)"; do printf "%s" "$v"; echo; done',
+      'LC_ALL=C awk "$p" - "$@"',
+    ].join('; '),
+  );
+}
+
+/**
+ * Saves the lines. The new file is written beside the old one, readable by the user only, and
+ * takes its place in one step, so a full disk or a dropped connection leaves the old `.env` as
+ * it was. In a git project the unfinished copy sits in git's own folder, which git never commits.
+ */
+export function envSaveCommand(): RemoteCommand {
+  const failed = `exit ${String(ENV_NO_ACCESS_EXIT)}`;
+  return forRemoteShell(
+    [
+      'umask 077',
+      ...ENV_GUARDS,
+      `if [ "$g" = ignored ]; then t=$(git rev-parse --git-dir 2>/dev/null </dev/null)/belayterm-env.XXXXXX; else t=./.env.belayterm.XXXXXX; fi`,
+      `t=$(mktemp "$t" 2>/dev/null) || ${failed}`,
+      'z() { rm -f -- "$t"; }',
+      'trap z EXIT',
+      `trap "${failed}" HUP INT TERM`,
+      'LC_ALL=C awk "$p" - "$@" >"$t" || exit $?',
+      `mv -f -- "$t" .env 2>/dev/null || ${failed}`,
+      'echo "@@saved"',
+    ].join('; '),
+  );
+}
+
+function envInput(program: string, folder: SessionFolder, lines: readonly string[]): Buffer {
+  if (parseSessionFolder(folder) === null || lines.some((line) => /[\n\r\0]/.test(line))) {
+    throw new Error('refusing to send .env lines that did not pass their checks');
+  }
+  return Buffer.from(`${[program, folder, ...lines].join('\n')}\n`, 'utf8');
+}
+
+export function envCheckInput(folder: SessionFolder, names: readonly string[]): Buffer {
+  if (names.length === 0 || !names.every((name) => ENV_NAME.test(name))) {
+    throw new Error('refusing to ask about something that is not a variable name');
+  }
+  return envInput(ENV_NAMES_AWK, folder, names);
+}
+
+/** `written` is the value as it stands in the file, quoted where it has to be (env-file.ts). */
+export interface EnvLine {
+  name: string;
+  written: string;
+  mayReplace: boolean;
+}
+
+export function envSaveInput(folder: SessionFolder, lines: readonly EnvLine[]): Buffer {
+  if (lines.length === 0 || !lines.every((line) => ENV_NAME.test(line.name))) {
+    throw new Error('refusing to save something that has no variable name');
+  }
+  return envInput(ENV_MERGE_AWK, folder, [...lines.map((line) => `${line.mayReplace ? '1' : '0'} ${line.name}=${line.written}`), '.']);
+}

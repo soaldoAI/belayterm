@@ -32,6 +32,8 @@ import type {
   LocalEventChannel,
   MainEvent,
   SessionListResult,
+  SecretDraft,
+  SecretRequest,
   TaskRecord,
   TmuxSessionSummary,
 } from '@shared/ipc';
@@ -147,6 +149,12 @@ export const EXPECTED_CHANNELS = [
   'tasks:prepare',
   'tasks:start',
   'tasks:forget',
+  // Send a secret (RTM F-92). No channel carries a value, either way: `take` has no argument
+  // and answers with names and a length. See test/main/send-secret.test.ts.
+  'secrets:take',
+  'secrets:prepare',
+  'secrets:send',
+  'secrets:drop',
 ] as const;
 
 /** Main → renderer. */
@@ -227,6 +235,7 @@ export const EXPECTED_API_KEYS = [
   'approvals',
   'folders',
   'tasks',
+  'secrets',
 ] as const;
 
 /** The terminal panel. No program, folder or environment: main chooses those. */
@@ -240,6 +249,9 @@ export const EXPECTED_AI_KEYS = ['get', 'setProvider', 'useClipboardKey', 'remov
 
 /** Agent tasks. No way to hand over a command: `start` takes a plan's id. */
 export const EXPECTED_TASKS_KEYS = ['get', 'prepare', 'start', 'forget'] as const;
+
+/** Send a secret. No way to hand a value over or read one back. */
+export const EXPECTED_SECRETS_KEYS = ['take', 'prepare', 'send', 'drop'] as const;
 
 export const EXPECTED_CLOUD_KEYS = ['setEnabled', 'status', 'start', 'stop'] as const;
 
@@ -420,6 +432,11 @@ export type AssertTasksKeysMatch = Expect<
 >;
 /** Starting takes one id: what runs is the plan main made and showed, never anything new. */
 export type AssertTaskStartTakesOnlyAPlanId = Expect<Equals<Parameters<BelaytermApi['tasks']['start']>, [planId: string]>>;
+export type AssertSecretsKeysMatch = Expect<Equals<keyof BelaytermApi['secrets'], (typeof EXPECTED_SECRETS_KEYS)[number]>>;
+/** The page can ask main to take what was copied; it cannot supply it, and is not given it. */
+export type AssertSecretTakeCarriesNothing = Expect<Equals<Parameters<BelaytermApi['secrets']['take']>, []>>;
+export type AssertSecretDraftHoldsNoValue = Expect<Equals<keyof SecretDraft, 'id' | 'names' | 'length'>>;
+export type AssertSecretRequestHoldsNoValue = Expect<Equals<keyof SecretRequest, 'draftId' | 'hostId' | 'folder' | 'name'>>;
 /** What is kept about a task has no field for the brief. */
 export type AssertTaskRecordHoldsNoBrief = Expect<
   Equals<

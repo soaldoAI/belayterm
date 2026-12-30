@@ -33,6 +33,10 @@ import type {
   TaskPrepareResult,
   TaskRequest,
   TaskStartResult,
+  SecretPrepareResult,
+  SecretRequest,
+  SecretSendResult,
+  SecretTakeResult,
   ApprovalReadResult,
   AiLocalModels,
   AiModel,
@@ -874,4 +878,36 @@ export function startTask(planId: string): Promise<TaskStartResult> {
 /** Null when it could not be done: the list on screen stays as it is. */
 export function forgetTask(taskId: string): Promise<TaskList | null> {
   return tasksApi()?.forget(taskId).catch(() => null) ?? Promise.resolve(null);
+}
+
+/** Send a secret (RTM F-92). An older preload without it offers no button (canSendSecrets). */
+function secretsApi(): BelaytermApi["secrets"] | undefined {
+  const api = getBelaytermApi();
+  const secrets = (api as unknown as { secrets?: BelaytermApi["secrets"] } | undefined)?.secrets;
+  return secrets !== undefined && (["take", "prepare", "send", "drop"] as const).every((key) => bridgeHasFunction(secrets, key))
+    ? secrets
+    : undefined;
+}
+
+export function canSendSecrets(): boolean {
+  return secretsApi() !== undefined;
+}
+
+export function takeSecret(): Promise<SecretTakeResult> {
+  const empty = { ok: false, problem: "empty" } as const;
+  return secretsApi()?.take().catch(() => empty) ?? Promise.resolve(empty);
+}
+
+export function prepareSecret(request: SecretRequest): Promise<SecretPrepareResult> {
+  const failed = { ok: false, problem: "failed" } as const;
+  return secretsApi()?.prepare(request).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+export function sendSecret(planId: string, replace: boolean): Promise<SecretSendResult> {
+  const failed = { ok: false, problem: "failed" } as const;
+  return secretsApi()?.send(planId, replace).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+export function dropSecret(): void {
+  void secretsApi()?.drop().catch(() => undefined);
 }
