@@ -17,11 +17,15 @@ A desktop app for people who run work, and AI coding agents, in **tmux on remote
 - **Knows what your agents are doing.** Claude Code, Codex, Aider and others: which are
   working, which finished, which failed, and which have **stopped to wait for you**. With
   optional AI, it can also summarise what happened while you were away.
+- **Starts agents for you.** Say what you want done, and Claude Code, Codex or Gemini starts on
+  your server, in its own branch if it is a git project, with a board that shows how it is going.
+- **Keeps keys out of the chat.** Send an API key straight to your project's `.env` on the
+  server, instead of pasting it to an agent.
 - **Security first.** It never stores your passwords or private keys, sends nothing about you
   anywhere, and refuses to connect to a server whose identity has changed.
 - **Free and open source** (MIT), for macOS, Windows and Linux.
 
-![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal with two tabs](docs/images/main-window.png)
+![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal](docs/images/main-window.png)
 
 ## ⬇ Install belayterm
 
@@ -39,6 +43,18 @@ silicon. The first time a Mac opens it, macOS says it "could not verify" the app
 Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
 [full install guide](#install).
 
+### ✨ New in 0.1.25
+
+- **Send a secret:** copy an API key or password, press **Send a secret**, and it goes into your
+  project's `.env` on the server without passing through an AI agent's chat.
+  [How it works](#for-ai-coding-agents).
+- **Safer pasting:** the warning before you paste a password or key to an agent now offers to
+  send it safely instead.
+
+Recently added: a fix that keeps text selected in full-screen Claude Code until you copy it
+(0.1.24), and [Agent tasks](#for-ai-coding-agents), to start a coding agent from one box
+(0.1.23). [All release notes](https://github.com/soaldoAI/belayterm/releases).
+
 tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
 and *reaching* that work.
 
@@ -46,16 +62,16 @@ and *reaching* that work.
 
 | | belayterm |
 |---|---|
-| **Your keys and passwords** | Never stored, never logged, and belayterm never asks you for them. Logins go through your own SSH agent and `~/.ssh/config`, exactly as `ssh` does. |
+| **Your keys and passwords** | SSH keys and passwords are never stored and never logged. Logins go through your own SSH agent and `~/.ssh/config`, exactly as `ssh` does. If you switch on Claude for AI help, its API key is kept in your system keychain. |
 | **A server that changed its identity** | A loud, blocking stop — never a silent "accept". New servers are trusted only after you see and approve their fingerprint. |
-| **Telemetry, accounts, cloud** | None. No sign-up, no tracking, no sync. The one request it makes is to GitHub, to see whether there is a newer version — and you can switch that off. |
+| **Telemetry, accounts, cloud** | None. No sign-up, no tracking, no sync. The one request it makes by itself is to GitHub, to see whether there is a newer version — and you can switch that off. AI help is off until you set it up. |
 | **Code that runs** | Only what ships in the app. No scripts from the internet, a strict Content Security Policy, and the window that draws your terminal has no access to your files or system. |
-| **What it does on your servers** | Lists and opens tmux sessions. Closing a tab *detaches* by default, so your work keeps running; anything destructive asks first. |
+| **What it does on your servers** | Lists and opens tmux sessions, and does what you press a button for, such as starting an agent. Closing a tab *detaches* by default, so your work keeps running; anything destructive asks first. |
 | **Can you check all this?** | Yes. It is MIT-licensed open source, and every one of these rules is enforced by automated tests on every build. See [Security](#security). |
 
-> **Status: early (0.1).** Remote sessions, agent status, journals, reconnect, and adding
-> hosts from inside the app work today. Local terminals, snapshots and search are next — see
-> [What's coming](#whats-coming).
+> **Status: early (0.1).** Remote sessions, local terminals, agent status, agent tasks,
+> journals, reconnect, and adding hosts from inside the app work today. See
+> [What's coming](#whats-coming) for what is next.
 
 ---
 
@@ -97,7 +113,7 @@ maintained, cross-platform, auditable one.
   with its jump hosts, proxy commands and port settings honoured.
 - **Edit any host in Settings.** Edit a host from your own `~/.ssh/config` and belayterm first asks to
   copy it into its own file, `~/.ssh/belayterm.conf`, then edits that copy. Your `~/.ssh/config` is not changed.
-- **Your own order.** Move a host up or down from its right-click menu (or Alt+↑ / Alt+↓), and
+- **Your own order.** Move a host up or down from its right-click menu (or Alt+↑ / Alt+↓),
   or use **Sort** at the top of the list: your order, connected hosts first, or by name A–Z. Drag the edge of the
   Hosts column to make it wider when names are cut off. Your `~/.ssh/config` is never touched.
 - **Add a host in a few clicks** — a plain server, a jump host, AWS Session Manager or Google
@@ -218,7 +234,23 @@ maintained, cross-platform, auditable one.
   Code, Codex or Gemini runs in tmux on your server, in its own git branch and folder so two
   agents never edit the same files. The exact commands are shown first. A board shows which are
   running, which may need you and which are done, and a click opens the window. belayterm adds
-  no option that skips an agent's own permission questions.
+  no option that skips an agent's own permission questions. Don't put passwords in a task: they
+  can be seen in the server's list of running programs.
+
+  ![Agent tasks: a board with Running, Needs you and Done](docs/images/agent-tasks.png)
+
+- **Send a secret: keep keys out of the chat.** Copy an API key or password, press **Send a
+  secret**, **Paste**, then **Send**. It goes over your SSH connection into the project's `.env`,
+  readable only by your login, and is refused where git would commit it. belayterm never shows, saves or
+  logs the value, and asks before replacing one that is there. Your clipboard then holds a line
+  with only the key's name, to paste to your agent. An agent running as you can still read the
+  file, so use test keys while developing.
+
+  ![Send a secret: the name and where it goes are shown, never the value](docs/images/send-secret.png)
+
+- **A warning before you paste a password or key to an agent.** belayterm stops, hides the text,
+  and offers to send it safely instead. The check happens on your computer. It cannot recognise
+  every password.
 - **Needs attention.** One list of every window, on all your connected hosts, that may be
   waiting for you, has failed, or has just finished, with Open to go straight there. No AI
   needed. With belayterm in the background, a notification tells you (Settings →
@@ -458,7 +490,8 @@ Passwords are not supported — keys through an agent only.
 **belayterm can reach every host you give it.** It is built with that as the primary risk:
 
 - **No stored secrets.** It uses your SSH agent. It never writes a key, passphrase or password
-  to disk or to a log. Passwords are not supported at all.
+  to disk or to a log. SSH password logins are not supported at all. (An API key for AI help, if
+  you add one, is kept in your system keychain.)
 - **Send a secret** puts a key you copied into a project's `.env` on your server, so it need not go
   through an AI agent's chat. It goes over SSH, is never saved or logged by belayterm, and is refused
   where git would commit it.
@@ -473,9 +506,11 @@ Passwords are not supported — keys through an agent only.
   (`sandbox`, `contextIsolation`, no `nodeIntegration`). Everything privileged happens in the
   main process, behind a small, enumerated set of channels (`src/shared/ipc.ts`), and every
   channel validates its input.
-- **Only fixed commands on your hosts:** belayterm runs a small set of fixed `tmux` command
-  templates and nothing else. The only things you type that reach them are a session name
-  (letters, digits, `_`, `-`) and tmux's own ids.
+- **Only fixed commands on your hosts:** belayterm runs a small set of fixed command templates, and those it
+  runs over SSH are all in one file you can read ([`src/main/tmux/commands.ts`](src/main/tmux/commands.ts)). Most are
+  `tmux`; the rest save a pasted picture, start an agent task or write a `.env`. The only text
+  placed in a command is checked first, such as a session name (letters, digits, `_`, `-`);
+  folders, task text and secrets are sent as data, never as part of the command.
 - **Config commands handled conservatively.** A host's `ProxyCommand` runs only when you
   connect to that host, as `ssh` would. `Match exec` is never run, and a host it might affect
   is refused rather than guessed at.
@@ -512,7 +547,7 @@ npm start
 | Command | What it does |
 |---|---|
 | `npm run dev` | Development mode with live rebuilds |
-| `npm test` | Unit tests (about 1,300) |
+| `npm test` | Unit tests (about 2,600) |
 | `npm run test:integration` | Against a real OpenSSH server and real tmux, in Docker |
 | `npm run test:e2e` | The UI test: the built app in a real window, driven like a user would |
 | `npm run lint`, `npm run typecheck` | Static checks |
@@ -526,15 +561,16 @@ Built with Electron, TypeScript, React, [ssh2](https://github.com/mscdex/ssh2) a
 
 | Next | |
 |---|---|
-| More colour schemes | A picker in Settings |
-| Local terminals | A shell on your own computer, next to the remote ones |
+| Who's doing what | Every agent in one list: working, quiet, may need you, or finished |
+| Agent activity | What each agent is doing now, and the commands it has used |
+| Plan limits | How much of your agent's 5-hour and weekly limit is used, with a notice at 80% |
+| Changes panel | The branch, changed files and diff beside the terminal |
 | Snapshots | Save a session's layout and scrollback, to recreate it after a server reboot (the layout and the record, not the running programs) |
 | Search | Across scrollback and journals |
+| Connection doctor | Optional AI help with why a host won't connect |
 | Session templates | A project folder and window layout, started in one click |
-| Per-host colours | Tell production from staging at a glance |
+| More colour schemes, per-host colours | A picker in Settings, and a way to tell production from staging at a glance |
 | Google Cloud and Azure servers | Start and stop them the same way as AWS servers, with `gcloud` and `az` |
-| Agent context | A local, opt-in way for your AI agents (Claude Code and others) to see what is running and waiting across your hosts, read-only |
-| Optional AI help | Off by default, with your own provider or a local model: an inbox of agents waiting for you, "while you were away" summaries, and a connection doctor. Never sends keys or secrets, and shows what it sends |
 
 The full roadmap is in [`docs/DESIGN.md`](docs/DESIGN.md) §8.
 
