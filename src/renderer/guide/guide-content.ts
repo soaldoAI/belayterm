@@ -320,7 +320,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     keywords: ['keys', 'passwords', 'data', 'telemetry', 'tracking', 'safe', 'what is stored', 'what does belayterm write'],
     blocks: [
       list(
-        'No keys or passwords are ever stored, logged or sent anywhere. Your SSH agent does the logging in.',
+        'belayterm never stores or logs keys or passwords. Your SSH agent does the logging in. A key you copied goes to your server only when you press Send in Send a secret, or paste it into a session yourself.',
         'No telemetry: belayterm reports nothing about you. The only request it makes on its own is the update check.',
         'It writes in ~/.ssh only after you agree: hosts you add (in belayterm.conf), one Include line at the top of ~/.ssh/config, servers you trust (in known_hosts), copies of your own hosts when you choose Edit, and edits to hosts in belayterm.conf. Adding only ever appends; before it changes ~/.ssh/config or edits belayterm.conf, it saves a backup copy. Nothing is ever deleted.',
         'Its own settings, such as which hosts to show and the appearance, are kept in its own settings file, readable only by you.',
