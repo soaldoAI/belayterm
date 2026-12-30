@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────
+  Ask · Shop name
+
+  Should the shop be called Red or Blue?
+  ❯ 1. Red
+       Name the shop Red.
+    2. Blue
+       Name the shop Blue.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

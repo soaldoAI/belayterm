@@ -522,7 +522,9 @@ on screen → awaiting you; **anything else → no hint**. A question is a last 
 `:` or an offered choice (`[y/N]`, `(yes/no)` — brackets without a choice, like `(cached)`, are
 not), or, for a program that is not a shell, an input line among the last four (`❯`, `>`, `›`,
 `>>>` at its start). Four lines, not one, because Claude Code's `❯` input line sits above a
-rule and a status bar — reading only the last line, real Claude Code windows got no hint. And
+rule and a status bar — reading only the last line, real Claude Code windows got no hint. A menu
+can be taller than four lines, so a last line saying `esc to cancel` counts as well (2026-12-30:
+Claude Code's questions and four-choice permission prompts got no hint). And
 a real tmux taught that a busy shell script and a script at `read` both report `bash`/`sh`, so
 "it is a shell" alone never means idle. A session shows its most urgent window. The screen
 lines never leave the main process; only the status word does.

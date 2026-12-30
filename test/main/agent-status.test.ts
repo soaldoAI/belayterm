@@ -23,7 +23,7 @@ import {
   type PaneReport,
   type PaneState,
 } from '../../src/main/tmux/agent-status';
-import { AGENT_STATUS_SCRIPT, agentStatusCommand, PANE_FORMAT } from '../../src/main/tmux/commands';
+import { AGENT_STATUS_SCRIPT, agentStatusCommand, LAST_LINES, PANE_FORMAT } from '../../src/main/tmux/commands';
 import type { TmuxSessionSummary } from '../../src/shared/ipc';
 import { paneCaptures, section } from '../helpers/tmux-fixtures';
 import { repoPath } from '../helpers/source';
@@ -197,6 +197,14 @@ describe('classifying one window', () => {
     ['a dead pane with no status', pane({ dead: true }), [], quiet, null],
   ] as const)('%s', (_name, state, line, now, expected) => {
     expect(classifyPane(state, line, now)).toBe(expected);
+  });
+
+  it.each(['question', 'bash-prompt', 'bash-prompt-2'])("sees Claude Code's open menu when its ❯ line is above the lines read (its card stayed under Running): %s", (name) => {
+    const screen = readFileSync(repoPath(`test/fixtures/agents/claude-code-2.1.355-${name}.txt`), 'utf8');
+    const read = screen.split('\n').filter((line) => line.trim() !== '').slice(-LAST_LINES);
+    expect(read.some((line) => line.includes('❯'))).toBe(false);
+    expect(classifyPane(pane({ command: 'claude' }), read, quiet)).toBe('awaiting-you');
+    expect(classifyPane(pane({ command: 'claude' }), read, busy)).toBe('running');
   });
 
   it('never calls a quiet shell running a script "idle" when its last line is not a prompt', () => {
