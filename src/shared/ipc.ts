@@ -774,6 +774,11 @@ export interface WindowAgentStatus {
    * `status` is null, which alone would read as "open, nothing to say".
    */
   ended?: true;
+  /**
+   * Present when an AI agent is, or may be, running here, by its program's name: a hint, used
+   * for the warning before a secret is pasted into a chat (RTM F-93).
+   */
+  agent?: true;
 }
 
 /** One tmux session, as `list-sessions` describes it. */

@@ -612,6 +612,45 @@ export default async function scenario(ui) {
     // sends a key-up with every key, so only the driver needs this one.
     await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
     await key('Shift', 'ShiftLeft', 16);
+
+    // RTM F-93: a secret on its way to an agent stops first. A copy of git, waiting for input,
+    // stands in for the agent: tmux reports it by its file name, which is all belayterm goes by.
+    console.log('a secret pasted where an AI agent runs stops with a warning');
+    await typeText('echo "DB_PASSWORD=hunter$((1+1))"');
+    await key('Enter', 'Enter', 13);
+    await until('the line that looks like a secret', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'DB_PASSWORD=hunter2')`);
+    const line = await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'DB_PASSWORD=hunter2');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('hunter2')) ?? row;
+      const r = row.getBoundingClientRect();
+      return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: line.left, y: line.top, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: line.right, y: line.top, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: line.right, y: line.top, button: 'left', clickCount: 1 });
+    realKeys('ctrl+c');
+    await typeText('cp "$(command -v git)" /tmp/claude && /tmp/claude hash-object --stdin');
+    await key('Enter', 'Enter', 13);
+    // The hint arrives with the next status refresh, every 15 s.
+    let warned = false;
+    for (let tries = 0; tries < 12 && !warned; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      realKeys('ctrl+v');
+      await until('the paste box', `document.querySelector('.bt-pastecheck') !== null`);
+      warned = await js(`document.querySelector('.bt-pastecheck__secret') !== null`);
+      await key('Escape', 'Escape', 27);
+      await until('the box closed', `document.querySelector('.bt-pastecheck') === null`);
+    }
+    realKeys('ctrl+v');
+    await until('the warning again', `document.querySelector('.bt-pastecheck__secret') !== null`);
+    check('it says what it looks like, and the text is hidden', warned && (await js(`document.querySelector('.bt-pastecheck__text').dataset.hidden === 'true'`)));
+    await shot('paste-secret-warning');
+    await key('Enter', 'Enter', 13);
+    await until('Enter chose Cancel', `document.querySelector('.bt-pastecheck') === null`);
+    check('the secret did not reach the agent', !(await js(`[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'DB_PASSWORD=hunter2' && row.previousElementSibling?.textContent.includes('hash-object'))`)));
+    realKeys('ctrl+c');
+    await typeText('rm /tmp/claude; clear');
+    await key('Enter', 'Enter', 13);
   }
 
   console.log('Reopening a session brings its history back, to scroll through');

@@ -943,6 +943,59 @@ describe('checking a text paste first (owner 2026-12-26)', () => {
     expect(document.querySelector('.bt-pastecheck__title')?.textContent).toBe('Paste 12 characters?');
   });
 
+  describe('a secret on its way to an AI agent (RTM F-93)', () => {
+    const work = SESSIONS[0]!;
+    const before = work.windowStatuses;
+    const buttons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.bt-pastecheck button')];
+    const title = (): string | null | undefined => document.querySelector('.bt-pastecheck__title')?.textContent;
+    afterEach(() => {
+      work.windowStatuses = before;
+    });
+
+    it('stops first, hides the text, and Enter does not send it; Paste anyway does', async () => {
+      work.windowStatuses = [{ windowId: '@0', status: null, agent: true }];
+      await openWork();
+      pasteText('DB_PASSWORD=hunter2');
+      expect(title()).toBe('This looks like it holds a password or key');
+      expect(box()?.dataset.hidden).toBe('true');
+      expect(document.activeElement?.textContent).toBe('Cancel');
+      key('Enter');
+      expect(box()).not.toBeNull();
+      expect(terminals[0]?.pasted).toEqual([]);
+      act(() => buttons().find((button) => button.textContent === 'Paste anyway')!.click());
+      expect(terminals[0]?.pasted).toEqual(['DB_PASSWORD=hunter2']);
+    });
+
+    it('asks even with "Paste straight away", and stops asking once the secret is edited out', async () => {
+      work.windowStatuses = [{ windowId: '@0', status: null, agent: true }];
+      await openWork();
+      choose('never');
+      expect(pasteText('DB_PASSWORD=hunter2').defaultPrevented).toBe(true);
+      edit('use DB_PASSWORD from .env');
+      expect(title()).toBe('Paste 25 characters?');
+      key('Enter');
+      expect(terminals[0]?.pasted).toEqual(['use DB_PASSWORD from .env']);
+    });
+
+    it('hides a secret that shows up while the box is open, unless the user chose to see it', async () => {
+      work.windowStatuses = [{ windowId: '@0', status: null, agent: true }];
+      await openWork();
+      pasteText('see .env');
+      expect(box()?.dataset.hidden).toBe('false');
+      edit('DB_PASSWORD=hunter2');
+      expect(box()?.dataset.hidden).toBe('true');
+      act(() => document.querySelector<HTMLInputElement>('.bt-pastecheck__hide input')!.click());
+      expect(box()?.dataset.hidden).toBe('false');
+    });
+
+    it('leaves an ordinary terminal as it was: that is where a password belongs', async () => {
+      work.windowStatuses = [{ windowId: '@0', status: 'idle-shell' }, { windowId: '@1', status: null, agent: true }];
+      await openWork();
+      pasteText('DB_PASSWORD=hunter2');
+      expect(title()).toBe('Paste 19 characters?');
+    });
+  });
+
   it('with "Paste straight away", leaves it to the terminal and still says it pasted', async () => {
     await openWork();
     choose('never');

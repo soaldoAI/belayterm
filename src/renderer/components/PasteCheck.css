@@ -41,6 +41,11 @@
   color: var(--bt-status-awaiting);
 }
 
+.bt-pastecheck__secret {
+  margin: 0 0 0.5rem;
+  font-size: 12px;
+}
+
 .bt-pastecheck__row {
   display: flex;
   align-items: center;
