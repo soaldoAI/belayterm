@@ -238,6 +238,16 @@ describe('a window tmux calls dead without saying how', () => {
   });
 });
 
+describe('which windows may hold an AI agent (RTM F-93, the warning before pasting a secret)', () => {
+  it('goes by the program, and forgets one that has ended', () => {
+    const one = (windowId: string, command: string, dead = false): PaneState => ({
+      sessionId: '$0', windowId, paneId: windowId.replace('@', '%'), active: true, dead, deadStatus: dead ? 0 : null, activityAt: 0, command,
+    });
+    const read = { now: 100, panes: [one('@0', 'claude'), one('@1', 'node'), one('@2', 'bash'), one('@3', 'claude', true)], lastLines: new Map() };
+    expect(statusesBySession(read).get('$0')?.windows.map((window) => window.agent)).toEqual([true, true, undefined, undefined]);
+  });
+});
+
 describe('what reaches the renderer', () => {
   const sessions: TmuxSessionSummary[] = [
     { id: '$0', name: 'work', windows: 6, attachedClients: 0, createdAt: 1, lastActivityAt: 1, agentStatus: null, windowStatuses: [], folder: null },

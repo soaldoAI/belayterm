@@ -3,22 +3,31 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 
-import { endsWithNewLine, pasteSize } from '../paste-check';
+import { endsWithNewLine, pasteSize, SECRET_TITLE, secretForAgent } from '../paste-check';
 import './PasteCheck.css';
 
 interface PasteCheckProps {
   text: string;
+  /** An AI agent is, or may be, running in the window this goes to. */
+  toAgent?: boolean;
   onPaste: (text: string) => void;
   onCancel: () => void;
 }
 
-export function PasteCheck({ text, onPaste, onCancel }: PasteCheckProps): JSX.Element {
+export function PasteCheck({ text, toAgent = false, onPaste, onCancel }: PasteCheckProps): JSX.Element {
   const [value, setValue] = useState(text);
   // A password is pasted where nothing echoes; whoever is beside the screen need not see it.
-  const [hidden, setHidden] = useState(false);
+  // Null until the user chooses. A secret hides by itself, also when belayterm notices only
+  // with the box already open that an agent runs here.
+  const [hide, setHide] = useState<boolean | null>(null);
+  const secret = secretForAgent(value, toAgent);
+  const hidden = hide ?? secret !== null;
   const box = useRef<HTMLTextAreaElement | null>(null);
+  const cancel = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    box.current?.focus();
+    // With a secret, Enter out of habit must not send it: the keyboard starts on Cancel.
+    if (secretForAgent(text, toAgent) !== null) cancel.current?.focus();
+    else box.current?.focus();
   }, []);
 
   return (
@@ -32,6 +41,10 @@ export function PasteCheck({ text, onPaste, onCancel }: PasteCheckProps): JSX.El
           event.preventDefault();
           event.stopPropagation();
           onCancel();
+        } else if (event.key === 'Enter' && secret !== null) {
+          // Only a press on Paste anyway sends a secret; in the text, Enter does nothing.
+          if (event.target === box.current && !event.shiftKey) event.preventDefault();
+          event.stopPropagation();
         } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
           // Enter pastes; Shift+Enter is a new line in the text.
           event.preventDefault();
@@ -41,8 +54,15 @@ export function PasteCheck({ text, onPaste, onCancel }: PasteCheckProps): JSX.El
       }}
     >
       <p id="bt-pastecheck-title" className="bt-pastecheck__title">
-        Paste {pasteSize(value)}?
+        {secret === null ? `Paste ${pasteSize(value)}?` : SECRET_TITLE[secret]}
       </p>
+      {secret !== null ? (
+        <p className="bt-pastecheck__secret" role="alert">
+          Nothing has been pasted yet. In an AI agent’s chat it stays in the agent’s history on the server and is sent to
+          the company behind it. Safer: put it in the project’s .env file yourself, from an ordinary terminal, and tell the
+          agent only its name.
+        </p>
+      ) : null}
       <textarea
         ref={box}
         className="bt-pastecheck__text"
@@ -59,15 +79,15 @@ export function PasteCheck({ text, onPaste, onCancel }: PasteCheckProps): JSX.El
       ) : null}
       <div className="bt-pastecheck__row">
         <label className="bt-pastecheck__hide">
-          <input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.currentTarget.checked)} /> Hide
+          <input type="checkbox" checked={hidden} onChange={(event) => setHide(event.currentTarget.checked)} /> Hide
           the text
         </label>
-        <span className="bt-pastecheck__hint">Enter pastes · Shift+Enter new line · Esc cancels</span>
-        <button type="button" className="bt-button" onClick={onCancel}>
+        <span className="bt-pastecheck__hint">{secret === null ? 'Enter pastes · Shift+Enter new line · Esc cancels' : 'Esc cancels'}</span>
+        <button ref={cancel} type="button" className="bt-button" onClick={onCancel}>
           Cancel
         </button>
-        <button type="button" className="bt-button bt-button--primary" onClick={() => onPaste(value)} disabled={value === ''}>
-          Paste
+        <button type="button" className={secret === null ? 'bt-button bt-button--primary' : 'bt-button'} onClick={() => onPaste(value)} disabled={value === ''}>
+          {secret === null ? 'Paste' : 'Paste anyway'}
         </button>
       </div>
     </div>

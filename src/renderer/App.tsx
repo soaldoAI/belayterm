@@ -1237,6 +1237,7 @@ export function App(): JSX.Element {
             }
           }}
           pasteCheck={pasteCheck}
+          toAgent={windowStatuses.some((entry) => entry.windowId === activeWindow?.id && entry.agent === true)}
           onOpenLink={(url) =>
             live?.attachId !== null && live?.attachId !== undefined ? openLink(live.attachId, url) : Promise.resolve('refused' as const)
           }

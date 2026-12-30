@@ -23,7 +23,7 @@ import type { TerminalFeed } from '../terminal/feed';
 import { pasteClipboard } from '../api/bridge';
 import type { OpenLinkResult, PasteImageProblem, PasteImageResult } from '../../shared/ipc';
 import { findLinks } from '../../shared/links';
-import { needsCheck, pasteSize, type PasteCheck as PasteCheckSetting } from '../paste-check';
+import { needsCheck, pasteSize, secretForAgent, type PasteCheck as PasteCheckSetting } from '../paste-check';
 import { PasteCheck } from './PasteCheck';
 import './TerminalPane.css';
 
@@ -79,6 +79,8 @@ interface TerminalPaneProps {
   onOpenLink?: (url: string) => Promise<OpenLinkResult>;
   /** Which text pastes wait in the check box first (owner 2026-12-26). Default: every one. */
   pasteCheck?: PasteCheckSetting;
+  /** An AI agent is, or may be, running in the window shown (RTM F-93): a secret is not pasted unasked. */
+  toAgent?: boolean;
 }
 
 /** What the terminal says when a pasted picture did not arrive. */
@@ -499,6 +501,7 @@ export function TerminalPane({
   onDropImage,
   onOpenLink,
   pasteCheck = 'always',
+  toAgent = false,
 }: TerminalPaneProps): JSX.Element {
   const [space, setSpace] = useState<{ columns: number; rows: number } | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -559,7 +562,7 @@ export function TerminalPane({
       paste(checked);
       say(`Pasted ${pasteSize(checked)}`, 2500);
     };
-    if (!needsCheck(pasteCheck, text)) {
+    if (!needsCheck(pasteCheck, text) && secretForAgent(text, toAgent) === null) {
       if (text !== '') say(`Pasted ${pasteSize(text)}`, 2500);
       return false;
     }
@@ -653,6 +656,7 @@ export function TerminalPane({
         <PasteCheck
           key={waiting.text}
           text={waiting.text}
+          toAgent={toAgent}
           onPaste={(checked) => {
             setWaiting(null);
             if (checked === '') waiting.refocus();

@@ -4,6 +4,8 @@
 // new line runs the moment it lands. Remembered in this window's storage: a display choice,
 // like the sidebar width, nothing main needs to know.
 
+import { secretIn, type SecretKind } from './secret-shapes';
+
 export type PasteCheck = 'always' | 'multi-line' | 'never';
 
 export const PASTE_CHECKS: readonly PasteCheck[] = ['always', 'multi-line', 'never'];
@@ -33,6 +35,20 @@ export function needsCheck(check: PasteCheck, text: string): boolean {
   if (check === 'always') return true;
   return check === 'multi-line' && /[\r\n]/.test(text);
 }
+
+/**
+ * What the paste looks like, when it is about to go to an AI agent (RTM F-93). This is asked
+ * whatever the setting above says: an agent keeps what it is told, and sends it to its maker.
+ */
+export function secretForAgent(text: string, toAgent: boolean): SecretKind | null {
+  return toAgent ? secretIn(text) : null;
+}
+
+export const SECRET_TITLE: Record<SecretKind, string> = {
+  'private-key': 'This looks like a private key',
+  token: 'This looks like an API key or token',
+  password: 'This looks like it holds a password or key',
+};
 
 /** "12 characters", "3 lines": what the note after a paste says, never the text itself. */
 export function pasteSize(text: string): string {

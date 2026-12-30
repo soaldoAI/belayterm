@@ -134,6 +134,9 @@ export function readPaneReport(result: RemoteResult): PaneReport | null {
   return null;
 }
 
+/** Coding agents, by the name tmux reports. Codex and Gemini can be plain `node`, so that counts. */
+const AGENTS = new Set(['claude', 'codex', 'gemini', 'grok', 'aider', 'cursor-agent', 'opencode', 'node']);
+
 /** Shells, by the name tmux reports. A login shell may be reported with a leading `-`. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ash', 'fish', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'busybox']);
 
@@ -225,6 +228,7 @@ export function statusesBySession(report: PaneReport): Map<string, SessionStatus
       windowId: pane.windowId,
       status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now),
       ...(pane.dead && pane.deadStatus === null ? { ended: true as const } : {}),
+      ...(!pane.dead && AGENTS.has(pane.command) ? { agent: true as const } : {}),
     });
     result.set(pane.sessionId, entry);
   }
