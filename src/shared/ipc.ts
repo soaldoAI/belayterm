@@ -175,6 +175,14 @@ export const IPC_CHANNELS = [
   'settings:getAttention',
   'settings:setAttention',
   /**
+   * The meter of this computer's CPU and memory (RTM F-27g). `getSystemMeter` and
+   * `getSystemUsage` take nothing; `setSystemMeter` takes true or false. Usage is three
+   * numbers about this computer, null while the meter is off: no program names, no host.
+   */
+  'settings:getSystemMeter',
+  'settings:setSystemMeter',
+  'settings:getSystemUsage',
+  /**
    * The agent bridge (DESIGN §6, RTM F-48h): a read-only MCP endpoint on 127.0.0.1 for the
    * user's own agents. `get` takes nothing. `set` takes true or false. `copy` takes one of
    * BRIDGE_COPIES (an agent, or 'config') and puts a command or config holding the token on the
@@ -817,6 +825,15 @@ export type AttentionSwitch = (typeof ATTENTION_SWITCHES)[number];
 /** Which attention notifications are on. `needs` is on until switched off; `done` is off. */
 export type AttentionSettings = Record<AttentionSwitch, boolean>;
 
+/** How busy this computer is (RTM F-27g). */
+export interface SystemUsage {
+  /** 0 to 100 over all processors since the last reading; null on the first. */
+  cpuPercent: number | null;
+  /** What programs use, without the system's file cache. */
+  memoryUsedKb: number;
+  memoryTotalKb: number;
+}
+
 /** Who answers belayterm's AI features: nobody (the default), Claude, or a model on this computer. */
 export const AI_PROVIDERS = ['off', 'anthropic', 'local'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
@@ -1152,6 +1169,11 @@ export interface BelaytermApi {
     getAttention(): Promise<AttentionSettings>;
     /** Rejects unless `which` is one of ATTENTION_SWITCHES and `on` a boolean. */
     setAttention(which: AttentionSwitch, on: boolean): Promise<AttentionSettings>;
+    getSystemMeter(): Promise<boolean>;
+    /** Rejects unless `on` is a boolean. Resolves to what is now saved. */
+    setSystemMeter(on: boolean): Promise<boolean>;
+    /** Null while the meter is off. */
+    getSystemUsage(): Promise<SystemUsage | null>;
   };
   /** The agent bridge. The token stays in main: `copy` puts it on the clipboard. */
   bridge: {

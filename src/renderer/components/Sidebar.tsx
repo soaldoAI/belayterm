@@ -40,6 +40,7 @@ import { HostContextMenu } from './HostContextMenu';
 import { CLOUD_PROBLEM_TEXT, cloudStateText, mayBeStopped, type CloudControls } from '../api/useCloud';
 import { NewSessionForm } from './NewSessionForm';
 import { SessionNameEditor } from './SessionNameEditor';
+import { SystemMeter } from './SystemMeter';
 import './Sidebar.css';
 
 interface SidebarProps {
@@ -66,6 +67,8 @@ interface SidebarProps {
   onShowAbout: () => void;
   /** Help → belayterm Guide (RTM F-57). Optional so older test harnesses need not pass it. */
   onShowGuide?: () => void;
+  /** Shows this computer's CPU and memory in the footer (RTM F-27g). */
+  systemMeter?: boolean;
   /** The Settings page: appearance, and every connection's details. */
   onShowSettings: () => void;
   /** Opens the Add host dialog. */
@@ -228,6 +231,7 @@ export function Sidebar({
   onUseDefaultKey,
   onShowAbout,
   onShowGuide,
+  systemMeter = false,
   onShowSettings,
   cloud,
   onAllowCloud,
@@ -1097,6 +1101,7 @@ export function Sidebar({
           Click a host or press ▶ to connect through your SSH agent; right-click for more.
           Disconnecting leaves everything on the host running.
         </p>
+        {systemMeter ? <SystemMeter /> : null}
         <div className="bt-sidebar__links">
           {onToggleTerminalPanel !== undefined ? (
             <button

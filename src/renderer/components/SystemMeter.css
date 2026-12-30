@@ -1,0 +1,34 @@
+.bt-meter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  margin: 0 0 0.4rem;
+  font-size: 11px;
+  color: var(--bt-text-muted);
+}
+
+.bt-meter__gauge {
+  display: inline-block;
+}
+
+/* Room for "100%", so the row does not shift as the numbers change. */
+.bt-meter__value {
+  display: inline-block;
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-meter__bar {
+  display: block;
+  height: 2px;
+  margin-top: 1px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--bt-border);
+}
+
+.bt-meter__fill {
+  display: block;
+  height: 100%;
+  background: var(--bt-accent);
+}

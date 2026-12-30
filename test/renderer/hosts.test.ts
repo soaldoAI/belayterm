@@ -483,6 +483,9 @@ function installBridge(list: HostList): Bridge {
       openUpdate: () => Promise.resolve(),
       checkUpdates: () => Promise.resolve({ outcome: 'current' as const, available: null }),
       getAttention: () => Promise.resolve({ needs: true, done: false }),
+      getSystemMeter: () => Promise.resolve(false),
+      setSystemMeter: (on: boolean) => Promise.resolve(on),
+      getSystemUsage: () => Promise.resolve(null),
       setAttention: () => Promise.resolve({ needs: true, done: false }),
     },
     bridge: {

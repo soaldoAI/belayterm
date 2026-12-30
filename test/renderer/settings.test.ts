@@ -6,11 +6,12 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AdoptHostResult, Appearance, BelaytermApi, BridgeConnectResult, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, UpdateCheckResult, UpdateState } from '@shared/ipc';
+import type { AdoptHostResult, Appearance, BelaytermApi, BridgeConnectResult, BridgeState, EditHostResult, HostList, HostStateEvent, HostSummary, MainEvent, NewHost, SystemUsage, UpdateCheckResult, UpdateState } from '@shared/ipc';
 
 import { BRIDGE_COPIES } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
+import { METER_REFRESH_MS } from '../../src/renderer/components/SystemMeter';
 import { AGENTS } from '../../src/renderer/components/AgentBridgeSettings';
 import { applyChoice } from '../helpers/host-choice-fake';
 
@@ -89,6 +90,8 @@ interface Harness {
   /** Needs attention's notification switches as main has them; every set the page made. */
   attention: { needs: boolean; done: boolean };
   attentionSets: unknown[][];
+  /** The CPU and memory meter: its switch, what main measures, how often it was asked. */
+  meter: { shown: boolean; usage: SystemUsage; asked: number };
 }
 
 let container: HTMLDivElement;
@@ -115,6 +118,7 @@ function install(): Harness {
     connectAnswer: { ok: true },
     attention: { needs: true, done: false },
     attentionSets: [],
+    meter: { shown: true, usage: { cpuPercent: 12, memoryUsedKb: 6 * 1024 * 1024, memoryTotalKb: 16 * 1024 * 1024 }, asked: 0 },
     hostState: (event) => {
       act(() => {
         for (const handler of stateHandlers) handler(event);
@@ -282,6 +286,15 @@ function install(): Harness {
         return Promise.resolve(structuredClone(h.checkResult));
       },
       getAttention: () => Promise.resolve({ ...h.attention }),
+      getSystemMeter: () => Promise.resolve(h.meter.shown),
+      setSystemMeter: (on: boolean) => {
+        h.meter.shown = on;
+        return Promise.resolve(on);
+      },
+      getSystemUsage: () => {
+        h.meter.asked += 1;
+        return Promise.resolve(h.meter.shown ? h.meter.usage : null);
+      },
       setAttention: (...args: unknown[]) => {
         h.attentionSets.push(args);
         const [which, on] = args as ['needs' | 'done', boolean];
@@ -742,7 +755,7 @@ describe('the update notice', () => {
 
   it('switches the daily check from Settings, and shows what main then reports', async () => {
     await openFromSidebar();
-    const box = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('.bt-settings__check input')!;
+    const box = (): HTMLInputElement => dialog()!.querySelector<HTMLInputElement>('[aria-labelledby="bt-settings-updates"] .bt-settings__check input')!;
     expect(box().checked).toBe(true);
     act(() => box().click());
     await settle();
@@ -853,6 +866,56 @@ describe('Needs attention (owner 2026-12-27)', () => {
     const advanced = dialog()?.querySelector<HTMLDetailsElement>('.bt-settings__advanced');
     expect(advanced?.open).toBe(false);
     expect(advanced?.querySelector('.bt-agent-bridge')).not.toBeNull();
+  });
+});
+
+describe('the CPU and memory meter (RTM F-27g)', () => {
+  const meter = (): HTMLElement | null => container.querySelector('.bt-meter');
+  const gauges = (): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('.bt-meter [role="meter"]')];
+  const setVisibility = (state: 'visible' | 'hidden'): void => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('says whose figures they are, in words a screen reader gets too', () => {
+    expect(meter()?.textContent).toBe('This computerCPU 12%Memory 38%');
+    expect(meter()?.getAttribute('aria-label')).toBe('This computer');
+    expect(gauges().map((gauge) => [gauge.getAttribute('aria-label'), gauge.getAttribute('aria-valuenow')])).toEqual([['CPU', '12'], ['Memory', '38']]);
+    expect(gauges()[1]?.title).toBe("6.0 of 16.0 GB of this computer's memory in use");
+    // It changes every few seconds: announcing that would drown out everything else.
+    expect(meter()?.closest('[aria-live]')).toBeNull();
+  });
+
+  it('asks nothing while the window is hidden, and at once when it is back', async () => {
+    setVisibility('hidden');
+    await settle();
+    const asked = harness.meter.asked;
+    await act(() => new Promise((resolve) => setTimeout(resolve, METER_REFRESH_MS + 300)));
+    expect(harness.meter.asked).toBe(asked);
+    harness.meter.usage = { ...harness.meter.usage, cpuPercent: null };
+    setVisibility('visible');
+    await settle();
+    expect(harness.meter.asked).toBe(asked + 1);
+    // No CPU figure yet: a dash, never 0%.
+    expect(meter()?.textContent).toContain('CPU –');
+    expect(gauges().map((gauge) => gauge.getAttribute('aria-label'))).toEqual(['Memory']);
+  }, 10_000);
+
+  it('goes, and stops asking, when switched off in Settings', async () => {
+    await openFromSidebar();
+    const box = dialog()?.querySelector<HTMLInputElement>('.bt-settings__meter');
+    expect(box?.checked).toBe(true);
+    act(() => box!.click());
+    await settle();
+    expect(harness.meter.shown).toBe(false);
+    expect(meter()).toBeNull();
+    expect(dialog()?.querySelector<HTMLInputElement>('.bt-settings__meter')?.checked).toBe(false);
   });
 });
 

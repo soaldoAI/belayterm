@@ -29,6 +29,7 @@ import { badgeBitmap, badgeDescription, badgeLabel } from "./badge.js";
 import { fetchReleaseFile, type ReleaseRequest } from "./release-fetch.js";
 import { tellDownloadDone, type AttentionDependencies } from "./download-notice.js";
 import { AttentionWatch, notificationText, type AttentionEvent } from "./attention.js";
+import { SystemMeter } from "./system-meter.js";
 import { openInstaller } from "./installer-open.js";
 import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { createApprovals } from "./agents/approvals.js";
@@ -52,6 +53,8 @@ import {
   loadUpdateCheck,
   loadAttention,
   saveAttention,
+  loadSystemMeter,
+  saveSystemMeter,
   saveAppearance,
   saveHostChoice,
   saveUpdateCheck,
@@ -160,6 +163,7 @@ app.on("second-instance", () => {
  * attention count and panel are enough.
  */
 const attentionWatch = new AttentionWatch();
+const systemMeter = new SystemMeter();
 /** When each connected host was last listed, by anyone: the window's refresh or the watch. */
 const lastListed = new Map<string, number>();
 
@@ -1058,6 +1062,15 @@ void app.whenReady().then(() => {
     {
       get: () => loadFolderLayouts(app.getPath("userData")),
       set: (hostId, layout) => saveFolderLayout(app.getPath("userData"), hostId, layout),
+    },
+    // RTM F-27g: this computer's CPU and memory, read only when the page asks.
+    {
+      get: () => loadSystemMeter(app.getPath("userData")),
+      set: (on) => {
+        saveSystemMeter(app.getPath("userData"), on);
+        return on;
+      },
+      usage: () => systemMeter.read(),
     },
   );
   // Before the window, so it is never painted in the wrong scheme first.

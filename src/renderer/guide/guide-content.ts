@@ -275,9 +275,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'appearance',
     title: 'Appearance',
-    keywords: ['dark', 'light', 'theme', 'colours', 'colors', 'font size', 'zoom'],
+    keywords: ['dark', 'light', 'theme', 'colours', 'colors', 'font size', 'zoom', 'cpu', 'memory', 'ram', 'processor', 'slow', 'meter', 'this computer'],
     blocks: [
       p('Settings → Appearance, or View → Appearance: Dark, Light, or the same as your system. Make text bigger or smaller with View → Zoom In and Zoom Out.'),
+      p('At the bottom of the sidebar, This computer shows how busy your own computer is: its processor (CPU) and its memory, not a server\'s. Hover for the exact figures. To hide it, untick Show this computer\'s CPU and memory use in the sidebar, in Settings → Appearance.'),
     ],
   },
   {

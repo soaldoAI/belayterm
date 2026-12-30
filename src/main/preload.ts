@@ -41,6 +41,7 @@ type BridgeAgent = import('../shared/ipc.js').BridgeAgent;
 type BridgeConnectResult = import('../shared/ipc.js').BridgeConnectResult;
 type AttentionSettings = import('../shared/ipc.js').AttentionSettings;
 type AttentionSwitch = import('../shared/ipc.js').AttentionSwitch;
+type SystemUsage = import('../shared/ipc.js').SystemUsage;
 type BridgeState = import('../shared/ipc.js').BridgeState;
 type CloseResolution = import('../shared/ipc.js').CloseResolution;
 type CloudResult = import('../shared/ipc.js').CloudResult;
@@ -260,6 +261,9 @@ const api: BelaytermApi = {
     checkUpdates: () => invoke('settings:checkUpdates') as Promise<UpdateCheckResult>,
     getAttention: () => invoke('settings:getAttention') as Promise<AttentionSettings>,
     setAttention: (which: AttentionSwitch, on: boolean) => invoke('settings:setAttention', which, on) as Promise<AttentionSettings>,
+    getSystemMeter: () => invoke('settings:getSystemMeter') as Promise<boolean>,
+    setSystemMeter: (on: boolean) => invoke('settings:setSystemMeter', on) as Promise<boolean>,
+    getSystemUsage: () => invoke('settings:getSystemUsage') as Promise<SystemUsage | null>,
   },
   bridge: {
     get: () => invoke('bridge:get') as Promise<BridgeState>,

@@ -413,6 +413,16 @@ A failure counts only once the attempt was seen under way, so an earlier attempt
 never reported as this one's. A failed or offline host shows its reason in the table without
 a test, too.
 
+**This computer's CPU and memory (RTM F-27g, 2026-12-30).** A line in the sidebar's footer:
+"This computer · CPU 12% · Memory 38%", each with a thin bar. It names the computer because the
+rest of the sidebar is about servers. The page asks main every 3 seconds while the window is
+visible and never while it is hidden; main has no timer of its own. CPU is the change in
+`os.cpus()` between two readings, so the first shows a dash, as does the first after a pause.
+Memory leaves out the file cache, which `free` alone would count as used: `available` on Linux,
+file-backed and purgeable memory on macOS (`process.getSystemMemoryInfo()`). Three numbers cross
+to the page, nothing about any program, and none is stored or sent. It never changes colour or
+flashes. On by default; the switch is in Settings → Appearance.
+
 ### 4.4 Menus
 
 ```
