@@ -23,7 +23,7 @@ import {
   type PaneReport,
   type PaneState,
 } from '../../src/main/tmux/agent-status';
-import { AGENT_STATUS_SCRIPT, agentStatusCommand, PANE_FORMAT } from '../../src/main/tmux/commands';
+import { AGENT_STATUS_SCRIPT, agentStatusCommand, LAST_LINES, PANE_FORMAT } from '../../src/main/tmux/commands';
 import type { TmuxSessionSummary } from '../../src/shared/ipc';
 import { paneCaptures, section } from '../helpers/tmux-fixtures';
 import { repoPath } from '../helpers/source';
@@ -199,6 +199,14 @@ describe('classifying one window', () => {
     expect(classifyPane(state, line, now)).toBe(expected);
   });
 
+  it.each(['question', 'bash-prompt', 'bash-prompt-2'])("sees Claude Code's open menu when its ❯ line is above the lines read (its card stayed under Running): %s", (name) => {
+    const screen = readFileSync(repoPath(`test/fixtures/agents/claude-code-2.1.355-${name}.txt`), 'utf8');
+    const read = screen.split('\n').filter((line) => line.trim() !== '').slice(-LAST_LINES);
+    expect(read.some((line) => line.includes('❯'))).toBe(false);
+    expect(classifyPane(pane({ command: 'claude' }), read, quiet)).toBe('awaiting-you');
+    expect(classifyPane(pane({ command: 'claude' }), read, busy)).toBe('running');
+  });
+
   it('never calls a quiet shell running a script "idle" when its last line is not a prompt', () => {
     expect(classifyPane(pane({ command: 'bash' }), ['Copying files…'], quiet)).toBeNull();
   });
@@ -211,6 +219,22 @@ describe('rolling up a session', () => {
     expect(rollUp(['idle-shell', 'finished'])).toBe('finished');
     expect(rollUp([null, null])).toBeNull();
     expect(rollUp([])).toBeNull();
+  });
+});
+
+describe('a window tmux calls dead without saying how', () => {
+  // Seen on tmux 3.2a on a busy server: `pane_dead` 1 and `pane_dead_status` empty, until
+  // another program ends. Without the mark it reads as a window with nothing to report.
+  it('is marked as ended; one with a status, or alive, is not', () => {
+    const one = (windowId: string, dead: boolean, deadStatus: number | null): PaneState => ({
+      sessionId: '$0', windowId, paneId: windowId.replace('@', '%'), active: true, dead, deadStatus, activityAt: 0, command: 'sh',
+    });
+    const read = { now: 100, panes: [one('@0', true, null), one('@1', true, 3), one('@2', false, null)], lastLines: new Map() };
+    expect(statusesBySession(read).get('$0')?.windows).toEqual([
+      { windowId: '@0', status: null, ended: true },
+      { windowId: '@1', status: 'failed' },
+      { windowId: '@2', status: null },
+    ]);
   });
 });
 

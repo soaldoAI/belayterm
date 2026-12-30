@@ -29,6 +29,10 @@ import type {
   AiKeyAnswer,
   ApprovalAnswerResult,
   ApprovalChoice,
+  TaskList,
+  TaskPrepareResult,
+  TaskRequest,
+  TaskStartResult,
   ApprovalReadResult,
   AiLocalModels,
   AiModel,
@@ -837,4 +841,37 @@ export function setFolderLayout(hostId: string, layout: FolderLayout): Promise<b
     () => true,
     () => false,
   );
+}
+
+/**
+ * Agent tasks (RTM F-70). An older preload without them reads as no tasks, and none can be
+ * started. A failure while starting is reported as one: the panel says what to look at.
+ */
+function tasksApi(): BelaytermApi["tasks"] | undefined {
+  const api = getBelaytermApi();
+  const tasks = (api as unknown as { tasks?: BelaytermApi["tasks"] } | undefined)?.tasks;
+  return tasks !== undefined && (["get", "prepare", "start", "forget"] as const).every((key) => bridgeHasFunction(tasks, key))
+    ? tasks
+    : undefined;
+}
+
+const NO_TASKS: TaskList = { tasks: [], last: null };
+
+export function getTasks(): Promise<TaskList> {
+  return tasksApi()?.get().catch(() => NO_TASKS) ?? Promise.resolve(NO_TASKS);
+}
+
+export function prepareTask(request: TaskRequest): Promise<TaskPrepareResult> {
+  const failed = { ok: false, problem: "failed" } as const;
+  return tasksApi()?.prepare(request).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+export function startTask(planId: string): Promise<TaskStartResult> {
+  const failed = { ok: false, problem: "failed" } as const;
+  return tasksApi()?.start(planId).catch(() => failed) ?? Promise.resolve(failed);
+}
+
+/** Null when it could not be done: the list on screen stays as it is. */
+export function forgetTask(taskId: string): Promise<TaskList | null> {
+  return tasksApi()?.forget(taskId).catch(() => null) ?? Promise.resolve(null);
 }

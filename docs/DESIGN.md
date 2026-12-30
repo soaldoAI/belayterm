@@ -522,7 +522,9 @@ on screen → awaiting you; **anything else → no hint**. A question is a last 
 `:` or an offered choice (`[y/N]`, `(yes/no)` — brackets without a choice, like `(cached)`, are
 not), or, for a program that is not a shell, an input line among the last four (`❯`, `>`, `›`,
 `>>>` at its start). Four lines, not one, because Claude Code's `❯` input line sits above a
-rule and a status bar — reading only the last line, real Claude Code windows got no hint. And
+rule and a status bar — reading only the last line, real Claude Code windows got no hint. A menu
+can be taller than four lines, so a last line saying `esc to cancel` counts as well (2026-12-30:
+Claude Code's questions and four-choice permission prompts got no hint). And
 a real tmux taught that a busy shell script and a script at `read` both report `bash`/`sh`, so
 "it is a shell" alone never means idle. A session shows its most urgent window. The screen
 lines never leave the main process; only the status word does.
@@ -534,6 +536,56 @@ waiting count, not open sessions or windows) the number is a small red dot drawn
 over the taskbar button (`badge.ts`, `setOverlayIcon`), 1 to 9 then 9+, read out as "may be
 waiting". No pop-up, no sound. A host that disconnects, fails to list, or leaves the config
 takes its share of the count with it.
+
+**Agent tasks (RTM F-70, F-72, F-87, first part built 2026-12-30):** the sidebar's "Agent tasks"
+entry opens a board, or, before the first task, the **Start an agent** box itself.
+
+*The box* asks one question, "What should the agent do?". Server (connected hosts only), folder
+and agent (Claude Code, Codex, Gemini; no free-form command) come from the last task, three
+starter ideas fill the box, and title and own branch are under More options. Main tidies and
+checks the brief (`src/shared/task-brief.ts`): at most 8000 bytes, no invisible or
+reordering characters, not starting with `-` and not a single word, because agents read those as
+options (some switch their permission questions off) and as subcommands.
+
+*Two steps.* `tasks:prepare` takes the form, looks at the server, changes nothing, and answers
+with the exact commands. `tasks:start` takes only that plan's random id; main holds the plan, for
+ten minutes and for one use. So what runs is what was shown, and the page can never send a
+command, a path to run in or a brief to be run. Any change to a field takes the commands off the
+screen until there are new ones. No option that skips an agent's permission questions is ever
+added.
+
+*On the server* (`taskCheckCommand`, `taskStartCommand` in `src/main/tmux/commands.ts`) two fixed
+scripts run. The only parameters are a checked name and, from a fixed list, the agent's program;
+folder and brief go on **stdin**. The brief is only ever the value of a variable, passed as one
+quoted argument by the user's own login shell, which is what gives the agent the PATH it has when
+they start it by hand. Checked with hostile briefs and folder names against real tmux, git, bash,
+zsh, fish and sh, where a stand-in agent must receive the same bytes. Like any program's
+arguments, the brief can be seen in the server's process list by others with a login there; the
+Guide says so.
+
+*Own branch and folder*, on by default in a git project with a commit: branch `task/<name>` and
+folder `<project>-tasks/<name>` from the last commit (uncommitted changes stay where they are, and
+the box says so). In any other folder the agent works in the folder itself, said in words. A name
+already used by a session, branch or folder gets `-2` to `-9`; one that appears between showing
+and starting ends the start. Nothing on the server is ever replaced or deleted, so if tmux fails
+after the branch was made, both stay and the message says so. Each task is a tmux session of its
+own, with `remain-on-exit`, so its last screen can be read and finished or failed is tmux's own
+answer, not a guess. (tmux 3.2a on a busy server can lag: the window has ended and tmux has not yet
+said how. The card then says exactly that, under Done, until tmux does.)
+
+*The board* has Running, Needs you (may be waiting, or failed) and Done. Cards are placed from
+the session listing already made (`src/renderer/tasks.ts`), by session id **and** creation time,
+because tmux uses ids again after a restart. A window that is gone is "window closed; how it
+ended is not known", never "finished". A task on a server that is not connected is in no column
+but under "Cannot tell right now". Times are since the start, the one time known for certain.
+
+*Kept*, in `preferences.json` on this computer only: title (secret-shaped text blanked), host
+alias, agent, folder, branch, session and window ids, start time, and the last choices; at most
+200 tasks. **The brief is not kept**: it can hold anything the user pastes and nothing here needs
+it. That is why there is no "To do" column and no "run again" yet.
+
+Not built yet: To do, templates, schedules, "Produced", reviews, cost, limits and clean-up of
+finished folders.
 
 **Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
 from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a

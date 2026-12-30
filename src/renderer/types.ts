@@ -46,6 +46,8 @@ export interface TmuxSession {
   /** Per window, from main's last listing; what the tabs show while attached. */
   windowStatuses: WindowAgentStatus[];
   windows: TmuxWindow[];
+  /** When it was made, by the server's clock. tmux uses ids again after a restart; this tells them apart. */
+  createdAt?: number;
   /** The project folder it was started in, `~` for home; null when unknown (RTM F-27). */
   folder: string | null;
 }

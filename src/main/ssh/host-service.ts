@@ -28,6 +28,7 @@ import type {
   ParsedHostResult,
   SessionListResult,
   SessionProblem,
+  TaskAgent,
   UseDefaultKeyResult,
 } from '../../shared/ipc.js';
 import {
@@ -58,10 +59,14 @@ import {
   readWindowCommand,
   savePastedImageCommand,
   sendPromptKeyCommand,
+  taskCheckCommand,
+  taskStartCommand,
+  taskStartInput,
+  type TaskStart,
   sessionRenameCommand,
   type SessionName,
 } from '../tmux/commands.js';
-import { readCreateResult, readListResult, readWindowText, type WindowTextOutcome } from '../tmux/sessions.js';
+import { readCreateResult, readListResult, readWindowText, type RemoteResult, type WindowTextOutcome } from '../tmux/sessions.js';
 import type { PromptKey } from '../agents/approval-prompt.js';
 import {
   diskConfigFiles,
@@ -91,6 +96,9 @@ import {
   type UnknownHostKey,
 } from './transport.js';
 
+/** A task command's raw answer, read in agents/tasks.ts, or why there is none. */
+export type TaskCommandOutcome = { ok: true; result: RemoteResult } | { ok: false; problem: SessionProblem };
+
 export interface HostService {
   list(): Promise<HostList>;
   /** Saves which hosts to show (RTM F-12), keeping only aliases in the config now; resolves with the fresh list. */
@@ -118,6 +126,10 @@ export interface HostService {
    * `sendPromptKeyCommand`'s fixed template: a digit or Esc. True once tmux took it.
    */
   sendPromptKey(id: string, windowId: string, key: PromptKey): Promise<boolean>;
+  /** Agent tasks: looks at the folder, git, tmux and the agent. Never connects; changes nothing. */
+  checkTask(id: string, name: SessionName, agent: TaskAgent, folder: SessionFolder): Promise<TaskCommandOutcome>;
+  /** Agent tasks: runs the one start script (tmux/commands.ts). Never connects. */
+  startTask(id: string, start: TaskStart): Promise<TaskCommandOutcome>;
   /**
    * Starts a tmux control-mode client for one session over the host's EXISTING connection
    * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
@@ -417,6 +429,10 @@ async function listOn(connection: OpenConnection): Promise<SessionListResult> {
 const PASTE_TIMEOUT_MS = 120_000;
 /** Entering a folder and starting tmux: as quick as a plain new-session; generous for a slow link. */
 const FOLDER_SESSION_TIMEOUT_MS = 30_000;
+/** The check waits for the user's own shell to start, which with some setups takes seconds. */
+const TASK_CHECK_TIMEOUT_MS = 30_000;
+/** Checking out a large project into its own folder takes a while. */
+const TASK_START_TIMEOUT_MS = 180_000;
 
 /**
  * The path the host printed for a pasted picture: absolute, ending in the name main made, and
@@ -702,6 +718,28 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return (await connection.run(sendPromptKeyCommand(windowId, key))).code === 0;
       } catch {
         return false;
+      }
+    },
+    async checkTask(id, name, agent, folder) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, result: await connection.runWithInput(taskCheckCommand(name, agent), sessionFolderInput(folder), TASK_CHECK_TIMEOUT_MS) };
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
+    },
+    async startTask(id, start) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, result: await connection.runWithInput(taskStartCommand(start.name), taskStartInput(start), TASK_START_TIMEOUT_MS) };
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
       }
     },
     async savePastedImage(id, png, name) {

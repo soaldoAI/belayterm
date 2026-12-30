@@ -185,6 +185,18 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'agent-tasks',
+    title: 'Agent tasks: start a coding agent',
+    keywords: ['start an agent', 'new task', 'claude code', 'codex', 'gemini', 'board', 'worktree', 'branch', 'brief', 'prompt', 'starter', 'todo', 'kanban'],
+    blocks: [
+      p('Press Agent tasks in the sidebar, say what the agent should do, and press Start (or Ctrl+Enter, ⌘+Enter on a Mac). The server, folder and agent are filled in from last time. The agent runs in tmux on your server, so it keeps going when you close belayterm.'),
+      p('Before you can press Start, belayterm shows the exact commands it will run. If something is missing on the server (the folder, tmux, or the agent itself) it says so, and what to do. Claude Code, Codex and Gemini can be started; install and sign in to the agent on the server first.'),
+      p('When the folder is a git project, the agent gets its own branch and its own copy of the project, next to the original: two agents never edit the same files, and yours are left alone. The copy starts from your last commit, so commit first if the agent needs your latest changes. Switch this off under More options. belayterm never replaces a branch or folder that is there, and never deletes one.'),
+      p('Once you have a task, Agent tasks opens a board: Running, Needs you (may be waiting, or failed) and Done. Cards move by themselves; click one to open its window. "Window closed" means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove from list only tidies the board.'),
+      p('The agent asks for permission as it always does. The list of tasks is on this computer only; belayterm does not keep what you wrote to the agent. Anyone else with a login on that server may be able to see it among the running programs, so do not put passwords in it.'),
+    ],
+  },
+  {
     id: 'journal',
     title: 'Journal: a record of what happened',
     keywords: ['log', 'record', 'history', 'output', 'save output', 'pipe-pane', 'what does journal do'],

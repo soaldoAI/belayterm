@@ -159,9 +159,19 @@ const QUESTION_WORDS = /(\by\/n\b|\byes\/no\b|press enter|\? for shortcuts|do yo
  */
 const INPUT_LINE = /^[\s│┃|]*(>{1,3}|[❯›»▌])(\s|$)/u;
 
+/*
+ * The keys line under an agent's open menu. A menu can be taller than LAST_LINES, which leaves
+ * its `❯` line out of what is read: Claude Code's multiple-choice questions and its permission
+ * prompts with four choices got no hint while they waited (2.1.355, seen 2026-12-30). A working agent says "esc to interrupt".
+ */
+const MENU_KEYS = /\besc to cancel\b/i;
+
 function looksLikeQuestion(lines: readonly string[], shell: boolean): boolean {
   const last = lines.at(-1) ?? '';
   if (last !== '' && (QUESTION_END.test(last) || QUESTION_WORDS.test(last))) {
+    return true;
+  }
+  if (!shell && MENU_KEYS.test(last)) {
     return true;
   }
   // For a shell, a `>` line is its own prompt (or a continuation), which is idle, not a question.
@@ -211,7 +221,11 @@ export function statusesBySession(report: PaneReport): Map<string, SessionStatus
       continue;
     }
     const entry = result.get(pane.sessionId) ?? { agentStatus: null, windows: [] };
-    entry.windows.push({ windowId: pane.windowId, status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now) });
+    entry.windows.push({
+      windowId: pane.windowId,
+      status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now),
+      ...(pane.dead && pane.deadStatus === null ? { ended: true as const } : {}),
+    });
     result.set(pane.sessionId, entry);
   }
   for (const entry of result.values()) {

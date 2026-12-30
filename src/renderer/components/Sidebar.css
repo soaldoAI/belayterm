@@ -6,7 +6,7 @@
  */
 .bt-sidebar {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   min-height: 0;
   overflow: hidden;
   background: var(--bt-bg-sunken);
@@ -256,12 +256,20 @@
   grid-row: 2;
 }
 
-.bt-sidebar > .bt-tree {
+.bt-sidebar > .bt-tasks-entry {
   grid-row: 3;
 }
 
-.bt-sidebar__footer {
+.bt-sidebar > .bt-folder-notice {
   grid-row: 4;
+}
+
+.bt-sidebar > .bt-tree {
+  grid-row: 5;
+}
+
+.bt-sidebar__footer {
+  grid-row: 6;
   padding: 0.5rem 0.75rem 0.625rem;
   border-top: 1px solid var(--bt-border);
 }
@@ -304,6 +312,15 @@
   font-size: 11px;
   line-height: 1.35;
   color: var(--bt-text-faint);
+}
+
+/* In a very short (or much zoomed) window the hint gives way, so the links under it stay in
+   reach: with the Agent tasks entry and the CPU and memory row, the footer was pushed out of
+   a 300px window (Windows CI, 2026-12-30). */
+@media (max-height: 30rem) {
+  .bt-legend__note {
+    display: none;
+  }
 }
 
 .bt-textbutton {

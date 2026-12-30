@@ -310,6 +310,16 @@ export const IPC_CHANNELS = [
    */
   'folders:get',
   'folders:set',
+  /*
+   * Agent tasks (RTM F-70, F-72, F-87). `prepare` takes the form's fields and answers with the
+   * exact commands; it looks at the server and changes nothing. `start` takes only the id of
+   * a plan main made and still holds, so what runs is what was shown. `forget` takes a task
+   * off belayterm's list and touches nothing on the server.
+   */
+  'tasks:get',
+  'tasks:prepare',
+  'tasks:start',
+  'tasks:forget',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -758,6 +768,12 @@ export interface WindowAgentStatus {
   /** tmux's own id (`@5`). */
   windowId: string;
   status: AgentStatus | null;
+  /**
+   * Present only when the window's program has ended and tmux does not say how. tmux 3.2a on a
+   * busy server collects the last program to end only when another one does; until then
+   * `status` is null, which alone would read as "open, nothing to say".
+   */
+  ended?: true;
 }
 
 /** One tmux session, as `list-sessions` describes it. */
@@ -934,6 +950,83 @@ export interface ApprovalPrompt {
 
 /** `prompt` is null when the window shows no question a card can answer. */
 export type ApprovalReadResult = { ok: true; prompt: ApprovalPrompt | null } | { ok: false; problem: 'not-connected' | 'failed' };
+
+/** The agents a task can be started with (RTM F-70). Main maps each to its program. */
+export const TASK_AGENTS = ['claude-code', 'codex', 'gemini'] as const;
+export type TaskAgent = (typeof TASK_AGENTS)[number];
+
+/** The "Start an agent" form. Every field is checked again in main. */
+export interface TaskRequest {
+  hostId: string;
+  /** `~`, `~/…` or absolute. */
+  folder: string;
+  agent: TaskAgent;
+  brief: string;
+  /** Empty to have one made from the brief. */
+  title: string;
+  /** Give the task its own branch and folder, where the folder is a git project. */
+  ownBranch: boolean;
+}
+
+/** Whether the task gets its own branch, and if not, why not. */
+export type TaskBranch = 'own' | 'off' | 'not-git' | 'no-git' | 'no-commits';
+
+/** What Start would do. Main keeps the plan; the page gets it to show. */
+export interface TaskPlan {
+  id: string;
+  title: string;
+  branch: TaskBranch;
+  /** The commands, in order, as they run on the server; `~` for the home folder. */
+  commands: string[];
+}
+
+export type TaskProblem =
+  | 'not-connected'
+  | 'connection-lost'
+  | 'no-such-folder'
+  | 'tmux-not-installed'
+  | 'agent-not-found'
+  /** Nine tasks of that name are there already. */
+  | 'name-taken'
+  /** Something of that name appeared since the plan was made. Nothing was started. */
+  | 'changed'
+  /** The plan is no longer held: too old, or already used. */
+  | 'expired'
+  | 'git-failed'
+  /** The branch and folder were made, but tmux would not start the session. */
+  | 'start-failed'
+  | 'failed';
+
+export type TaskPrepareResult = { ok: true; plan: TaskPlan } | { ok: false; problem: TaskProblem };
+export type TaskStartResult = { ok: true; task: TaskRecord } | { ok: false; problem: TaskProblem };
+
+/** A task as belayterm remembers it, on this computer only. Never the brief. */
+export interface TaskRecord {
+  id: string;
+  title: string;
+  hostId: string;
+  agent: TaskAgent;
+  /** Where the agent works, `~` for home. */
+  folder: string;
+  /** `task/…`, or null when it works in the project's own folder. */
+  branch: string | null;
+  /** The session's name when it was started. */
+  sessionName: string;
+  /** tmux's ids, and when the session was made: ids are used again after a server restart. */
+  sessionId: string;
+  sessionCreatedAt: number;
+  windowId: string;
+  /** Milliseconds, by this computer's clock. */
+  startedAt: number;
+}
+
+export type TaskChoices = Pick<TaskRequest, 'hostId' | 'folder' | 'agent' | 'ownBranch'>;
+
+export interface TaskList {
+  tasks: TaskRecord[];
+  /** What was chosen last time, or null before the first task. */
+  last: TaskChoices | null;
+}
 
 export type ApprovalChoice = 'approve' | 'deny';
 
@@ -1246,6 +1339,13 @@ export interface BelaytermApi {
     get(): Promise<FolderLayouts>;
     /** Rejects unless `hostId` is listed and `layout` passes `parseFolderLayout`. */
     set(hostId: string, layout: FolderLayout): Promise<void>;
+  };
+  /** RTM F-70. Only `start` starts anything, and only a plan `prepare` answered with. */
+  tasks: {
+    get(): Promise<TaskList>;
+    prepare(request: TaskRequest): Promise<TaskPrepareResult>;
+    start(planId: string): Promise<TaskStartResult>;
+    forget(taskId: string): Promise<TaskList>;
   };
 }
 

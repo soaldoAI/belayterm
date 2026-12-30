@@ -111,6 +111,9 @@ interface SidebarProps {
   onSaveFolderLayout?: (host: Host, layout: FolderLayout) => void;
   /** Said when a folder change could not be saved for next time. */
   folderNotice?: string | null;
+  /** Agent tasks (RTM F-70): how many are running, and opening the board. */
+  tasksRunning?: number;
+  onShowTasks?: () => void;
 }
 
 /** What a dragged session row carries. Only within this window, and only ids. */
@@ -246,6 +249,8 @@ export function Sidebar({
   folderLayouts,
   onSaveFolderLayout,
   folderNotice = null,
+  tasksRunning,
+  onShowTasks,
 }: SidebarProps): JSX.Element {
   /** The user's groups apply while the host is connected: they only arrange listed sessions. */
   const layoutOf = useCallback(
@@ -714,6 +719,18 @@ export function Sidebar({
           {folderNotice}
         </p>
       ) : null}
+      {onShowTasks !== undefined ? (
+        <button
+          type="button"
+          className="bt-attention-entry bt-tasks-entry"
+          onClick={onShowTasks}
+          title="Start a coding agent on one of your servers, and see how each one is doing"
+        >
+          <span>Agent tasks</span>
+          {(tasksRunning ?? 0) > 0 ? <span className="bt-tasks-entry__count">{String(tasksRunning)} running</span> : null}
+        </button>
+      ) : null}
+
       <ul
         role="tree"
         aria-labelledby="bt-hosts-heading"

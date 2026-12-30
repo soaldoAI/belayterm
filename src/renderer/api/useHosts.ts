@@ -42,6 +42,8 @@ interface UseHosts {
   listStatus: HostListStatus;
   /** Ask a connected host for its sessions again. */
   refreshSessions: (hostId: string) => void;
+  /** The same, resolving once the answer is in the list (or there is nobody to ask). */
+  listSessionsNow: (hostId: string) => Promise<void>;
   /** Start a session; resolves with the outcome so the form can say what happened. */
   createSession: (hostId: string, name: string, folder?: string) => Promise<SessionListResult>;
   renameSession: (hostId: string, sessionId: string, name: string) => Promise<SessionListResult>;
@@ -69,6 +71,7 @@ function toSession(summary: TmuxSessionSummary): TmuxSession {
     windowStatuses: summary.windowStatuses,
     windows: [],
     folder: summary.folder,
+    createdAt: summary.createdAt,
   };
 }
 
@@ -131,11 +134,11 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     );
   }, []);
 
-  const refreshSessions = useCallback(
-    (hostId: string): void => {
+  const listSessionsNow = useCallback(
+    (hostId: string): Promise<void> => {
       const pending = listSessions(hostId);
       if (pending === undefined) {
-        return;
+        return Promise.resolve();
       }
       const request = (latestSessionRequest.current.get(hostId) ?? 0) + 1;
       latestSessionRequest.current.set(hostId, request);
@@ -144,10 +147,11 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
           host.id === hostId && host.sessionsStatus !== 'ready' ? { ...host, sessionsStatus: 'loading' } : host,
         ),
       );
-      void pending.then((result) => applySessions(hostId, request, result));
+      return pending.then((result) => applySessions(hostId, request, result));
     },
     [applySessions],
   );
+  const refreshSessions = useCallback((hostId: string): void => void listSessionsNow(hostId), [listSessionsNow]);
 
   const createSession = useCallback(
     async (hostId: string, name: string, folder?: string): Promise<SessionListResult> => {
@@ -328,6 +332,7 @@ export function useHosts(onHostState: (event: HostStateEvent) => void): UseHosts
     setHosts,
     listStatus,
     refreshSessions,
+    listSessionsNow,
     createSession,
     renameSession,
     reload,

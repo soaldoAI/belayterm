@@ -719,6 +719,66 @@ export default async function scenario(ui) {
   await click('[data-e2e="row"] .bt-tree__connect');
   await until('box sessions back', `${sessionNames('box')}.includes('dev') && ${sessionNames('box')}.includes('build')`);
   await shot('reconnected');
+
+  // RTM F-70, F-72, F-87. The agent is a stand-in made here, on the test server: it prints what
+  // it was given, asks a question, and ends when answered. No real agent, and no account.
+  console.log('Agent tasks: one sentence, the commands shown, Start, and the card moves by itself');
+  await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('build')).setAttribute('data-e2e', 'task-setup')`);
+  await click('[data-e2e="task-setup"]');
+  await until('the build session is open', `document.querySelector('.bt-session-header__title')?.textContent.includes('build') && document.querySelector('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows')?.textContent.includes('$')`);
+  await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText(
+    `mkdir -p ~/bin ~/shop && printf '#!/bin/sh\\necho "given: $1"\\nprintf "Shall I go on? [y/N] "\\nread -r answer\\n' > ~/bin/claude && chmod +x ~/bin/claude && ` +
+      `echo 'export PATH="$HOME/bin:$PATH"' | tee -a ~/.profile >> ~/.zshenv; cd ~/shop && git init -q && ` +
+      `git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m first && echo "shop-$((6*7))"`,
+  );
+  await key('Enter', 'Enter', 13);
+  await until('the stand-in agent and the project are made', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'shop-42')`);
+  // It once landed under the footer: the sidebar places its rows by number.
+  check('Agent tasks is above the hosts', await js(`document.querySelector('.bt-tasks-entry').getBoundingClientRect().bottom <= document.querySelector('.bt-tree').getBoundingClientRect().top`));
+  await click('.bt-tasks-entry');
+  await until('with no tasks yet, the Start box', `document.querySelector('.bt-tasks__brief') !== null`);
+  check('the keyboard is in the box, ready to type', await js(`document.activeElement?.classList.contains('bt-tasks__brief')`));
+  check('Start waits for something to start', await js(`document.querySelector('.bt-tasks__start').disabled`));
+  await shot('task-start-empty');
+  await js(`(() => { const i = document.querySelector('.bt-tasks__folder'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '~/shop'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await typeText(`Add VAT to the cart total; don't touch $HOME`);
+  await until('the commands', `document.querySelector('.bt-tasks__commands') !== null`);
+  const taskCommands = await js(`document.querySelector('.bt-tasks__commands').textContent`);
+  check(
+    `the exact commands are shown first (${JSON.stringify(taskCommands)})`,
+    taskCommands ===
+      [
+        'cd ~/shop',
+        'git worktree add -b task/add-vat-to-the-cart-total-dont ~/shop-tasks/add-vat-to-the-cart-total-dont HEAD',
+        'cd ~/shop-tasks/add-vat-to-the-cart-total-dont',
+        'tmux new-session -d -s add-vat-to-the-cart-total-dont',
+        `claude 'Add VAT to the cart total; don'\\''t touch $HOME'`,
+      ].join('\n'),
+  );
+  check('the box fits in the window', await js(`(() => { const r = document.querySelector('.bt-tasks__form').closest('dialog').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight + 1; })()`));
+  await shot('task-start');
+  await click('.bt-tasks__start');
+  await until('the agent has its brief, exactly', `document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows')?.textContent.includes("given: Add VAT to the cart total; don't touch $HOME")`);
+  check('its session is open', await js(`document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`));
+  await shot('task-running-window');
+  const taskColumn = `document.querySelector('.bt-taskcard')?.closest('[data-column]')?.dataset.column`;
+  await click('.bt-tasks-entry');
+  await until('its card is under Running', `${taskColumn} === 'running'`, 45_000);
+  await shot('task-board-running');
+  await click('.bt-taskcard__open');
+  await until('the card opened its window', `document.querySelector('.bt-tasks') === null && document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`);
+  await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('y');
+  await key('Enter', 'Enter', 13);
+  await click('.bt-tasks-entry');
+  await until('the card moved to Done by itself', `${taskColumn} === 'done'`, 60_000);
+  check('it says finished', await js(`document.querySelector('.bt-taskcard').textContent.includes('finished')`));
+  await shot('task-board-done');
+  await click('.bt-tasks__new');
+  await until('the box again, with the last choices', `document.querySelector('.bt-tasks__folder')?.value === '~/shop'`);
+  await key('Escape', 'Escape', 27);
+  await until('the box closed', `document.querySelector('.bt-tasks__form') === null`);
   check('the folder group of your own is kept after reconnecting', await js(`${groupSessions('grouped')}.includes('away')`));
 
   console.log('A host whose key CHANGED is blocked loudly');

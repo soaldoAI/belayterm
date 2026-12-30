@@ -78,7 +78,7 @@ try {
     '--network-alias', 'changed.example.com', '--network-alias', 'unknown.example.com',
     '-e', `AUTHORIZED_KEY=${publicKey}`,
     'alpine:3.22', 'sh', '-c', [
-      'apk add --no-cache openssh-server tmux >/dev/null',
+      'apk add --no-cache openssh-server tmux git >/dev/null',
       'ssh-keygen -A >/dev/null',
       'adduser -D alice',
       "sed -i 's/^alice:!/alice:*/' /etc/shadow",

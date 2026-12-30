@@ -21,7 +21,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
-import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, UpdateState } from '../shared/ipc';
+import type { Appearance, AttachedWindow, AttachEndReason, AttachEvent, JournalState, NewHost, SessionListResult, TaskList, TaskRecord, UpdateState } from '../shared/ipc';
 import {
   attachCalls,
   openLink,
@@ -48,7 +48,7 @@ import {
   getEditableHost,
   adoptHost,
   getAi,
-  answerApproval,
+  answerApproval, forgetTask, getTasks, prepareTask, startTask,
   readApproval,
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
@@ -67,9 +67,12 @@ import { SessionHeader } from './components/SessionHeader';
 import { AwayDialog } from './components/AwayDialog';
 import { AttentionPanel } from './components/AttentionPanel';
 import type { ApprovalCalls } from './components/ApprovalCard';
+import { AgentTasksPanel, type TaskCalls } from './components/AgentTasksPanel';
+import { taskCards, type TaskCard } from './tasks';
 
 /** One object for the app's life, so a card does not read its window again on every render. */
 const APPROVAL_CALLS: ApprovalCalls = { read: readApproval, answer: answerApproval };
+const TASK_CALLS: TaskCalls = { prepare: prepareTask, start: startTask };
 import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem } from './attention';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
@@ -102,6 +105,8 @@ type DialogState =
   | { kind: 'add-host' }
   /** Needs attention (owner 2026-12-27): the sidebar entry, View → Needs Attention, or a notification. */
   | { kind: 'attention' }
+  /** Agent tasks (RTM F-70): the board, or the Start box when there are none yet. */
+  | { kind: 'tasks' }
   /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
   | { kind: 'guide'; section?: string }
   /** RTM F-12b: from Settings; back to Settings when done. */
@@ -228,7 +233,7 @@ export function App(): JSX.Element {
    * and an alert that replaced it would leave the window unable to close.
    */
   const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
-  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud, sort, chooseOrder, chooseSort } = useHosts((event) => {
+  const { hosts, listStatus, refreshSessions, listSessionsNow, createSession, renameSession, reload, chooseHosts, chooseCloud, sort, chooseOrder, chooseSort } = useHosts((event) => {
     if (isHostKeyAlarm(event.reason)) {
       setHostKeyAlertId(event.id);
     }
@@ -293,6 +298,10 @@ export function App(): JSX.Element {
   /** Re-read when the appearance changes, so the terminal flips with the chrome. */
   const [themeReads, setThemeReads] = useState(0);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [taskList, setTaskList] = useState<TaskList>({ tasks: [], last: null });
+  useEffect(() => {
+    void getTasks().then(setTaskList);
+  }, []);
   /** Set by "Don't ask again when detaching". Kill always asks, whatever this says. */
   const [askBeforeDetach, setAskBeforeDetach] = useState(true);
   /** View → Toggle Sidebar. Only ever changed by that command; nothing collapses on its own. */
@@ -707,6 +716,47 @@ export function App(): JSX.Element {
     openSession(item.host, item.session);
     setPreferredWindowId(item.windowId);
   }
+  const tasksRunning = useMemo(() => taskCards(taskList.tasks, hosts).filter((card) => card.column === 'running').length, [taskList, hosts]);
+
+  function openTask(card: TaskCard): void {
+    if (card.target === null) return;
+    setDialog(null);
+    const { host, session } = card.target;
+    const current = attachmentRef.current;
+    if (current !== null && current.hostId === host.id && current.sessionId === session.id && current.ended === null) {
+      setAttention((state) => openedAttention(state, host.id, session.id));
+      selectWindow(card.task.windowId);
+      terminalRef.current?.focus();
+      return;
+    }
+    openSession(host, session);
+    setPreferredWindowId(card.task.windowId);
+  }
+
+  /** The agent is running: show it, so the user sees its first question. */
+  async function taskStarted(task: TaskRecord): Promise<void> {
+    setDialog(null);
+    void getTasks().then(setTaskList);
+    const host = hosts.find((each) => each.id === task.hostId);
+    if (host === undefined) return;
+    // Listed first: the header names the open session from the list, and until its session is
+    // there it says "No session attached" above a running agent (Windows CI, 2026-12-30).
+    const picked = openRequest.current;
+    await listSessionsNow(host.id);
+    if (openRequest.current !== picked) return; // The user opened something else meanwhile.
+    openSession(host, {
+      id: task.sessionId,
+      name: task.sessionName,
+      attached: false,
+      attachedClients: 0,
+      windowCount: 1,
+      agentStatus: null,
+      windowStatuses: [],
+      windows: [],
+      folder: task.folder,
+      createdAt: task.sessionCreatedAt,
+    });
+  }
   /** The session the header, the tabs and the close dialog act on: open and not ended. */
   const attachedFound = live === null ? null : findSession(hosts, live.hostId, live.sessionId);
   // From the last session listing: a window too new to have been listed has no hint yet.
@@ -1111,6 +1161,8 @@ export function App(): JSX.Element {
         folderLayouts={folderLayouts.layouts}
         onSaveFolderLayout={(host, layout) => folderLayouts.save(host.id, layout)}
         folderNotice={folderLayouts.notice}
+        tasksRunning={tasksRunning}
+        onShowTasks={() => setDialog({ kind: 'tasks' })}
       />
       <SidebarResizer width={sidebarWidth} onResize={resizeSidebar} />
 
@@ -1238,6 +1290,24 @@ export function App(): JSX.Element {
         />
       ) : null}
 
+      {dialog?.kind === 'tasks' ? (
+        <AgentTasksPanel
+          list={taskList}
+          hosts={hosts}
+          currentHostId={attachment?.hostId ?? null}
+          currentFolder={attached?.session.folder ?? null}
+          now={Date.now()}
+          calls={TASK_CALLS}
+          onStarted={(task) => void taskStarted(task)}
+          onOpen={openTask}
+          onForget={(task) =>
+            void forgetTask(task.id).then((next) => {
+              if (next !== null) setTaskList(next);
+            })
+          }
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
       {dialog?.kind === 'attention' ? (
         <AttentionPanel
           items={attentionList}

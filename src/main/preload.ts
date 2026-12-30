@@ -51,6 +51,10 @@ type HostSort = import('../shared/ipc.js').HostSort;
 type HostStateEvent = import('../shared/ipc.js').HostStateEvent;
 type PasteImageResult = import('../shared/ipc.js').PasteImageResult;
 type OpenLinkResult = import('../shared/ipc.js').OpenLinkResult;
+type TaskList = import('../shared/ipc.js').TaskList;
+type TaskPrepareResult = import('../shared/ipc.js').TaskPrepareResult;
+type TaskRequest = import('../shared/ipc.js').TaskRequest;
+type TaskStartResult = import('../shared/ipc.js').TaskStartResult;
 type ApprovalReadResult = import('../shared/ipc.js').ApprovalReadResult;
 type ApprovalAnswerResult = import('../shared/ipc.js').ApprovalAnswerResult;
 type ApprovalChoice = import('../shared/ipc.js').ApprovalChoice;
@@ -329,6 +333,13 @@ const api: BelaytermApi = {
   folders: {
     get: () => invoke('folders:get') as Promise<FolderLayouts>,
     set: (hostId: string, layout: FolderLayout) => invoke('folders:set', hostId, layout) as Promise<void>,
+  },
+  // `start` carries a plan's id and nothing else: main holds what will run (agents/tasks.ts).
+  tasks: {
+    get: () => invoke('tasks:get') as Promise<TaskList>,
+    prepare: (request: TaskRequest) => invoke('tasks:prepare', request) as Promise<TaskPrepareResult>,
+    start: (planId: string) => invoke('tasks:start', planId) as Promise<TaskStartResult>,
+    forget: (taskId: string) => invoke('tasks:forget', taskId) as Promise<TaskList>,
   },
   local: {
     open: (columns: number, rows: number) => invoke('local:open', columns, rows) as Promise<LocalOpenResult>,

@@ -214,6 +214,11 @@ maintained, cross-platform, auditable one.
   never sees it. Pick Opus 5.6, Sonnet 5.6 or Haiku 5.5, and a monthly spend limit that
   belayterm enforces before each request. Secrets are blanked out before anything is sent,
   and AI only ever suggests: it never types, runs or changes anything. Off by default.
+- **Agent tasks: start a coding agent from one box.** Say what to do, press **Start**: Claude
+  Code, Codex or Gemini runs in tmux on your server, in its own git branch and folder so two
+  agents never edit the same files. The exact commands are shown first. A board shows which are
+  running, which may need you and which are done, and a click opens the window. belayterm adds
+  no option that skips an agent's own permission questions.
 - **Needs attention.** One list of every window, on all your connected hosts, that may be
   waiting for you, has failed, or has just finished, with Open to go straight there. No AI
   needed. With belayterm in the background, a notification tells you (Settings →
