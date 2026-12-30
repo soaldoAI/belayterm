@@ -229,7 +229,7 @@ export function App(): JSX.Element {
    * and an alert that replaced it would leave the window unable to close.
    */
   const [hostKeyAlertId, setHostKeyAlertId] = useState<string | null>(null);
-  const { hosts, listStatus, refreshSessions, createSession, renameSession, reload, chooseHosts, chooseCloud, sort, chooseOrder, chooseSort } = useHosts((event) => {
+  const { hosts, listStatus, refreshSessions, listSessionsNow, createSession, renameSession, reload, chooseHosts, chooseCloud, sort, chooseOrder, chooseSort } = useHosts((event) => {
     if (isHostKeyAlarm(event.reason)) {
       setHostKeyAlertId(event.id);
     }
@@ -712,11 +712,16 @@ export function App(): JSX.Element {
   }
 
   /** The agent is running: show it, so the user sees its first question. */
-  function taskStarted(task: TaskRecord): void {
+  async function taskStarted(task: TaskRecord): Promise<void> {
     setDialog(null);
     void getTasks().then(setTaskList);
     const host = hosts.find((each) => each.id === task.hostId);
     if (host === undefined) return;
+    // Listed first: the header names the open session from the list, and until its session is
+    // there it says "No session attached" above a running agent (Windows CI, 2026-12-30).
+    const picked = openRequest.current;
+    await listSessionsNow(host.id);
+    if (openRequest.current !== picked) return; // The user opened something else meanwhile.
     openSession(host, {
       id: task.sessionId,
       name: task.sessionName,
@@ -1264,7 +1269,7 @@ export function App(): JSX.Element {
           currentFolder={attached?.session.folder ?? null}
           now={Date.now()}
           calls={TASK_CALLS}
-          onStarted={taskStarted}
+          onStarted={(task) => void taskStarted(task)}
           onOpen={openTask}
           onForget={(task) =>
             void forgetTask(task.id).then((next) => {

@@ -1459,3 +1459,40 @@ describe('the Session menu', () => {
     expect(document.querySelector('.bt-dialog')).toBeNull();
   });
 });
+
+describe('an agent that was just started (RTM F-70)', () => {
+  // Symptom (Windows CI, 2026-12-30): the agent was on screen under "No session attached".
+  it('is opened once its session is in the list, so the header names it from the start', async () => {
+    const api = (window as { belayterm?: BelaytermApi }).belayterm;
+    if (api === undefined) throw new Error('no api');
+    api.tasks.prepare = () => Promise.resolve({ ok: true, plan: { id: 'p', title: 'Add VAT', branch: 'off', commands: ['claude'] } });
+    api.tasks.start = () =>
+      Promise.resolve({
+        ok: true,
+        task: {
+          id: 't', title: 'Add VAT', hostId: 'web', agent: 'claude-code', folder: '~', branch: null,
+          sessionName: 'add-vat', sessionId: '$5', sessionCreatedAt: 9, windowId: '@9', startedAt: 1,
+        },
+      });
+    const listings: (() => void)[] = [];
+    const listed = [...SESSIONS, { ...SESSIONS[0]!, id: '$5', name: 'add-vat', windows: 1, createdAt: 9 }];
+    api.sessions.list = () => new Promise((resolve) => listings.push(() => resolve({ ok: true, sessions: listed })));
+
+    click(container.querySelector('.bt-tasks-entry'));
+    const brief = document.querySelector<HTMLTextAreaElement>('.bt-tasks__brief');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(brief, 'Add VAT');
+      brief?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 800)));
+    click(dialogButton('Start'));
+    await settle();
+    expect(attachCalls()).toEqual([]);
+
+    listings.forEach((answer) => answer());
+    await settle();
+    expect(attachCalls()).toEqual([{ method: 'attach.open', args: ['web', '$5'] }]);
+    await harness.resolveOpen({ ok: true, attachId: 'A1' });
+    expect(container.querySelector('.bt-session-header')?.textContent).toContain('add-vat');
+  });
+});
