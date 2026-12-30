@@ -52,6 +52,7 @@ import {
 import { useAppInfo } from './api/useAppInfo';
 import { useHosts, type HostListStatus } from './api/useHosts';
 import { useCloud } from './api/useCloud';
+import { useFolderLayouts } from './api/useFolderLayouts';
 import { useMenuCommands } from './api/useMenuCommands';
 import { AboutDialog } from './components/AboutDialog';
 import { AddHostDialog } from './components/AddHostDialog';
@@ -245,6 +246,8 @@ export function App(): JSX.Element {
   /** The hosts the user chose to show (RTM F-12); Settings still lists them all. */
   const shownHosts = useMemo(() => hosts.filter((host) => host.shown), [hosts]);
   const allHostIds = useMemo(() => hosts.map((host) => host.id), [hosts]);
+  // RTM F-27c, F-27d: the user's own folder groups, on this computer only.
+  const folderLayouts = useFolderLayouts();
   // RTM F-65: switched-on cloud servers, shown or not, so Settings and the sidebar agree.
   const cloud = useCloud(hosts);
   /**
@@ -1127,6 +1130,9 @@ export function App(): JSX.Element {
         allHostIds={allHostIds}
         attentionCount={attentionList.length}
         onShowAttention={() => setDialog({ kind: 'attention' })}
+        folderLayouts={folderLayouts.layouts}
+        onSaveFolderLayout={(host, layout) => folderLayouts.save(host.id, layout)}
+        folderNotice={folderLayouts.notice}
         tasksRunning={tasksRunning}
         onShowTasks={() => setDialog({ kind: 'tasks' })}
       />
@@ -1255,6 +1261,7 @@ export function App(): JSX.Element {
           list={taskList}
           hosts={hosts}
           currentHostId={attachment?.hostId ?? null}
+          currentFolder={attached?.session.folder ?? null}
           now={Date.now()}
           calls={TASK_CALLS}
           onStarted={taskStarted}

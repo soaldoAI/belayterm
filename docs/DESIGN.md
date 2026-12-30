@@ -228,6 +228,24 @@ command. The fixed script reads one line, expands a leading `~`, enters it with 
 `#(…)` in a folder's name would run as a command. A folder that is not there gives
 `no-such-folder`, and nothing is started.
 
+**Folder groups of the user's own (0.1.22, RTM F-27c, F-27d).** A session can be moved to another
+group by dragging it onto a folder row, or with right-click → **Move to folder group…** (the
+host's groups, **Where it started**, or another folder). Right-click a host → **New folder
+group…** adds a group that may hold no session yet; an empty group the user made can be removed
+from its own right-click menu, and its moved sessions go back to where they started. tmux cannot
+change where a session started and nothing about grouping is worth a command on the host, so
+**nothing reaches the server**: this is a layout kept on this computer, in `preferences.json`
+under `folderLayouts`, per host id: `{ moved: { <session name>: <folder> }, extra: [<folder>] }`.
+Keyed by session **name**, because tmux reuses `$N` ids after a restart; a renamed session keeps
+its group. Both dialogs say the session itself is untouched, and a moved session's tooltip says
+where tmux says it started. The page reads it with `folders:get` and saves one host with
+`folders:set`; main refuses the whole value unless the host is listed and the layout is exactly
+those two keys, with folders that pass the same shape check as a folder to start a session in
+(`~`, `~/…` or absolute, ≤ 1024, no control character; a trailing `/` dropped), session names of
+≤ 256 characters with no control character (and not `__proto__`), at most 500 moved sessions
+and 100 groups per host. A damaged entry read back from the file is dropped, the rest kept.
+Making the folder on the server as well is a separate, later change.
+
 ### 4.2 Add host
 
 Built 2026-12-23. `~/.ssh/config` stays the one format, so a host added here works in
@@ -467,6 +485,56 @@ waiting count, not open sessions or windows) the number is a small red dot drawn
 over the taskbar button (`badge.ts`, `setOverlayIcon`), 1 to 9 then 9+, read out as "may be
 waiting". No pop-up, no sound. A host that disconnects, fails to list, or leaves the config
 takes its share of the count with it.
+
+**Agent tasks (RTM F-70, F-72, F-87, first part built 2026-12-30):** the sidebar's "Agent tasks"
+entry opens a board, or, before the first task, the **Start an agent** box itself.
+
+*The box* asks one question, "What should the agent do?". Server (connected hosts only), folder
+and agent (Claude Code, Codex, Gemini; no free-form command) come from the last task, three
+starter ideas fill the box, and title and own branch are under More options. Main tidies and
+checks the brief (`src/shared/task-brief.ts`): at most 8000 bytes, no invisible or
+reordering characters, not starting with `-` and not a single word, because agents read those as
+options (some switch their permission questions off) and as subcommands.
+
+*Two steps.* `tasks:prepare` takes the form, looks at the server, changes nothing, and answers
+with the exact commands. `tasks:start` takes only that plan's random id; main holds the plan, for
+ten minutes and for one use. So what runs is what was shown, and the page can never send a
+command, a path to run in or a brief to be run. Any change to a field takes the commands off the
+screen until there are new ones. No option that skips an agent's permission questions is ever
+added.
+
+*On the server* (`taskCheckCommand`, `taskStartCommand` in `src/main/tmux/commands.ts`) two fixed
+scripts run. The only parameters are a checked name and, from a fixed list, the agent's program;
+folder and brief go on **stdin**. The brief is only ever the value of a variable, passed as one
+quoted argument by the user's own login shell, which is what gives the agent the PATH it has when
+they start it by hand. Checked with hostile briefs and folder names against real tmux, git, bash,
+zsh, fish and sh, where a stand-in agent must receive the same bytes. Like any program's
+arguments, the brief can be seen in the server's process list by others with a login there; the
+Guide says so.
+
+*Own branch and folder*, on by default in a git project with a commit: branch `task/<name>` and
+folder `<project>-tasks/<name>` from the last commit (uncommitted changes stay where they are, and
+the box says so). In any other folder the agent works in the folder itself, said in words. A name
+already used by a session, branch or folder gets `-2` to `-9`; one that appears between showing
+and starting ends the start. Nothing on the server is ever replaced or deleted, so if tmux fails
+after the branch was made, both stay and the message says so. Each task is a tmux session of its
+own, with `remain-on-exit`, so its last screen can be read and finished or failed is tmux's own
+answer, not a guess. (tmux 3.2a on a busy server can lag: the window has ended and tmux has not yet
+said how. The card then says exactly that, under Done, until tmux does.)
+
+*The board* has Running, Needs you (may be waiting, or failed) and Done. Cards are placed from
+the session listing already made (`src/renderer/tasks.ts`), by session id **and** creation time,
+because tmux uses ids again after a restart. A window that is gone is "window closed; how it
+ended is not known", never "finished". A task on a server that is not connected is in no column
+but under "Cannot tell right now". Times are since the start, the one time known for certain.
+
+*Kept*, in `preferences.json` on this computer only: title (secret-shaped text blanked), host
+alias, agent, folder, branch, session and window ids, start time, and the last choices; at most
+200 tasks. **The brief is not kept**: it can hold anything the user pastes and nothing here needs
+it. That is why there is no "To do" column and no "run again" yet.
+
+Not built yet: To do, templates, schedules, "Produced", reviews, cost, limits and clean-up of
+finished folders.
 
 **Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
 from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a

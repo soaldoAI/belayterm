@@ -136,7 +136,9 @@ maintained, cross-platform, auditable one.
   tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
   when you change things from another terminal.
 - **Sessions by folder.** Each host lists its folders, then the sessions started in each. The **+**
-  on a folder starts a new session there; **New session with a name…** takes any folder.
+  on a folder starts a new session there; **New session with a name…** takes any folder. Drag a
+  session to another folder group, or add an empty group of your own: only the list changes, on
+  this computer, never the session on the server.
 - **See a paste before it is sent.** Pasted text waits in a small box, where you can check and edit
   it; Enter sends it. belayterm then says how much it pasted, so a paste into a password prompt is
   not a guess. Settings → Pasting turns it down to multi-line pastes only, or off.
@@ -208,6 +210,11 @@ maintained, cross-platform, auditable one.
   never sees it. Pick Opus 5.6, Sonnet 5.6 or Haiku 5.5, and a monthly spend limit that
   belayterm enforces before each request. Secrets are blanked out before anything is sent,
   and AI only ever suggests: it never types, runs or changes anything. Off by default.
+- **Agent tasks: start a coding agent from one box.** Say what to do, press **Start**: Claude
+  Code, Codex or Gemini runs in tmux on your server, in its own git branch and folder so two
+  agents never edit the same files. The exact commands are shown first. A board shows which are
+  running, which may need you and which are done, and a click opens the window. belayterm adds
+  no option that skips an agent's own permission questions.
 - **Needs attention.** One list of every window, on all your connected hosts, that may be
   waiting for you, has failed, or has just finished, with Open to go straight there. No AI
   needed. With belayterm in the background, a notification tells you (Settings →

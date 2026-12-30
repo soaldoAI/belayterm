@@ -76,6 +76,8 @@ type UpdateState = import('../shared/ipc.js').UpdateState;
 type UpdateCheckResult = import('../shared/ipc.js').UpdateCheckResult;
 type SessionMenuState = import('../shared/ipc.js').SessionMenuState;
 type HostChoice = import('../shared/ipc.js').HostChoice;
+type FolderLayout = import('../shared/ipc.js').FolderLayout;
+type FolderLayouts = import('../shared/ipc.js').FolderLayouts;
 
 /*
  * Why `require` and not `import`:
@@ -321,6 +323,11 @@ const api: BelaytermApi = {
     read: (hostId: string, windowId: string) => invoke('approvals:read', hostId, windowId) as Promise<ApprovalReadResult>,
     answer: (hostId: string, windowId: string, fingerprint: string, choice: ApprovalChoice) =>
       invoke('approvals:answer', hostId, windowId, fingerprint, choice) as Promise<ApprovalAnswerResult>,
+  },
+  // A host id and the layout only; main checks both and keeps them on this computer.
+  folders: {
+    get: () => invoke('folders:get') as Promise<FolderLayouts>,
+    set: (hostId: string, layout: FolderLayout) => invoke('folders:set', hostId, layout) as Promise<void>,
   },
   // `start` carries a plan's id and nothing else: main holds what will run (agents/tasks.ts).
   tasks: {

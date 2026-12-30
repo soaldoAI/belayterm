@@ -133,6 +133,8 @@ export const EXPECTED_CHANNELS = [
   'local:close',
   'approvals:read',
   'approvals:answer',
+  'folders:get',
+  'folders:set',
   // Agent tasks (RTM F-70). `prepare` takes the form and starts nothing; `start` and `forget`
   // take an id main handed out. Never a command. See test/main/tasks-ipc.test.ts.
   'tasks:get',
@@ -217,6 +219,7 @@ export const EXPECTED_API_KEYS = [
   'local',
   'cloud',
   'approvals',
+  'folders',
   'tasks',
 ] as const;
 

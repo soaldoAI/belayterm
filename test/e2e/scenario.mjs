@@ -629,6 +629,51 @@ export default async function scenario(ui) {
   const fresh = await js(`[...[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector('.bt-tree__name').textContent === 'elsewhere').querySelectorAll('.bt-tree__session .bt-tree__name')].map((n) => n.textContent).find((name) => name !== 'away')`);
   await until('the new session is open', `document.querySelector('.bt-session-header')?.textContent.includes(${JSON.stringify(String(fresh))}) && document.querySelector('.bt-xterm:not([hidden])[data-ready="true"]') !== null`, 20_000);
 
+  // RTM F-27c, F-27d: the user's own groups, kept on this computer; tmux is never asked.
+  console.log('A folder group of your own, and a session moved into it');
+  const group = (label) => `[...${hostRow('box')}.querySelectorAll('.bt-tree__folder')].find((r) => r.querySelector(':scope > .bt-tree__row .bt-tree__name').textContent === ${JSON.stringify(label)})`;
+  const groupSessions = (label) => `[...(${group(label)}?.querySelectorAll('.bt-tree__session .bt-tree__name') ?? [])].map((n) => n.textContent)`;
+  await tag('box');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('[role="menu"]') !== null`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'New folder group…').click()`);
+  await until('the New folder group dialog', `document.querySelector('.bt-folder-dialog__input') !== null`);
+  check('it says nothing is made on the server', await js(`document.querySelector('.bt-dialog').textContent.includes('Nothing is created on the server')`));
+  await js(`document.querySelector('.bt-folder-dialog__input').focus()`);
+  await typeText('~/grouped');
+  await key('Enter', 'Enter', 13);
+  await until('an empty grouped folder group', `${group('grouped')} !== undefined && ${groupSessions('grouped')}.length === 0`);
+  await shot('folder-group-new');
+  await js(`(() => { document.querySelectorAll('[data-e2e]').forEach((n) => n.removeAttribute('data-e2e')); [...${group('elsewhere')}.querySelectorAll('.bt-tree__session')].find((r) => r.querySelector('.bt-tree__name').textContent === 'away').setAttribute('data-e2e', 'session'); })()`);
+  await rightClick('[data-e2e="session"]');
+  await until('the session menu', `[...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent === 'Move to folder group…')`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Move to folder group…').click()`);
+  await until('the Move dialog', `document.querySelector('.bt-folder-dialog__choices') !== null`);
+  check('it says tmux is untouched', await js(`document.querySelector('.bt-dialog').textContent.includes('tmux cannot change where a session started')`));
+  await js(`[...document.querySelectorAll('.bt-folder-dialog__choice')].find((l) => l.textContent === '~/grouped').querySelector('input').click()`);
+  await js(`document.querySelector('.bt-folder-dialog__confirm').click()`);
+  await until('away listed under grouped', `${groupSessions('grouped')}.includes('away')`);
+  // Survives the next refresh from tmux, which still says it started in /tmp/elsewhere.
+  await tag('box');
+  await rightClick('[data-e2e="row"]');
+  await until('the host menu', `document.querySelector('[role="menu"]') !== null`);
+  await js(`[...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Refresh sessions').click()`);
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  check('away is still under grouped after a refresh', await js(`${groupSessions('grouped')}.includes('away')`));
+  check('its row says where tmux says it started', await js(`[...${group('grouped')}.querySelectorAll('.bt-tree__session .bt-tree__name')].find((n) => n.textContent === 'away').title.includes('started in /tmp/elsewhere')`));
+  await shot('folder-group-moved');
+  // And by dragging: the other session under elsewhere goes to grouped too.
+  await js(`(() => {
+    const from = ${group('elsewhere')}.querySelector('.bt-tree__session');
+    const to = ${group('grouped')};
+    const data = new DataTransfer();
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+    to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }));
+  })()`);
+  await until('both sessions under grouped, and elsewhere gone', `${groupSessions('grouped')}.length === 2 && ${group('elsewhere')} === undefined`);
+
   console.log('Detach leaves the session on the server');
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
   await until('nothing attached', `document.querySelector('.bt-session-header__title--empty') !== null`);
@@ -647,6 +692,67 @@ export default async function scenario(ui) {
   await click('[data-e2e="row"] .bt-tree__connect');
   await until('box sessions back', `${sessionNames('box')}.includes('dev') && ${sessionNames('box')}.includes('build')`);
   await shot('reconnected');
+
+  // RTM F-70, F-72, F-87. The agent is a stand-in made here, on the test server: it prints what
+  // it was given, asks a question, and ends when answered. No real agent, and no account.
+  console.log('Agent tasks: one sentence, the commands shown, Start, and the card moves by itself');
+  await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('build')).setAttribute('data-e2e', 'task-setup')`);
+  await click('[data-e2e="task-setup"]');
+  await until('the build session is open', `document.querySelector('.bt-session-header__title')?.textContent.includes('build') && document.querySelector('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows')?.textContent.includes('$')`);
+  await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText(
+    `mkdir -p ~/bin ~/shop && printf '#!/bin/sh\\necho "given: $1"\\nprintf "Shall I go on? [y/N] "\\nread -r answer\\n' > ~/bin/claude && chmod +x ~/bin/claude && ` +
+      `echo 'export PATH="$HOME/bin:$PATH"' | tee -a ~/.profile >> ~/.zshenv; cd ~/shop && git init -q && ` +
+      `git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m first && echo "shop-$((6*7))"`,
+  );
+  await key('Enter', 'Enter', 13);
+  await until('the stand-in agent and the project are made', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'shop-42')`);
+  // It once landed under the footer: the sidebar places its rows by number.
+  check('Agent tasks is above the hosts', await js(`document.querySelector('.bt-tasks-entry').getBoundingClientRect().bottom <= document.querySelector('.bt-tree').getBoundingClientRect().top`));
+  await click('.bt-tasks-entry');
+  await until('with no tasks yet, the Start box', `document.querySelector('.bt-tasks__brief') !== null`);
+  check('the keyboard is in the box, ready to type', await js(`document.activeElement?.classList.contains('bt-tasks__brief')`));
+  check('Start waits for something to start', await js(`document.querySelector('.bt-tasks__start').disabled`));
+  await shot('task-start-empty');
+  await js(`(() => { const i = document.querySelector('.bt-tasks__folder'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '~/shop'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await typeText(`Add VAT to the cart total; don't touch $HOME`);
+  await until('the commands', `document.querySelector('.bt-tasks__commands') !== null`);
+  const taskCommands = await js(`document.querySelector('.bt-tasks__commands').textContent`);
+  check(
+    `the exact commands are shown first (${JSON.stringify(taskCommands)})`,
+    taskCommands ===
+      [
+        'cd ~/shop',
+        'git worktree add -b task/add-vat-to-the-cart-total-dont ~/shop-tasks/add-vat-to-the-cart-total-dont HEAD',
+        'cd ~/shop-tasks/add-vat-to-the-cart-total-dont',
+        'tmux new-session -d -s add-vat-to-the-cart-total-dont',
+        `claude 'Add VAT to the cart total; don'\\''t touch $HOME'`,
+      ].join('\n'),
+  );
+  check('the box fits in the window', await js(`(() => { const r = document.querySelector('.bt-tasks__form').closest('dialog').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight + 1; })()`));
+  await shot('task-start');
+  await click('.bt-tasks__start');
+  await until('the agent has its brief, exactly', `document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows')?.textContent.includes("given: Add VAT to the cart total; don't touch $HOME")`);
+  check('its session is open', await js(`document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`));
+  await shot('task-running-window');
+  const taskColumn = `document.querySelector('.bt-taskcard')?.closest('[data-column]')?.dataset.column`;
+  await click('.bt-tasks-entry');
+  await until('its card is under Running', `${taskColumn} === 'running'`, 45_000);
+  await shot('task-board-running');
+  await click('.bt-taskcard__open');
+  await until('the card opened its window', `document.querySelector('.bt-tasks') === null && document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`);
+  await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('y');
+  await key('Enter', 'Enter', 13);
+  await click('.bt-tasks-entry');
+  await until('the card moved to Done by itself', `${taskColumn} === 'done'`, 60_000);
+  check('it says finished', await js(`document.querySelector('.bt-taskcard').textContent.includes('finished')`));
+  await shot('task-board-done');
+  await click('.bt-tasks__new');
+  await until('the box again, with the last choices', `document.querySelector('.bt-tasks__folder')?.value === '~/shop'`);
+  await key('Escape', 'Escape', 27);
+  await until('the box closed', `document.querySelector('.bt-tasks__form') === null`);
+  check('the folder group of your own is kept after reconnecting', await js(`${groupSessions('grouped')}.includes('away')`));
 
   console.log('A host whose key CHANGED is blocked loudly');
   await tag('changed');

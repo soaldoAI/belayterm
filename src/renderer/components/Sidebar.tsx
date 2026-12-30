@@ -31,7 +31,9 @@ const SORT_LABELS: Record<HostSort, string> = {
 };
 import { describeReason, HOST_STATE_GLYPH, HOST_STATE_LABEL, isHostKeyAlarm, SESSION_PROBLEM_TEXT } from '../hostStatus';
 import type { Host, TmuxSession } from '../types';
-import { groupByFolder } from '../hosts-folders';
+import { addFolder, groupByFolder, listedFolder, moveSession, removeFolder, renameInLayout } from '../hosts-folders';
+import type { FolderLayout } from '../../shared/folder-layout';
+import { FolderDialog } from './FolderDialog';
 import { canMove, displayOrder, isHostSort, isLive, movedOrder } from '../host-order';
 import { AgentStatusHint } from './AgentStatusHint';
 import { HostContextMenu } from './HostContextMenu';
@@ -98,10 +100,21 @@ interface SidebarProps {
   /** Needs attention (owner 2026-12-27): how many items, and opening the panel. */
   attentionCount?: number;
   onShowAttention?: () => void;
+  /**
+   * RTM F-27c, F-27d: the user's own folder groups per host id, and saving one host's. Only
+   * the listing changes; nothing reaches tmux. Optional so older harnesses need not pass it.
+   */
+  folderLayouts?: ReadonlyMap<string, FolderLayout>;
+  onSaveFolderLayout?: (host: Host, layout: FolderLayout) => void;
+  /** Said when a folder change could not be saved for next time. */
+  folderNotice?: string | null;
   /** Agent tasks (RTM F-70): how many are running, and opening the board. */
   tasksRunning?: number;
   onShowTasks?: () => void;
 }
+
+/** What a dragged session row carries. Only within this window, and only ids. */
+const SESSION_DRAG_TYPE = 'application/x-belayterm-session';
 
 /** A switched-on cloud host whose server EC2 last called stopped. */
 function canStartServer(cloud: CloudControls | undefined, host: Host): boolean {
@@ -229,9 +242,35 @@ export function Sidebar({
   allHostIds,
   attentionCount,
   onShowAttention,
+  folderLayouts,
+  onSaveFolderLayout,
+  folderNotice = null,
   tasksRunning,
   onShowTasks,
 }: SidebarProps): JSX.Element {
+  /** The user's groups apply while the host is connected: they only arrange listed sessions. */
+  const layoutOf = useCallback(
+    (host: Host): FolderLayout | undefined => (host.state === 'connected' ? folderLayouts?.get(host.id) : undefined),
+    [folderLayouts],
+  );
+  const groupsOf = useCallback((host: Host) => groupByFolder(host.sessions, layoutOf(host)), [layoutOf]);
+  const branches = useCallback(
+    (host: Host): boolean => host.sessions.length > 0 || (groupsOf(host)?.length ?? 0) > 0,
+    [groupsOf],
+  );
+  const [folderDialog, setFolderDialog] = useState<
+    { kind: 'move'; hostId: string; sessionId: string } | { kind: 'new'; hostId: string } | null
+  >(null);
+  const [folderMenu, setFolderMenu] = useState<{ hostId: string; folder: string; x: number; y: number } | null>(null);
+  const closeFolderMenu = useCallback(() => setFolderMenu(null), []);
+  /** The session being dragged, so a folder row knows during dragover whether it may take it. */
+  const dragging = useRef<{ hostId: string; sessionId: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+  function saveLayout(host: Host, change: (layout: FolderLayout) => FolderLayout): void {
+    if (onSaveFolderLayout === undefined) return;
+    onSaveFolderLayout(host, change(folderLayouts?.get(host.id) ?? { moved: {}, extra: [] }));
+  }
   /*
    * Sorted "Connected first" without rows jumping: while the pointer is over the sidebar or focus is
    * in it, each host stays in the group it was in when the user arrived. Moves still show at
@@ -306,10 +345,10 @@ export function Sidebar({
   const rows = useMemo<Row[]>(() => {
     const flattened: Row[] = [];
     for (const host of drawn) {
-      const hasChildren = host.sessions.length > 0;
+      const hasChildren = branches(host);
       flattened.push({ id: host.id, kind: 'host', hostId: host.id, hasChildren });
       if (hasChildren && !collapsedHosts.has(host.id)) {
-        const groups = groupByFolder(host.sessions);
+        const groups = groupsOf(host);
         const sections = groups ?? [{ folder: null, label: '', sessions: host.sessions }];
         for (const group of sections) {
           const folderId = groups === null ? null : folderRowId(host.id, group.folder);
@@ -333,7 +372,7 @@ export function Sidebar({
       }
     }
     return flattened;
-  }, [drawn, collapsedHosts, collapsedFolders]);
+  }, [drawn, collapsedHosts, collapsedFolders, branches, groupsOf]);
 
   /*
    * The row that holds the single tab stop. Falls back to the attached session, then to the
@@ -537,6 +576,17 @@ export function Sidebar({
         }}
         className="bt-tree__session bt-focus-inset"
         data-selected={sessionRowId(host.id, session.id) === selectedRowId}
+        draggable={onSaveFolderLayout !== undefined && host.state === 'connected'}
+        onDragStart={(event) => {
+          event.stopPropagation();
+          dragging.current = { hostId: host.id, sessionId: session.id };
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(SESSION_DRAG_TYPE, JSON.stringify(dragging.current));
+        }}
+        onDragEnd={() => {
+          dragging.current = null;
+          setDropTarget(null);
+        }}
         onFocus={ownFocus(sessionRowId(host.id, session.id))}
         onClick={(event) => {
           event.stopPropagation();
@@ -562,14 +612,29 @@ export function Sidebar({
             <SessionNameEditor
               current={session.name}
               otherNames={host.sessions.filter((other) => other.id !== session.id).map((other) => other.name)}
-              onRename={(name) => onRenameSession(host, session, name)}
+              onRename={(name) =>
+                onRenameSession(host, session, name).then((result) => {
+                  // A renamed session stays in the group the user put it in.
+                  if (result.ok && folderLayouts?.get(host.id)?.moved[session.name] !== undefined) {
+                    saveLayout(host, (layout) => renameInLayout(layout, session.name, name));
+                  }
+                  return result;
+                })
+              }
               onDone={() => {
                 setRenamingKey(null);
                 rowElements.current.get(sessionRowId(host.id, session.id))?.focus();
               }}
             />
           ) : (
-            <span className="bt-tree__name" title={`${session.name}: right-click or F2 to rename`}>
+            <span
+              className="bt-tree__name"
+              title={
+                listedFolder(session, layoutOf(host)) !== session.folder
+                  ? `${session.name}: listed here by you; tmux says it started in ${session.folder ?? 'a folder it did not report'}. Right-click to move it back.`
+                  : `${session.name}: right-click or F2 to rename`
+              }
+            >
               {session.name}
             </span>
           )}
@@ -645,6 +710,11 @@ export function Sidebar({
         </button>
       ) : null}
 
+      {folderNotice !== null ? (
+        <p className="bt-tree__reason bt-folder-notice" role="status">
+          {folderNotice}
+        </p>
+      ) : null}
       {onShowTasks !== undefined ? (
         <button
           type="button"
@@ -664,7 +734,7 @@ export function Sidebar({
         onKeyDown={handleKeyDown}
       >
         {drawn.map((host, drawnIndex) => {
-          const hasChildren = host.sessions.length > 0;
+          const hasChildren = branches(host);
           const expanded = hasChildren && !collapsedHosts.has(host.id);
           return (
             <li
@@ -861,7 +931,7 @@ export function Sidebar({
               {hasChildren && expanded ? (
                 <ul role="group" className="bt-tree__group">
                   {(() => {
-                    const groups = groupByFolder(host.sessions);
+                    const groups = groupsOf(host);
                     if (groups === null) {
                       return host.sessions.map((session) => renderSession(host, session, 2));
                     }
@@ -883,8 +953,50 @@ export function Sidebar({
                             }
                           }}
                           className="bt-tree__folder bt-focus-inset"
-                          title={group.folder ?? 'Sessions whose folder tmux did not report'}
+                          title={
+                            group.folder === null
+                              ? 'Sessions whose folder tmux did not report'
+                              : group.own && group.sessions.length === 0
+                                ? `${group.folder}: a group you made. Drag a session here, or right-click to remove it.`
+                                : group.folder
+                          }
+                          data-drop-target={dropTarget === id}
+                          data-own={group.own}
                           onFocus={ownFocus(id)}
+                          onDragOver={(event) => {
+                            const from = dragging.current;
+                            if (group.folder === null || from === null || from.hostId !== host.id) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.dataTransfer.dropEffect = 'move';
+                            setDropTarget(id);
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                              setDropTarget((current) => (current === id ? null : current));
+                            }
+                          }}
+                          onDrop={(event) => {
+                            const from = dragging.current;
+                            dragging.current = null;
+                            setDropTarget(null);
+                            if (group.folder === null || from === null || from.hostId !== host.id) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const session = host.sessions.find((candidate) => candidate.id === from.sessionId);
+                            const folder = group.folder;
+                            if (session !== undefined) {
+                              saveLayout(host, (layout) => moveSession(layout, session, folder));
+                            }
+                          }}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setFocusedId(id);
+                            if (group.folder !== null && onSaveFolderLayout !== undefined) {
+                              setFolderMenu({ hostId: host.id, folder: group.folder, x: event.clientX, y: event.clientY });
+                            }
+                          }}
                           onClick={(event) => {
                             event.stopPropagation();
                             setFocusedId(id);
@@ -1055,6 +1167,15 @@ export function Sidebar({
                 enabled: host.state === 'connected',
                 onSelect: () => onRefreshSessions(host),
               },
+              ...(onSaveFolderLayout !== undefined
+                ? [
+                    {
+                      label: 'New folder group…',
+                      enabled: host.state === 'connected',
+                      onSelect: () => setFolderDialog({ kind: 'new', hostId: host.id }),
+                    },
+                  ]
+                : []),
               { label: 'Disconnect', enabled: canDisconnect(host), onSelect: () => onDisconnectHost(host) },
               ...(onSaveOrder !== undefined
                 ? [
@@ -1099,7 +1220,90 @@ export function Sidebar({
             items={[
               { label: 'Open', enabled: true, onSelect: () => onSelectSession(session, host) },
               { label: 'Rename…', enabled: true, onSelect: () => setRenamingKey(`${host.id}/${session.id}`) },
+              ...(onSaveFolderLayout !== undefined
+                ? [
+                    {
+                      label: 'Move to folder group…',
+                      enabled: host.state === 'connected',
+                      onSelect: () => setFolderDialog({ kind: 'move', hostId: host.id, sessionId: session.id }),
+                    },
+                  ]
+                : []),
             ]}
+          />
+        );
+      })()}
+      {(() => {
+        const host = folderMenu === null ? undefined : hosts.find((candidate) => candidate.id === folderMenu.hostId);
+        if (folderMenu === null || host === undefined) {
+          return null;
+        }
+        const group = groupsOf(host)?.find((candidate) => candidate.folder === folderMenu.folder);
+        if (group === undefined) {
+          return null;
+        }
+        return (
+          <HostContextMenu
+            title={`Actions for folder group ${group.label}`}
+            x={folderMenu.x}
+            y={folderMenu.y}
+            onClose={closeFolderMenu}
+            items={[
+              {
+                label: 'New session here',
+                enabled: host.state === 'connected',
+                onSelect: () => onQuickSession(host, folderMenu.folder),
+              },
+              {
+                // Only an empty group the user made: one tmux reported goes when its sessions do.
+                label: 'Remove folder group',
+                enabled: group.own && group.sessions.length === 0,
+                onSelect: () => saveLayout(host, (layout) => removeFolder(layout, folderMenu.folder)),
+              },
+            ]}
+          />
+        );
+      })()}
+      {(() => {
+        const host = folderDialog === null ? undefined : hosts.find((candidate) => candidate.id === folderDialog.hostId);
+        if (folderDialog === null || host === undefined) {
+          return null;
+        }
+        const close = (): void => {
+          setFolderDialog(null);
+        };
+        if (folderDialog.kind === 'new') {
+          return (
+            <FolderDialog
+              mode="new"
+              hostAlias={host.alias}
+              onCancel={close}
+              onAdd={(folder) => {
+                saveLayout(host, (layout) => addFolder(layout, folder));
+                setCollapsed(host.id, false);
+                close();
+              }}
+            />
+          );
+        }
+        const session = host.sessions.find((candidate) => candidate.id === folderDialog.sessionId);
+        if (session === undefined) {
+          return null;
+        }
+        const folders = (groupsOf(host) ?? []).flatMap((group) => (group.folder === null ? [] : [group.folder]));
+        return (
+          <FolderDialog
+            mode="move"
+            hostAlias={host.alias}
+            sessionName={session.name}
+            startedIn={session.folder}
+            current={listedFolder(session, layoutOf(host))}
+            folders={folders}
+            onCancel={close}
+            onMove={(folder) => {
+              saveLayout(host, (layout) => moveSession(layout, session, folder));
+              close();
+            }}
           />
         );
       })()}

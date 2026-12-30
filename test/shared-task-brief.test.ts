@@ -59,6 +59,7 @@ describe('names', () => {
     ['\u4fee\u6b63', 'task'],
     ['x'.repeat(70), 'x'.repeat(32)],
     ['-flag', 'flag'],
+    ["Don't touch it", 'dont-touch-it'],
   ])('names %j %j, always a name tmux and git take', (title, name) => {
     expect(nameFrom(title)).toBe(name);
     expect(parseSessionName(nameFrom(title))).toBe(name);

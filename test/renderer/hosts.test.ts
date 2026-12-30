@@ -13,7 +13,7 @@ import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentStatus, BelaytermApi, HostList, HostSort, HostStateEvent, HostSummary, SessionListResult } from '@shared/ipc';
+import type { AgentStatus, BelaytermApi, FolderLayouts, HostList, HostSort, HostStateEvent, HostSummary, SessionListResult } from '@shared/ipc';
 
 import { App } from '../../src/renderer/App';
 import { SESSION_REFRESH_MS } from '../../src/renderer/api/useHosts';
@@ -430,7 +430,10 @@ interface Bridge {
 /** What the fake host answers to sessions:list and sessions:create. Reset per test. */
 let sessionAnswer: SessionListResult = { ok: true, sessions: [] };
 let createAnswer: SessionListResult = { ok: true, sessions: [] };
+/** What main has kept of the user's folder groups (RTM F-27c, F-27d). Reset per test. */
+let folderStore: FolderLayouts = {};
 beforeEach(() => {
+  folderStore = {};
   sessionAnswer = { ok: true, sessions: [] };
   createAnswer = { ok: true, sessions: [] };
 });
@@ -456,6 +459,14 @@ function installBridge(list: HostList): Bridge {
     getInfo: () => new Promise(() => undefined),
     tasks: { get: () => Promise.resolve({ tasks: [], last: null }), prepare: () => Promise.resolve({ ok: false, problem: 'failed' }), start: () => Promise.resolve({ ok: false, problem: 'expired' }), forget: () => Promise.resolve({ tasks: [], last: null }) },
     approvals: { read: () => Promise.resolve({ ok: true, prompt: null }), answer: () => Promise.resolve({ ok: true }) },
+    folders: {
+      get: () => Promise.resolve(folderStore),
+      set: (hostId, layout) => {
+        bridge.calls.push({ method: 'folders.set', args: [hostId, layout] });
+        folderStore = { ...folderStore, [hostId]: layout };
+        return Promise.resolve();
+      },
+    },
     window: {
       minimize: () => undefined,
       maximize: () => undefined,
@@ -944,6 +955,151 @@ describe('tmux sessions (phase 3)', () => {
       act(() => folderRows()[1]!.querySelector<HTMLElement>('.bt-tree__session')!.click());
       expect(bridge.calls.some((call) => call.method === 'attach.open' && call.args[1] === '$1')).toBe(true);
     });
+
+    // RTM F-27c, F-27d: the user's own groups. Only the listing changes; nothing reaches tmux.
+    describe('moving sessions and making groups', () => {
+      const labels = (): (string | null | undefined)[] =>
+        folderRows().map((node) => node.querySelector(':scope > .bt-tree__row .bt-tree__name')?.textContent);
+      const inFolder = (index: number): string[] =>
+        [...(folderRows()[index]?.querySelectorAll('.bt-tree__session .bt-tree__name') ?? [])].map((node) => node.textContent ?? '');
+      const menuItem = (label: string): HTMLButtonElement | undefined =>
+        [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === label);
+      const dialogButton = (label: string): HTMLButtonElement | undefined =>
+        [...document.querySelectorAll<HTMLButtonElement>('.bt-dialog button')].find((button) => button.textContent === label);
+      function typeInto(input: HTMLInputElement, value: string): void {
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      const tmuxCalls = (bridge: Bridge) =>
+        bridge.calls.filter((call) => call.method.startsWith('sessions.') && call.method !== 'sessions.list');
+
+      async function setUp(): Promise<Bridge> {
+        sessionAnswer = {
+          ok: true,
+          sessions: [session('$0', 'api', { folder: '~/code/api' }), session('$1', 'web', { folder: '~/code/web' })],
+        };
+        const bridge = installBridge(list);
+        await renderApp();
+        await connect(bridge);
+        return bridge;
+      }
+
+      it('moves a session with right-click → Move to folder group…, saying tmux is untouched', async () => {
+        const bridge = await setUp();
+        const api = folderRows()[0]!.querySelector<HTMLElement>('.bt-tree__session')!;
+        act(() => {
+          api.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }));
+        });
+        act(() => menuItem('Move to folder group…')?.click());
+        const dialog = document.querySelector('.bt-dialog')!;
+        expect(dialog.textContent).toContain('tmux cannot change where a session started');
+        const choice = [...dialog.querySelectorAll('label')].find((label) => label.textContent === '~/code/web');
+        act(() => choice?.querySelector('input')?.click());
+        await act(async () => {
+          dialogButton('Move')?.click();
+          await Promise.resolve();
+        });
+        expect(labels()).toEqual(['web']);
+        expect(inFolder(0)).toEqual(['api', 'web']);
+        expect(bridge.calls.filter((call) => call.method === 'folders.set')).toEqual([
+          { method: 'folders.set', args: ['web', { moved: { api: '~/code/web' }, extra: [] }] },
+        ]);
+        expect(tmuxCalls(bridge)).toEqual([]);
+        expect(folderRows()[0]!.querySelector('.bt-tree__session .bt-tree__name')?.getAttribute('title')).toContain(
+          'tmux says it started in ~/code/api',
+        );
+      });
+
+      it('moves a session by dragging it onto another folder group', async () => {
+        const bridge = await setUp();
+        const api = folderRows()[0]!.querySelector<HTMLElement>('.bt-tree__session')!;
+        const target = folderRows()[1]!;
+        const data = { setData: () => undefined, effectAllowed: 'none', dropEffect: 'none' };
+        const drag = (element: HTMLElement, type: string): void => {
+          const dragEvent = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(dragEvent, 'dataTransfer', { value: data });
+          act(() => {
+            element.dispatchEvent(dragEvent);
+          });
+        };
+        drag(api, 'dragstart');
+        drag(target, 'dragover');
+        expect(target.getAttribute('data-drop-target')).toBe('true');
+        drag(target, 'drop');
+        expect(labels()).toEqual(['web']);
+        expect(folderStore).toEqual({ web: { moved: { api: '~/code/web' }, extra: [] } });
+        expect(tmuxCalls(bridge)).toEqual([]);
+      });
+
+      it('remembers the move next time, and puts the session back with "Where it started"', async () => {
+        folderStore = { web: { moved: { api: '~/code/web' }, extra: [] } };
+        await setUp();
+        expect(labels()).toEqual(['web']);
+        const api = folderRows()[0]!.querySelector<HTMLElement>('.bt-tree__session')!;
+        act(() => {
+          api.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+        });
+        act(() => menuItem('Move to folder group…')?.click());
+        const back = [...document.querySelectorAll('.bt-dialog label')].find((label) => label.textContent?.startsWith('Where it started'));
+        expect(back?.textContent).toBe('Where it started: ~/code/api');
+        act(() => back?.querySelector('input')?.click());
+        await act(async () => {
+          dialogButton('Move')?.click();
+          await Promise.resolve();
+        });
+        expect(labels()).toEqual(['api', 'web']);
+        expect(folderStore).toEqual({ web: { moved: {}, extra: [] } });
+      });
+
+      it('makes an empty group from the host menu, and removes it again from its own menu', async () => {
+        const bridge = await setUp();
+        press(row('web'), 'ContextMenu');
+        act(() => menuItem('New folder group…')?.click());
+        const dialog = document.querySelector('.bt-dialog')!;
+        expect(dialog.textContent).toContain('Nothing is created on the server');
+        const input = dialog.querySelector<HTMLInputElement>('input')!;
+        typeInto(input, 'not-a-path');
+        act(() => dialogButton('Add folder group')?.click());
+        expect(document.querySelector('.bt-dialog [role="alert"]')?.textContent).toContain('starts with ~ or /');
+        typeInto(input, '~/code/next/');
+        await act(async () => {
+          dialogButton('Add folder group')?.click();
+          await Promise.resolve();
+        });
+        expect(labels()).toEqual(['api', 'next', 'web']);
+        expect(inFolder(1)).toEqual([]);
+        expect(folderStore).toEqual({ web: { moved: {}, extra: ['~/code/next'] } });
+
+        // A group tmux reported cannot be removed; only the empty one the user made.
+        act(() => {
+          folderRows()[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+        });
+        expect(menuItem('Remove folder group')?.disabled).toBe(true);
+        act(() => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        });
+        act(() => {
+          folderRows()[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+        });
+        await act(async () => {
+          menuItem('Remove folder group')?.click();
+          await Promise.resolve();
+        });
+        expect(labels()).toEqual(['api', 'web']);
+        expect(folderStore).toEqual({ web: { moved: {}, extra: [] } });
+        expect(tmuxCalls(bridge)).toEqual([]);
+      });
+
+      it('shows a group the user made even on a host with no sessions yet', async () => {
+        folderStore = { web: { moved: {}, extra: ['~/code/next'] } };
+        const bridge = installBridge(list);
+        await renderApp();
+        await connect(bridge);
+        expect(labels()).toEqual(['next']);
+      });
+    });
   });
 
   it("shows a session's agent hint in words, and none where main could tell none (DESIGN §5)", async () => {
@@ -1185,6 +1341,8 @@ describe('tmux sessions (phase 3)', () => {
         ['New session', false],
         ['New session with a name…', false],
         ['Refresh sessions', false],
+        // RTM F-27d: a group of the user's own, offered once the host is connected.
+        ['New folder group…', false],
         ['Disconnect', false],
         // RTM F-12c: the top host can only go down.
         ['Move up', true],
@@ -1302,7 +1460,8 @@ describe('tmux sessions (phase 3)', () => {
         target?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
       });
       const items = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-      expect(items.map((item) => item.textContent)).toEqual(['Open', 'Rename…']);
+      // RTM F-27c: Move to folder group… follows Rename….
+      expect(items.map((item) => item.textContent)).toEqual(['Open', 'Rename…', 'Move to folder group…']);
       act(() => items[1]?.click());
     }
 

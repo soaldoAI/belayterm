@@ -252,6 +252,8 @@ for (const target of IMAGES) {
       }
       await expect
         .poll(async () => {
+          // tmux 3.2a collects the last program to end only when another one does (shared/ipc.ts, `ended`).
+          await sh('tmux run-shell true');
           const report = readPaneReport(await exec(agentStatusCommand()));
           const statuses = report === null ? new Map<string, never>() : statusesBySession(report);
           return [statuses.get(ids['well'] ?? '')?.agentStatus, statuses.get(ids['badly'] ?? '')?.agentStatus];

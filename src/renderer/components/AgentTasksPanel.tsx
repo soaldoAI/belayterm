@@ -26,6 +26,8 @@ interface AgentTasksPanelProps {
   hosts: readonly Host[];
   /** The host whose session is open: the first guess before there are last choices. */
   currentHostId: string | null;
+  /** And that session's folder: where the user is working is the likeliest project. */
+  currentFolder?: string | null;
   now: number;
   calls: TaskCalls;
   onStarted: (task: TaskRecord) => void;
@@ -43,6 +45,7 @@ const GLYPH: Readonly<Record<TaskState, string>> = {
   awaiting: '◆',
   failed: '✕',
   finished: '✓',
+  ended: '–',
   closed: '–',
   unknown: '–',
 };
@@ -78,6 +81,8 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
   const { list, calls, settleMs = 700 } = props;
   const { last } = list;
   const connected = props.hosts.filter((host) => host.state === 'connected');
+  const likelyFolder = (on: string): string =>
+    (on === props.currentHostId ? props.currentFolder : null) ?? taskFolders(connected.find((host) => host.id === on))[0] ?? '~';
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [brief, setBrief] = useState('');
@@ -85,7 +90,7 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
     () => [last?.hostId, props.currentHostId, connected[0]?.id].find((each) => connected.some((host) => host.id === each)) ?? '',
   );
   const [folder, setFolder] = useState<string>(() =>
-    last !== null && last.hostId === hostId ? last.folder : (taskFolders(connected.find((host) => host.id === hostId))[0] ?? '~'),
+    last !== null && last.hostId === hostId ? last.folder : likelyFolder(hostId),
   );
   const [agent, setAgent] = useState<TaskAgent>(last?.agent ?? 'claude-code');
   const [title, setTitle] = useState('');
@@ -239,7 +244,7 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
                 const next = event.target.value;
                 edit(setHostId)(next);
                 // Another server, other folders.
-                setFolder(last !== null && last.hostId === next ? last.folder : (taskFolders(connected.find((each) => each.id === next))[0] ?? '~'));
+                setFolder(last !== null && last.hostId === next ? last.folder : likelyFolder(next));
               }}
             >
               {host === undefined ? <option value={hostId}>Choose a server</option> : null}
@@ -422,7 +427,7 @@ export function AgentTasksPanel(props: AgentTasksPanelProps): JSX.Element {
       onDismiss={props.onClose}
       footer={
         <button type="button" className="bt-button" onClick={props.onClose}>
-          Done
+          Close
         </button>
       }
     >

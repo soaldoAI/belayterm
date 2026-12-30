@@ -39,6 +39,16 @@ describe('taskCard', () => {
     expect(taskCard(task(), [host(status)])).toMatchObject({ column, text });
   });
 
+  // Symptom (tmux 3.2a on a busy server): the agent had failed, and its card stayed in Running.
+  it('a window that ended without a status is not shown as running', () => {
+    const ended = host(null);
+    ended.sessions[0]!.windowStatuses = [{ windowId: '@7', status: null, ended: true }];
+    const card = taskCard(task(), [ended]);
+    expect(card).toMatchObject({ state: 'ended', column: 'done' });
+    expect(card.text).toContain('has not said how');
+    expect(card.target).not.toBeNull();
+  });
+
   it('after a restart, another session with the same id is not this task', () => {
     const card = taskCard(task({ sessionCreatedAt: 499 }), [host('running')]);
     expect(card).toMatchObject({ state: 'closed', column: 'done', target: null });
@@ -185,6 +195,13 @@ describe('the Start box', () => {
     await settle();
     expect(find<HTMLTextAreaElement>('.bt-tasks__brief').value).toContain('Run the tests');
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('the first time, offers the folder of the session that is open', async () => {
+    const open = host();
+    act(() => root.render(createElement(AgentTasksPanel, { list: none, hosts: [open], currentHostId: open.id, currentFolder: '~/zebra', now: 0, calls, onStarted, onOpen, onForget, onClose, settleMs: 0 })));
+    await settle();
+    expect(find<HTMLInputElement>('.bt-tasks__folder').value).toBe('~/zebra');
   });
 
   it('remembers the last choices', async () => {

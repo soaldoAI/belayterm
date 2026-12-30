@@ -11,7 +11,7 @@ import type { TaskAgent, TaskProblem, TaskRecord } from '../shared/ipc';
 import type { BriefProblem } from '../shared/task-brief';
 import type { Host, TmuxSession } from './types';
 
-export type TaskState = 'running' | 'quiet' | 'awaiting' | 'failed' | 'finished' | 'closed' | 'unknown';
+export type TaskState = 'running' | 'quiet' | 'awaiting' | 'failed' | 'finished' | 'ended' | 'closed' | 'unknown';
 export type TaskColumn = 'running' | 'needs-you' | 'done';
 
 export interface TaskCard {
@@ -37,6 +37,7 @@ const COLUMN: Readonly<Record<TaskState, TaskColumn | null>> = {
   awaiting: 'needs-you',
   failed: 'needs-you',
   finished: 'done',
+  ended: 'done',
   closed: 'done',
   unknown: null,
 };
@@ -47,6 +48,7 @@ const WORDS: Readonly<Record<Exclude<TaskState, 'unknown'>, string>> = {
   awaiting: 'may be waiting for you',
   failed: 'failed',
   finished: 'finished',
+  ended: 'ended; the server has not said how yet',
   closed: 'window closed; how it ended is not known',
 };
 
@@ -70,6 +72,9 @@ export function taskCard(task: TaskRecord, hosts: readonly Host[]): TaskCard {
   const window = session?.windowStatuses.find((each) => each.windowId === task.windowId);
   if (session === undefined || window === undefined) {
     return card('closed', WORDS.closed);
+  }
+  if (window.ended === true) {
+    return card('ended', WORDS.ended, { host, session });
   }
   const state = (
     { running: 'running', 'awaiting-you': 'awaiting', failed: 'failed', finished: 'finished', 'idle-shell': 'finished' } as const

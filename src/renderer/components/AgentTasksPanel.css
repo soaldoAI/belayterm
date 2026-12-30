@@ -153,6 +153,15 @@
   gap: 0.45rem;
 }
 
+.bt-tasks__start:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bt-tasks > .bt-settings__note {
+  margin-top: 0.9rem;
+}
+
 .bt-tasks__top {
   display: flex;
   align-items: center;

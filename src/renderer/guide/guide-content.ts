@@ -132,7 +132,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'sessions',
     title: 'Sessions and project folders',
-    keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session'],
+    keywords: ['tmux session', 'new session', 'folder', 'project', 'group', 'rename session', 'move session', 'folder group', 'new folder', 'drag session'],
     blocks: [
       p('Under a connected host are its folders, and under each folder the tmux sessions started in it, such as ~/projects/api. Click a session to open it. Sessions tmux gave no folder for go under Other.'),
       list(
@@ -141,6 +141,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         'Right-click the host → New session with a name… lets you name it and give any folder, such as ~/projects/web.',
       ),
       p('Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
+      p('You can arrange the folder groups yourself. This changes only how belayterm lists sessions, on this computer: tmux cannot change where a session started, so the session and everything running in it stay as they are.'),
+      list(
+        'Drag a session onto another folder group, or right-click it → Move to folder group…. Choose Where it started to put it back.',
+        'Right-click the host → New folder group… adds an empty group, such as ~/projects/next. Nothing is created on the server.',
+        'Right-click a group you made → Remove folder group, once it is empty.',
+      ),
     ],
   },
   {
@@ -175,6 +181,18 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         '○ idle shell: just a shell, with nothing running.',
       ),
       p('The number of windows that may be waiting for you shows as a red number on belayterm’s icon: in the Dock on a Mac, on the taskbar button on Windows, and on Linux desktops that show app badges. It counts the same windows as Needs attention, shows 9+ above nine, and goes away at none. There is no pop-up and no sound, and belayterm never answers an agent for you.'),
+    ],
+  },
+  {
+    id: 'agent-tasks',
+    title: 'Agent tasks: start a coding agent',
+    keywords: ['start an agent', 'new task', 'claude code', 'codex', 'gemini', 'board', 'worktree', 'branch', 'brief', 'prompt', 'starter', 'todo', 'kanban'],
+    blocks: [
+      p('Press Agent tasks in the sidebar, say what the agent should do, and press Start (or Ctrl+Enter, ⌘+Enter on a Mac). The server, folder and agent are filled in from last time. The agent runs in tmux on your server, so it keeps going when you close belayterm.'),
+      p('Before you can press Start, belayterm shows the exact commands it will run. If something is missing on the server (the folder, tmux, or the agent itself) it says so, and what to do. Claude Code, Codex and Gemini can be started; install and sign in to the agent on the server first.'),
+      p('When the folder is a git project, the agent gets its own branch and its own copy of the project, next to the original: two agents never edit the same files, and yours are left alone. The copy starts from your last commit, so commit first if the agent needs your latest changes. Switch this off under More options. belayterm never replaces a branch or folder that is there, and never deletes one.'),
+      p('Once you have a task, Agent tasks opens a board: Running, Needs you (may be waiting, or failed) and Done. Cards move by themselves; click one to open its window. "Window closed" means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove from list only tidies the board.'),
+      p('The agent asks for permission as it always does. The list of tasks is on this computer only; belayterm does not keep what you wrote to the agent. Anyone else with a login on that server may be able to see it among the running programs, so do not put passwords in it.'),
     ],
   },
   {

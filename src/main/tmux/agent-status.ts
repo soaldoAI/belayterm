@@ -211,7 +211,11 @@ export function statusesBySession(report: PaneReport): Map<string, SessionStatus
       continue;
     }
     const entry = result.get(pane.sessionId) ?? { agentStatus: null, windows: [] };
-    entry.windows.push({ windowId: pane.windowId, status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now) });
+    entry.windows.push({
+      windowId: pane.windowId,
+      status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now),
+      ...(pane.dead && pane.deadStatus === null ? { ended: true as const } : {}),
+    });
     result.set(pane.sessionId, entry);
   }
   for (const entry of result.values()) {

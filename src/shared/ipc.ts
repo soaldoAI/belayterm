@@ -10,6 +10,10 @@
  *  - Nothing here may carry a private key, passphrase or password. Ever.
  */
 
+import type { FolderLayout, FolderLayouts } from './folder-layout.js';
+
+export type { FolderLayout, FolderLayouts };
+
 /* ------------------------------------------------------------------ *
  * Renderer → main (request/response)
  * ------------------------------------------------------------------ */
@@ -284,6 +288,15 @@ export const IPC_CHANNELS = [
    */
   'approvals:read',
   'approvals:answer',
+  /**
+   * The user's own folder groups (RTM F-27c, F-27d), kept on this computer only: never a
+   * command on the host, since tmux cannot change where a session started. `get` takes
+   * nothing and answers every host's layout. `set` takes a listed host id and exactly one
+   * `FolderLayout` (shared/folder-layout.ts); main refuses the whole value if any part of it
+   * fails the check, and an empty layout removes the host's entry.
+   */
+  'folders:get',
+  'folders:set',
   /*
    * Agent tasks (RTM F-70, F-72, F-87). `prepare` takes the form's fields and answers with the
    * exact commands; it looks at the server and changes nothing. `start` takes only the id of
@@ -742,6 +755,12 @@ export interface WindowAgentStatus {
   /** tmux's own id (`@5`). */
   windowId: string;
   status: AgentStatus | null;
+  /**
+   * Present only when the window's program has ended and tmux does not say how. tmux 3.2a on a
+   * busy server collects the last program to end only when another one does; until then
+   * `status` is null, which alone would read as "open, nothing to say".
+   */
+  ended?: true;
 }
 
 /** One tmux session, as `list-sessions` describes it. */
@@ -1283,6 +1302,12 @@ export interface BelaytermApi {
   approvals: {
     read(hostId: string, windowId: string): Promise<ApprovalReadResult>;
     answer(hostId: string, windowId: string, fingerprint: string, choice: ApprovalChoice): Promise<ApprovalAnswerResult>;
+  };
+  /** RTM F-27c, F-27d. Local only; see `folders:get` / `folders:set`. */
+  folders: {
+    get(): Promise<FolderLayouts>;
+    /** Rejects unless `hostId` is listed and `layout` passes `parseFolderLayout`. */
+    set(hostId: string, layout: FolderLayout): Promise<void>;
   };
   /** RTM F-70. Only `start` starts anything, and only a plan `prepare` answered with. */
   tasks: {

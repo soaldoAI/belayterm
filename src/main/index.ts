@@ -46,6 +46,8 @@ import {
   saveDefaultKeyHosts,
   loadHostSort,
   loadHostOrder,
+  loadFolderLayouts,
+  saveFolderLayout,
   saveCloudHosts,
   saveHostSort,
   saveHostOrder,
@@ -1054,6 +1056,11 @@ void app.whenReady().then(() => {
     }),
     // A dropped picture is decoded here, in main, only after its header passed (attach:dropImage).
     droppedPictureToPng,
+    // RTM F-27c, F-27d: folder groups live in preferences.json, never on the host.
+    {
+      get: () => loadFolderLayouts(app.getPath("userData")),
+      set: (hostId, layout) => saveFolderLayout(app.getPath("userData"), hostId, layout),
+    },
     createTasks(hostService, taskStore(() => app.getPath("userData"))),
   );
   // Before the window, so it is never painted in the wrong scheme first.
