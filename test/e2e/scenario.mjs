@@ -821,7 +821,8 @@ export default async function scenario(ui) {
       `git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m first && echo "shop-$((6*7))"`,
   );
   await key('Enter', 'Enter', 13);
-  await until('the stand-in agent and the project are made', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'shop-42')`);
+  // Setting up, not the app: git's first run on a busy macOS runner took over 30 s (2026-12-30).
+  await until('the stand-in agent and the project are made', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'shop-42')`, 120_000);
   // It once landed under the footer: the sidebar places its rows by number.
   check('Agent tasks is above the hosts', await js(`document.querySelector('.bt-tasks-entry').getBoundingClientRect().bottom <= document.querySelector('.bt-tree').getBoundingClientRect().top`));
   await click('.bt-tasks-entry');
