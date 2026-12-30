@@ -314,6 +314,15 @@
   color: var(--bt-text-faint);
 }
 
+/* In a very short (or much zoomed) window the hint gives way, so the links under it stay in
+   reach: with the Agent tasks entry and the CPU and memory row, the footer was pushed out of
+   a 300px window (Windows CI, 2026-12-30). */
+@media (max-height: 30rem) {
+  .bt-legend__note {
+    display: none;
+  }
+}
+
 .bt-textbutton {
   padding: 0.2rem 0;
   background: none;
