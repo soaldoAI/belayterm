@@ -1,6 +1,6 @@
 .bt-terminal {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto 1fr;
   min-height: 0;
   position: relative;
   background: var(--bt-terminal-bg);
@@ -20,11 +20,32 @@
   font-size: 11px;
 }
 
+.bt-terminal__note--size {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.bt-terminal__fit {
+  flex: none;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bt-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bt-terminal__fit:hover {
+  background: var(--bt-bg-hover, var(--bt-bg));
+}
+
 .bt-terminal__screens {
   position: relative;
   min-height: 0;
-  /* Grid row 2 even when there is no note above it. */
-  grid-row: 2;
+  /* The last row even when there is no note above it. */
+  grid-row: 3;
 }
 
 /*
@@ -36,6 +57,10 @@
   position: absolute;
   inset: 0.5rem 0.25rem 0.25rem 0.75rem;
   overflow: hidden;
+}
+
+.bt-xterm--scrolls {
+  overflow: auto;
 }
 
 .bt-xterm[hidden] {

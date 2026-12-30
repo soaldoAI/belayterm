@@ -127,6 +127,8 @@ interface AttachmentState {
   attachId: string | null;
   /** The session journal as tmux last reported it; null until it has (phase 7c). */
   journal: JournalState | null;
+  /** A bigger window shows this session too, so tmux may size it for that one (RTM F-29). */
+  biggerElsewhere: boolean;
   windows: AttachedWindow[];
   ended: AttachProblem | null;
 }
@@ -520,6 +522,12 @@ export function App(): JSX.Element {
         setAttachment(next);
         return;
       }
+      case 'sizing': {
+        const next = { ...current, biggerElsewhere: event.biggerElsewhere };
+        attachmentRef.current = next;
+        setAttachment(next);
+        return;
+      }
       case 'ended': {
         feed.clear();
         const next = { ...current, ended: event.reason };
@@ -619,6 +627,7 @@ export function App(): JSX.Element {
       attachId: null,
       windows: [],
       journal: null,
+      biggerElsewhere: false,
       ended: null,
     };
     attachmentRef.current = opening;
@@ -1178,6 +1187,12 @@ export function App(): JSX.Element {
           onFit={(columns, rows) => {
             if (live?.attachId !== null && live?.attachId !== undefined) {
               attachCalls.resize(live.attachId, columns, rows);
+            }
+          }}
+          biggerElsewhere={live?.biggerElsewhere ?? false}
+          onFitHere={() => {
+            if (live?.attachId !== null && live?.attachId !== undefined) {
+              attachCalls.fitHere(live.attachId);
             }
           }}
         />

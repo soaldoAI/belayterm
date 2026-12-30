@@ -86,6 +86,14 @@ export function paneCaptures(): TmuxCapture[] {
     .map((name) => parse(name, readFileSync(`${DIRECTORY}/${name}`, 'utf8'), '@@@'));
 }
 
+/** What capture-sizes.sh recorded: a big and a small client on one session (`sizes-tmux-<version>.txt`). */
+export function sizeCaptures(): TmuxCapture[] {
+  return readdirSync(DIRECTORY)
+    .filter((name) => name.startsWith('sizes-tmux-') && name.endsWith('.txt'))
+    .sort()
+    .map((name) => parse(name, readFileSync(`${DIRECTORY}/${name}`, 'utf8')));
+}
+
 /** The control stream exactly as tmux wrote it, as bytes. */
 export function controlStreamBytes(capture: TmuxCapture): Buffer {
   return Buffer.from(section(capture, 'control stream').output, 'utf8');

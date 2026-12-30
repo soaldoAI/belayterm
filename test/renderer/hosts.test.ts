@@ -528,6 +528,7 @@ function installBridge(list: HostList): Bridge {
       detach: record('attach.detach'),
       input: record('attach.input'),
       resize: record('attach.resize'),
+      fitHere: record('attach.fitHere'),
       selectWindow: record('attach.selectWindow'),
       newWindow: record('attach.newWindow'),
       killWindow: record('attach.killWindow'),

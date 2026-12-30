@@ -55,6 +55,13 @@ interface TerminalPaneProps {
   /** The size, in cells, that fits the space the active terminal has. */
   onFit: (columns: number, rows: number) => void;
   /**
+   * A bigger window shows this session too, and tmux sizes it for that one (RTM F-29). The
+   * terminal is then drawn at that size and scrolled, rather than cut off at the edge.
+   */
+  biggerElsewhere?: boolean;
+  /** The user wants the session at this window's size after all. */
+  onFitHere?: () => void;
+  /**
    * A picture was pasted (owner 2026-12-26): main saves the clipboard's picture on the host
    * and answers its path there, which is then pasted as text. Optional for older harnesses.
    */
@@ -125,6 +132,8 @@ function fontReady(): Promise<void> {
 interface XtermViewProps {
   window: TerminalWindow;
   active: boolean;
+  /** Drawn larger than the space, so the space scrolls (F-29). */
+  scrolls: boolean;
   feed: TerminalFeed;
   theme: ITheme;
   onInput: (windowId: string, data: string) => void;
@@ -168,7 +177,25 @@ function logicalLine(term: Terminal, row: number): { first: number; text: string
   return { first, text };
 }
 
-function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, onPicture, onDropFiles, onText, onLink }: XtermViewProps): JSX.Element {
+/**
+ * Where to scroll so one cell is in view, moving no further than needed. Exported for its test:
+ * jsdom lays nothing out.
+ */
+export function scrollToCell(
+  view: { scrollLeft: number; scrollTop: number; clientWidth: number; clientHeight: number },
+  cell: { width: number; height: number },
+  column: number,
+  row: number,
+): { left: number; top: number } {
+  const along = (from: number, space: number, start: number, size: number): number =>
+    start < from ? start : start + size > from + space ? start + size - space : from;
+  return {
+    left: along(view.scrollLeft, view.clientWidth, column * cell.width, cell.width),
+    top: along(view.scrollTop, view.clientHeight, row * cell.height, cell.height),
+  };
+}
+
+function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, onFit, onPicture, onDropFiles, onText, onLink }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -358,6 +385,46 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
     }
   }, [ready, tmuxWindow.columns, tmuxWindow.rows]);
 
+  // Larger than the space: start where the prompt is, and bring the cursor back into view when
+  // the user types, but never while they are only reading.
+  useEffect(() => {
+    const element = host.current;
+    const current = terminal.current;
+    if (!ready || !scrolls || element === null || current === null) {
+      return;
+    }
+    const showCursor = (): void => {
+      const screen = element.querySelector<HTMLElement>('.xterm-screen');
+      if (screen === null) return;
+      const { cursorX, cursorY } = current.buffer.active;
+      const to = scrollToCell(element, { width: screen.offsetWidth / current.cols, height: screen.offsetHeight / current.rows }, cursorX, cursorY);
+      element.scrollLeft = to.left;
+      element.scrollTop = to.top;
+    };
+    showCursor();
+    let typed = false;
+    const typing = current.onData(() => {
+      typed = true;
+      showCursor();
+    });
+    const moved = current.onCursorMove(() => {
+      if (typed) showCursor();
+    });
+    const reading = (): void => {
+      typed = false;
+    };
+    element.addEventListener('wheel', reading, { passive: true });
+    element.addEventListener('pointerdown', reading);
+    return () => {
+      typing.dispose();
+      moved.dispose();
+      element.removeEventListener('wheel', reading);
+      element.removeEventListener('pointerdown', reading);
+      element.scrollLeft = 0;
+      element.scrollTop = 0;
+    };
+  }, [ready, scrolls, tmuxWindow.columns, tmuxWindow.rows]);
+
   useEffect(() => {
     if (ready && terminal.current !== null) {
       terminal.current.options.theme = theme;
@@ -407,7 +474,7 @@ function XtermView({ window: tmuxWindow, active, feed, theme, onInput, onFit, on
   return (
     <div
       ref={host}
-      className="bt-xterm"
+      className={scrolls ? 'bt-xterm bt-xterm--scrolls' : 'bt-xterm'}
       data-window={windowId}
       data-ready={ready ? 'true' : 'false'}
       hidden={!active}
@@ -426,11 +493,14 @@ export function TerminalPane({
   theme,
   onInput,
   onFit,
+  biggerElsewhere = false,
+  onFitHere,
   onPasteImage,
   onDropImage,
   onOpenLink,
   pasteCheck = 'always',
 }: TerminalPaneProps): JSX.Element {
+  const [space, setSpace] = useState<{ columns: number; rows: number } | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<{ text: string; paste: (text: string) => void; refocus: () => void } | null>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -523,6 +593,8 @@ export function TerminalPane({
   }
 
   const active = windows.find((candidate) => candidate.id === activeWindowId);
+  const oversize =
+    biggerElsewhere && active !== undefined && space !== null && (active.columns > space.columns || active.rows > space.rows);
   return (
     <section
       id={id}
@@ -539,16 +611,37 @@ export function TerminalPane({
           tmux prefix and an arrow key.
         </p>
       ) : null}
+      {oversize ? (
+        <div className="bt-terminal__note bt-terminal__note--size">
+          <span role="status">
+            This session is also open in a bigger window, so it keeps that size here. Scroll to see all of it.
+          </span>
+          {onFitHere !== undefined ? (
+            <button
+              type="button"
+              className="bt-terminal__fit bt-focus-inset"
+              title="Makes the session smaller in the other window too"
+              onClick={onFitHere}
+            >
+              Fit to this window
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="bt-terminal__screens">
         {windows.map((tmuxWindow) => (
           <XtermView
             key={tmuxWindow.id}
             window={tmuxWindow}
             active={tmuxWindow.id === activeWindowId}
+            scrolls={oversize && tmuxWindow.id === activeWindowId}
             feed={feed}
             theme={theme}
             onInput={onInput}
-            onFit={onFit}
+            onFit={(columns, rows) => {
+              setSpace((old) => (old?.columns === columns && old.rows === rows ? old : { columns, rows }));
+              onFit(columns, rows);
+            }}
             onPicture={onPicture}
             onDropFiles={onDropFiles}
             onText={onText}

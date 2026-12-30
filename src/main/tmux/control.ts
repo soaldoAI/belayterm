@@ -56,6 +56,8 @@ export type ControlEvent =
   | { kind: 'window-pane-changed'; windowId: string; paneId: string }
   /** Some session on the server was created or destroyed — possibly ours. */
   | { kind: 'sessions-changed' }
+  /** Some client attached, detached or moved session (3.2+; 3.1c says nothing). */
+  | { kind: 'clients-changed' }
   | { kind: 'exit' }
   /** The stream broke a rule. The parser emits nothing after this. */
   | { kind: 'protocol-error' };
@@ -239,11 +241,16 @@ export class ControlParser {
       case '%sessions-changed':
         this.emit({ kind: 'sessions-changed' });
         return;
+      case '%client-session-changed':
+      case '%client-detached':
+        // Who: not read. attachment.ts asks tmux for the list (its size rule, F-29).
+        this.emit({ kind: 'clients-changed' });
+        return;
       case '%exit':
         this.emit({ kind: 'exit' });
         return;
       default:
-        // %session-changed, %client-session-changed, %pane-mode-changed, %paste-buffer-changed
+        // %session-changed, %pane-mode-changed, %paste-buffer-changed
         // and whatever a newer tmux adds: nothing here acts on them. A line that is not a
         // notification at all — a shell startup file printing before tmux ran — is skipped
         // for the same reason: it cannot be mistaken for one, because it does not start

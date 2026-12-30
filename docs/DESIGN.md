@@ -120,7 +120,7 @@ Two mechanisms, deliberately:
     letters, digits, spaces, `. _ -`, up to 64, no space at either end; single-quoted, tmux
     3.1c–3.5a take them literally (even `a;b`, checked). The tab changes when tmux reports the
     rename, so it always shows what tmux has.
-  - Everything belayterm writes to tmux is one of nine builders in
+  - Everything belayterm writes to tmux comes from the builders in
     `src/main/tmux/control-commands.ts`, taking only ids tmux itself reported. **Keystrokes
     are sent as `send-keys -H` hex**, so no typed byte can become tmux syntax.
   - A new tab starts from `capture-pane -p -e -S -2000` plus the cursor position: up to 2,000
@@ -154,6 +154,44 @@ Two mechanisms, deliberately:
     from the design tokens (`--bt-term-*`, Tokyo Night / Tokyo Night Day, `minimumContrastRatio`
     4.5); the font is JetBrains Mono, bundled. The UI font is Inter, bundled. Both are OFL;
     licences in `public/licenses/`.
+
+#### One session, two windows (RTM F-29, 2026-12-30)
+
+tmux gives a window one size, whoever looks at it. Its default (`window-size latest`) is the
+client that used it last, so opening a session on a laptop squashed it on the big screen where
+it was already open. belayterm now gives way by itself: nobody has to know a tmux option.
+
+- On attach, and whenever clients come and go, it asks tmux who else is on the session before
+  it sends any size. If another counted client is wider (or as wide and taller), this one sets
+  tmux's `ignore-size` flag **on itself** and then sends its size. The order is strict, so of two
+  belayterms at most one gives way.
+- The terminal then shows the session at its real size, scrolls, keeps the cursor in view while
+  typing, and says why. **Fit to this window** takes the size on purpose; it says that it makes
+  the other window smaller, and holds until somebody makes the session bigger again.
+- When the bigger client leaves, the flag comes off and the session takes this window's size.
+- Nothing is set on the server, the session or a window: no `aggressive-resize`, no
+  `window-size`. The flag belongs to our own client and goes when it does.
+
+What real tmux does, recorded by `test/fixtures/tmux/capture-sizes.sh`:
+
+| | 3.1c | 3.2a – 3.5a |
+|---|---|---|
+| Small client sends its size to a 200x50 session | shrinks it to 80x24 | the same |
+| `ignore-size` | unknown; an error | keeps 200x50 |
+| A control client that has sent no size | not counted | not counted |
+| A bigger client leaves | nothing is sent | `%client-detached` |
+| Every client left has the flag | – | they count as if none had it |
+
+What follows from it:
+
+- On 3.1c belayterm sends no size at all while a bigger client is there, and asks again every
+  10 seconds, only for that long.
+- The flag is ignored only while some client without it is on the *server*, in any session. So it
+  is always taken off when nobody bigger is left, rather than trusting tmux to stop heeding it.
+- Setting the flag resizes nothing; the next size does. On 3.2a a window opened by a flagged
+  client starts at that client's size, so the size is sent again after a new window.
+- Known limit, 3.1c only: once a small window was fitted, resizing the bigger one does not
+  reliably take the size back. Detaching the small one does.
 
 Control mode is the harder path and the one that makes the product worth building. A naive
 client that just pipes `tmux attach` into xterm.js cannot offer tabs, previews or layout.
@@ -437,7 +475,8 @@ disabled until scrollback search is built (it was enabled and did nothing).
 
 Pane previews in the sidebar · kill sessions from the list · search across scrollback ·
 a terminal panel for this computer (*done 2026-12-26*, §6 "Terminal panel") ·
-reconnect-on-wake · per-host colours · `ignore-size` toggle for small screens ·
+reconnect-on-wake · per-host colours · a small window that does not shrink a shared session
+(*done 2026-12-30*, §3 "One session, two windows") ·
 Linux build · split panes.
 
 ### The differentiator: AI agent awareness

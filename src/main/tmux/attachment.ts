@@ -31,6 +31,9 @@ import {
   PANE_SNAPSHOT_REPLIES,
   paneSnapshot,
   refreshClientSize,
+  refreshIgnoreSize,
+  SESSION_CLIENTS_REPLIES,
+  sessionClients,
   renameWindow as renameWindowCommand,
   selectWindow as selectWindowCommand,
   sendKeys,
@@ -50,6 +53,7 @@ export type AttachmentEvent =
   | { kind: 'output'; windowId: string; data: Buffer }
   | { kind: 'reset'; windowId: string; data: Buffer }
   | { kind: 'journal'; journal: JournalState }
+  | { kind: 'sizing'; biggerElsewhere: boolean }
   | { kind: 'ended'; reason: AttachEndReason };
 
 /** More windows than this in one session is a server misbehaving, not a workload. */
@@ -91,6 +95,39 @@ export function parseJournalStatus(
   }
   return { on: mark[0] === 'on', panes };
 }
+
+/** Another client on the session, as far as its size matters. `rows` is null when tmux gives none. */
+export interface OtherClient {
+  columns: number;
+  rows: number | null;
+}
+
+const CLIENT_LINE = /^([^|]{1,200})\|(\d{1,5})\|(\d{0,5})\|([a-zA-Z0-9,_-]{0,200})$/;
+
+/**
+ * The two replies of `sessionClients`: this client's name, then a line per client. Leaves out
+ * this client, clients tmux itself leaves out (`ignore-size`), and lines that are not what
+ * tmux prints (test/fixtures/tmux/sizes-*.txt).
+ */
+export function parseOtherClients(own: readonly string[], lines: readonly string[]): OtherClient[] {
+  const others: OtherClient[] = [];
+  for (const text of lines) {
+    const match = text.match(CLIENT_LINE);
+    if (match === null || match[1] === own[0] || (match[4] ?? '').split(',').includes('ignore-size')) {
+      continue;
+    }
+    others.push({ columns: Number(match[2]), rows: match[3] === '' ? null : Number(match[3]) });
+  }
+  return others;
+}
+
+/** Wider first, height only between equally wide ones: so of any two clients at most one gives way. */
+export function isBigger(other: OtherClient, own: { columns: number; rows: number }): boolean {
+  return other.columns > own.columns || (other.columns === own.columns && other.rows !== null && other.rows > own.rows);
+}
+
+/** How often a client that gave way on tmux 3.1, which announces no departures, looks again. */
+export const RECHECK_CLIENTS_MS = 10_000;
 
 /** Control and invisible characters out, length capped: a name is display text. */
 function windowName(raw: string): string {
@@ -160,6 +197,20 @@ export class Attachment {
   private listing = false;
   private listAgain = false;
   private size: { columns: number; rows: number } | null = null;
+  /** The size last sent and still counted by tmux. */
+  private sentSize: { columns: number; rows: number } | null = null;
+  /** The session's other clients as last listed; null until tmux has answered once. */
+  private others: OtherClient[] | null = null;
+  private clientsAsking = false;
+  private clientsAgain = false;
+  /** This client gives way to a bigger one: tmux is told not to count it (RTM F-29). */
+  private yielding = false;
+  /** Whether tmux took the flag. False on 3.1, where the size is simply not sent instead. */
+  private canIgnore: boolean | null = null;
+  /** "Fit to this window": asked, then held once a window is our size, until it grows again. */
+  private fitting: 'no' | 'asked' | 'held' = 'no';
+  private biggerElsewhere = false;
+  private recheck: ReturnType<typeof setInterval> | null = null;
   private journalAsking = false;
   private journalAgain = false;
   /** What was last reported, so an unchanged journal is not announced on every list. */
@@ -219,7 +270,10 @@ export class Attachment {
     }
   }
 
-  /** How big this client's terminal is. tmux sizes the session's windows from it. */
+  /**
+   * How big this client's terminal is. tmux sizes the session's windows from it, unless a
+   * bigger client is on the session too: then this one gives way (`settleSize`).
+   */
   resize(columns: number, rows: number): void {
     if (!isTerminalSize(columns, rows)) {
       return;
@@ -228,9 +282,38 @@ export class Attachment {
       return;
     }
     this.size = { columns, rows };
-    if (this.attached && !this.ended) {
-      this.send(refreshClientSize(columns, rows));
+    if (this.others === null) {
+      this.refreshClients();
+    } else {
+      this.settleSize();
+      // Smaller company, one of which may have been fitted to its own window: tmux would leave
+      // it that size, since the last to use a window owns it. Resizing ours takes it back.
+      const active = this.activeWindow();
+      if (!this.yielding && this.others.length > 0 && active !== undefined && this.attached && !this.ended) {
+        this.send(selectWindowCommand(active.id));
+      }
     }
+  }
+
+  private activeWindow(): WindowState | undefined {
+    return [...this.windows.values()].find((window) => window.active);
+  }
+
+  /**
+   * The user chose this window's size over the bigger one's. The size is sent, and the window
+   * being looked at selected again: tmux gives a window to the client that used it last, and
+   * typing through `send-keys` does not count as use (3.2a–3.5a, sizes-*.txt). Lasts until
+   * somebody makes the window bigger again.
+   */
+  fitHere(): void {
+    const active = this.activeWindow();
+    if (!this.attached || this.ended || this.size === null || active === undefined) {
+      return;
+    }
+    this.fitting = 'asked';
+    this.sentSize = null;
+    this.settleSize();
+    this.send(selectWindowCommand(active.id));
   }
 
   selectWindow(windowId: string): void {
@@ -346,9 +429,33 @@ export class Attachment {
         this.list();
         return;
       case 'window-add':
+        if (this.yielding && this.canIgnore === true) {
+          // tmux 3.2 starts a window at the size of the client that made it, flag or not, and
+          // sizes it properly the next time any client says how big it is.
+          this.sentSize = null;
+          this.sendSize();
+        }
+        this.list();
+        return;
       case 'layout-change':
+        if (this.fitting !== 'no' && this.size !== null && this.windows.get(event.windowId)?.active === true) {
+          if (event.width <= this.size.columns && event.height <= this.size.rows) {
+            this.fitting = 'held';
+          } else if (this.fitting === 'held') {
+            this.fitting = 'no';
+          }
+        }
+        this.list();
+        // Our own size coming back says nothing new; any other size is somebody else's.
+        if (this.yielding || this.size?.columns !== event.width || this.size.rows !== event.height) {
+          this.refreshClients();
+        }
+        return;
       case 'window-pane-changed':
         this.list();
+        return;
+      case 'clients-changed':
+        this.refreshClients();
         return;
       case 'session-window-changed':
         if (event.sessionId === this.sessionId) {
@@ -384,9 +491,7 @@ export class Attachment {
         return;
       }
       this.attached = true;
-      if (this.size !== null) {
-        this.send(refreshClientSize(this.size.columns, this.size.rows));
-      }
+      this.refreshClients();
       this.list();
       return;
     }
@@ -394,6 +499,100 @@ export class Attachment {
       return;
     }
     this.replies.shift()?.(ok, lines);
+  }
+
+  /**
+   * Asks who else is on the session, then settles the size. Asked BEFORE this client's size is
+   * first sent: a control client that never sent one is not counted, so a small window joining
+   * a big one never shrinks it, not even for a moment. Coalesced like `list`.
+   */
+  private refreshClients(): void {
+    if (!this.attached || this.ended || this.size === null) {
+      return;
+    }
+    if (this.clientsAsking) {
+      this.clientsAgain = true;
+      return;
+    }
+    this.clientsAsking = true;
+    let own: string[] = [];
+    const handlers: ReplyHandler[] = [
+      (ok, lines) => {
+        own = ok ? lines : [];
+      },
+      (ok, lines) => {
+        this.clientsAsking = false;
+        // Refused: as if alone, which is how every client behaved before this rule.
+        this.others = ok && own.length === 1 ? parseOtherClients(own, lines) : [];
+        this.settleSize();
+        if (this.clientsAgain) {
+          this.clientsAgain = false;
+          this.refreshClients();
+        }
+      },
+    ];
+    if (handlers.length !== SESSION_CLIENTS_REPLIES) {
+      throw new Error('client reply handlers out of step with sessionClients');
+    }
+    this.send(sessionClients(this.sessionId), ...handlers);
+  }
+
+  /** Counts for the size, or gives way to a bigger client (DESIGN §3, "One session, two windows"). */
+  private settleSize(): void {
+    const { size, others } = this;
+    if (!this.attached || this.ended || size === null || others === null) {
+      return;
+    }
+    const bigger = others.some((other) => isBigger(other, size));
+    if (bigger && this.fitting === 'no') {
+      if (!this.yielding) {
+        this.yielding = true;
+        this.sentSize = null;
+        this.send(refreshIgnoreSize(true), (ok) => {
+          this.canIgnore = ok;
+          if (!this.yielding) {
+            return;
+          }
+          if (ok) {
+            this.sendSize();
+          } else {
+            this.recheck ??= setInterval(() => this.refreshClients(), RECHECK_CLIENTS_MS);
+          }
+        });
+      } else if (this.canIgnore === true) {
+        this.sendSize();
+      }
+    } else {
+      if (this.yielding) {
+        this.yielding = false;
+        this.stopRechecking();
+        this.sentSize = null;
+        if (this.canIgnore !== false) {
+          this.send(refreshIgnoreSize(false));
+        }
+      }
+      this.sendSize();
+    }
+    if (bigger !== this.biggerElsewhere) {
+      this.biggerElsewhere = bigger;
+      this.emit({ kind: 'sizing', biggerElsewhere: bigger });
+    }
+  }
+
+  private sendSize(): void {
+    const { size, sentSize } = this;
+    if (size === null || (sentSize !== null && sentSize.columns === size.columns && sentSize.rows === size.rows)) {
+      return;
+    }
+    this.sentSize = size;
+    this.send(refreshClientSize(size.columns, size.rows));
+  }
+
+  private stopRechecking(): void {
+    if (this.recheck !== null) {
+      clearInterval(this.recheck);
+      this.recheck = null;
+    }
   }
 
   /** Asks for the window list, coalescing: one request in flight, at most one queued. */
@@ -544,6 +743,7 @@ export class Attachment {
       return;
     }
     this.ended = true;
+    this.stopRechecking();
     this.replies.length = 0;
     this.emit({ kind: 'ended', reason });
   }

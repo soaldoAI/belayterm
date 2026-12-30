@@ -162,6 +162,7 @@ function install(hosts: HostSummary[]): Harness {
       detach: () => Promise.resolve(),
       input: () => Promise.resolve(),
       resize: () => Promise.resolve(),
+      fitHere: () => Promise.resolve(),
       selectWindow: () => Promise.resolve(),
       newWindow: () => Promise.resolve(),
       killWindow: () => Promise.resolve(),

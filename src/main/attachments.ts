@@ -81,6 +81,8 @@ export class AttachmentRegistry {
           this.notify({ attachId, kind: 'windows', windows: event.windows });
         } else if (event.kind === 'journal') {
           this.notify({ attachId, kind: 'journal', journal: { ...event.journal } });
+        } else if (event.kind === 'sizing') {
+          this.notify({ attachId, kind: 'sizing', biggerElsewhere: event.biggerElsewhere });
         } else {
           this.links.record(attachId, event.windowId, event.data);
           this.notify({ attachId, kind: event.kind, windowId: event.windowId, data: new Uint8Array(event.data) });

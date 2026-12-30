@@ -587,6 +587,27 @@ export default async function scenario(ui) {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: screen.x, y: screen.y, deltaX: 0, deltaY: 400 });
   }
 
+  // RTM F-29. The bigger window is a real tmux client in a 220x60 terminal, which a private tmux
+  // server of its own provides, so nothing about the session under test is set to make it so.
+  console.log('A session open in a bigger window too keeps its size, scrolls here, and fits when asked');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('tmux -L e2e-outer -f /dev/null new-session -d -x 220 -y 60 "TMUX= tmux -S ${TMUX%%,*} attach -t $TMUX_PANE"');
+  await key('Enter', 'Enter', 13);
+  await until('the note about the bigger window', `document.querySelector('.bt-terminal__note--size')?.textContent.includes('also open in a bigger window') ?? false`);
+  const pane = `document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])')`;
+  await until('the terminal is wider than the window, and scrolls', `${pane}.scrollWidth > ${pane}.clientWidth && getComputedStyle(${pane}).overflowX === 'auto'`);
+  await typeText('echo size-$((40+2))');
+  await key('Enter', 'Enter', 13);
+  await until('typing still works there', `${pane}.querySelector('.xterm-rows').textContent.includes('size-42')`);
+  check('typing did not shrink it', await js(`document.querySelector('.bt-terminal__note--size') !== null && ${pane}.scrollWidth > ${pane}.clientWidth`));
+  await shot('bigger-window-elsewhere');
+  await click('.bt-terminal__fit');
+  await until('it fits this window', `document.querySelector('.bt-terminal__note--size') === null && ${pane}.scrollWidth <= ${pane}.clientWidth + 1`);
+  await shot('fitted-here');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('tmux -L e2e-outer kill-server');
+  await key('Enter', 'Enter', 13);
+
   // From here the hidden terminal panel is still in the page, with a tab and a terminal of its
   // own: count only the session's.
   console.log('+ opens a new tmux window, as a new tab');

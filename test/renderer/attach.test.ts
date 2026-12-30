@@ -79,6 +79,9 @@ vi.mock('@xterm/xterm', () => {
     loadAddon(): void {}
     open(): void {}
     attachCustomKeyEventHandler(): void {}
+    onCursorMove() {
+      return { dispose: () => undefined };
+    }
     hasSelection(): boolean {
       return false;
     }
@@ -123,6 +126,7 @@ vi.mock('@xterm/addon-fit', () => ({
 }));
 
 const { App } = await import('../../src/renderer/App');
+const { scrollToCell } = await import('../../src/renderer/components/TerminalPane');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -352,6 +356,7 @@ function install(): Harness {
       detach: record('attach.detach'),
       input: record('attach.input'),
       resize: record('attach.resize'),
+      fitHere: record('attach.fitHere'),
       selectWindow: record('attach.selectWindow'),
       newWindow: record('attach.newWindow'),
       killWindow: record('attach.killWindow'),
@@ -524,6 +529,51 @@ describe('opening a session', () => {
     await pick('build');
     await harness.resolveOpen({ ok: true, attachId: 'LATE' });
     expect(attachCalls()).toContainEqual({ method: 'attach.detach', args: ['LATE'] });
+  });
+});
+
+describe('a session a bigger window shows too (RTM F-29)', () => {
+  const big = WINDOWS.map((window) => ({ ...window, columns: 200, rows: 50 }));
+  const note = (): Element | null => container.querySelector('.bt-terminal__note--size');
+
+  async function openShared(windows: typeof WINDOWS): Promise<void> {
+    await openWork();
+    harness.attachEvent({ attachId: 'A1', kind: 'sizing', biggerElsewhere: true });
+    harness.attachEvent({ attachId: 'A1', kind: 'windows', windows });
+    await settle();
+  }
+
+  it('says why it is larger than the window and scrolls, instead of cutting the prompt off', async () => {
+    await openShared(big);
+    expect(note()?.textContent).toContain('also open in a bigger window');
+    expect(container.querySelectorAll('.bt-xterm--scrolls')).toHaveLength(1);
+  });
+
+  it('fits it to this window only when asked, naming the attachment and nothing else', async () => {
+    await openShared(big);
+    expect(harness.calls.some((call) => call.method === 'attach.fitHere')).toBe(false);
+    click(note()?.querySelector('button'));
+    expect(harness.calls.filter((call) => call.method === 'attach.fitHere')).toEqual([{ method: 'attach.fitHere', args: ['A1'] }]);
+  });
+
+  it('says nothing when the session fits, or when no bigger window shows it', async () => {
+    await openShared(WINDOWS);
+    expect(note()).toBeNull();
+    harness.attachEvent({ attachId: 'A1', kind: 'windows', windows: big });
+    await settle();
+    expect(note()).not.toBeNull();
+    harness.attachEvent({ attachId: 'A1', kind: 'sizing', biggerElsewhere: false });
+    await settle();
+    expect(note()).toBeNull();
+    expect(container.querySelector('.bt-xterm--scrolls')).toBeNull();
+  });
+
+  it('scrolls no further than it takes to show the cursor', () => {
+    const view = { scrollLeft: 0, scrollTop: 0, clientWidth: 100, clientHeight: 100 };
+    const cell = { width: 10, height: 20 };
+    expect(scrollToCell(view, cell, 3, 2)).toEqual({ left: 0, top: 0 });
+    expect(scrollToCell(view, cell, 15, 9)).toEqual({ left: 60, top: 100 });
+    expect(scrollToCell({ ...view, scrollLeft: 60, scrollTop: 100 }, cell, 2, 1)).toEqual({ left: 20, top: 20 });
   });
 });
 

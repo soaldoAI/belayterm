@@ -780,6 +780,12 @@ function handleAttachResize(event: IpcMainInvokeEvent, ...args: unknown[]): void
   attachment.resize(args[1] as number, args[2] as number);
 }
 
+function handleAttachFitHere(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:fitHere', args, 1);
+  knownAttachment('attach:fitHere', args[0]).fitHere();
+}
+
 function handleAttachSelectWindow(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
   assertArgumentCount('attach:selectWindow', args, 2);
@@ -1272,6 +1278,7 @@ const INVOKE_HANDLERS = {
   'attach:detach': handleAttachDetach,
   'attach:input': handleAttachInput,
   'attach:resize': handleAttachResize,
+  'attach:fitHere': handleAttachFitHere,
   'attach:selectWindow': handleAttachSelectWindow,
   'attach:newWindow': handleAttachNewWindow,
   'attach:killWindow': handleAttachKillWindow,
