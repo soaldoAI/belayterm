@@ -33,6 +33,8 @@ interface SessionHeaderProps {
   renameRequest?: number;
   /** Opens "While you were away" for this session (RTM F-48); absent where not offered. */
   onWhileAway?: (() => void) | undefined;
+  /** Opens Send a secret (RTM F-92) for this session's project; absent where not offered. */
+  onSendSecret?: (() => void) | undefined;
 }
 
 export function SessionHeader({
@@ -45,6 +47,7 @@ export function SessionHeader({
   onRenameSession,
   renameRequest = 0,
   onWhileAway,
+  onSendSecret,
 }: SessionHeaderProps): JSX.Element {
   const [renaming, setRenaming] = useState(false);
   useEffect(() => {
@@ -98,6 +101,16 @@ export function SessionHeader({
                 onClick={onWhileAway}
               >
                 While you were away
+              </button>
+            )}
+            {onSendSecret === undefined ? null : (
+              <button
+                type="button"
+                className="bt-button bt-button--quiet bt-session-header__secret"
+                title="Put a copied key or password in this project's .env file, without showing it to an agent."
+                onClick={onSendSecret}
+              >
+                Send a secret
               </button>
             )}
             {journal === null ? null : (

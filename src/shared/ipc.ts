@@ -320,6 +320,16 @@ export const IPC_CHANNELS = [
   'tasks:prepare',
   'tasks:start',
   'tasks:forget',
+  /*
+   * Send a secret (RTM F-92). The value never crosses this boundary, in either direction:
+   * `take` carries nothing and has main read the clipboard, and answers with names and a
+   * length. `prepare` looks at the server and changes nothing. `send` takes the id of the plan
+   * main holds. `drop` forgets what was taken.
+   */
+  'secrets:take',
+  'secrets:prepare',
+  'secrets:send',
+  'secrets:drop',
 ] as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[number];
@@ -1033,6 +1043,82 @@ export interface TaskList {
   last: TaskChoices | null;
 }
 
+/** What `secrets:take` found on the clipboard. Main keeps it; this says only what it looks like. */
+export interface SecretDraft {
+  id: string;
+  /** The names in a copied NAME=value list; empty for a lone value, which the user names. */
+  names: string[];
+  /** How long a lone value is, so the user can tell they copied the right thing; else null. */
+  length: number | null;
+}
+
+export type SecretTakeProblem =
+  | 'empty'
+  | 'too-big'
+  /** Several lines, and not every one is NAME=value. A private key is one such text. */
+  | 'not-a-list'
+  | 'repeated'
+  /** Characters that do not show, which would make it a wrong key. */
+  | 'hidden'
+  /** Quotes or backslashes that programs reading a .env would not agree on. */
+  | 'quotes';
+
+export type SecretTakeResult = { ok: true; draft: SecretDraft } | { ok: false; problem: SecretTakeProblem };
+
+export interface SecretRequest {
+  draftId: string;
+  hostId: string;
+  /** `~`, `~/…` or absolute. */
+  folder: string;
+  /** For a lone value; empty when the copied list has names of its own. */
+  name: string;
+}
+
+/** What Send would do. */
+export interface SecretPlan {
+  id: string;
+  names: string[];
+  /** Those already in the file, whose present value would be lost. */
+  replaces: string[];
+  /** The `.env` file, `~` for the home folder. */
+  file: string;
+  isNew: boolean;
+  /** git ignores the file, or the folder is in no git project. Anything else is a problem. */
+  git: 'ignored' | 'none';
+  /** Others on the server can read the file now; after Send only the user can. */
+  wasOpen: boolean;
+}
+
+export type SecretProblem =
+  | 'not-connected'
+  | 'connection-lost'
+  /** What was taken, or the plan, is no longer held. */
+  | 'expired'
+  | 'no-such-folder'
+  | 'not-ignored'
+  | 'tracked'
+  | 'git-unsure'
+  | 'not-a-file'
+  | 'no-access'
+  | 'unreadable'
+  /** A name appeared in the file since the plan was made. Nothing was saved. */
+  | 'changed'
+  /** The plan replaces something and the user has not said yes to that. */
+  | 'would-replace'
+  | 'failed';
+
+export type SecretPrepareResult = { ok: true; plan: SecretPlan } | { ok: false; problem: SecretProblem };
+
+/** `line` is for the agent: names and the file, nothing else. */
+export type SecretSendResult =
+  | {
+      ok: true;
+      line: string;
+      /** The clipboard still held what was taken, so it now holds `line` instead. */
+      cleared: boolean;
+    }
+  | { ok: false; problem: SecretProblem };
+
 export type ApprovalChoice = 'approve' | 'deny';
 
 /**
@@ -1351,6 +1437,13 @@ export interface BelaytermApi {
     prepare(request: TaskRequest): Promise<TaskPrepareResult>;
     start(planId: string): Promise<TaskStartResult>;
     forget(taskId: string): Promise<TaskList>;
+  };
+  /** Send a secret (RTM F-92). No way to hand a value over, and none to read one back. */
+  secrets: {
+    take(): Promise<SecretTakeResult>;
+    prepare(request: SecretRequest): Promise<SecretPrepareResult>;
+    send(planId: string, replace: boolean): Promise<SecretSendResult>;
+    drop(): Promise<void>;
   };
 }
 

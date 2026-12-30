@@ -67,6 +67,10 @@ import {
   SESSION_MENU_KEYS,
   type UpdateState,
   HOST_SORTS,
+  type SecretPrepareResult,
+  type SecretRequest,
+  type SecretSendResult,
+  type SecretTakeResult,
   TASK_AGENTS,
   type TaskList,
   type TaskPrepareResult,
@@ -90,6 +94,7 @@ import { isSessionId, isWindowId } from '../tmux/control.js';
 import { noApprovals, type ApprovalControl } from '../agents/approvals.js';
 import { isTaskAgent } from '../agents/task-store.js';
 import { noTasks, type TaskControl } from '../agents/tasks.js';
+import { noSecrets, type SecretControl } from '../secrets/send-secret.js';
 import { isTerminalSize } from '../tmux/control-commands.js';
 import { getAppInfo } from '../app-info.js';
 import { resolveClose } from '../close-guard.js';
@@ -97,7 +102,7 @@ import { APP_ORIGIN } from '../app-protocol.js';
 import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
-import { parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { ENV_NAME, parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
 import { readPictureHeader } from '../dropped-image.js';
 import { parseExternalUrl } from '../external-url.js';
 import { LocalTerminals } from '../local-terminals.js';
@@ -766,10 +771,14 @@ function taskRequestArgument(value: unknown): TaskRequest {
   return { hostId: id, folder: place, agent, brief: tidied, title, ownBranch };
 }
 
-/** 16 random bytes, base64url: what tasks.ts hands out for a plan and for a task. */
+/** 16 random bytes, base64url: what main hands out for a plan, a task and a copied secret. */
+function isHandedOutId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value);
+}
+
 function taskIdArgument(channel: IpcChannel, args: readonly unknown[]): string {
   assertArgumentCount(channel, args, 1);
-  if (typeof args[0] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(args[0])) {
+  if (!isHandedOutId(args[0])) {
     throw new Error(`IPC rejected: ${channel} expects an id belayterm handed out`);
   }
   return args[0];
@@ -795,6 +804,69 @@ async function handleTasksStart(event: IpcMainInvokeEvent, ...args: unknown[]): 
 function handleTasksForget(event: IpcMainInvokeEvent, ...args: unknown[]): TaskList {
   assertTrustedSender(event);
   return taskControl.forget(taskIdArgument('tasks:forget', args));
+}
+
+/*
+ * Send a secret (RTM F-92). No channel carries a value: see secrets/send-secret.ts. A refusal
+ * names the field, never what was in it.
+ */
+let secretControl: SecretControl = noSecrets();
+
+const SECRET_REQUEST_KEYS = ['draftId', 'hostId', 'folder', 'name'] as const;
+
+function secretRequestArgument(value: unknown): SecretRequest {
+  const refuse = (what: string): Error => new Error(`IPC rejected: secrets:prepare expects ${what}`);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw refuse('one request object');
+  }
+  const keys = Object.keys(value);
+  if (keys.length !== SECRET_REQUEST_KEYS.length || !SECRET_REQUEST_KEYS.every((key) => keys.includes(key))) {
+    throw refuse(`exactly ${SECRET_REQUEST_KEYS.join(', ')}`);
+  }
+  const { draftId, hostId, folder, name } = value as Record<string, unknown>;
+  if (!isHandedOutId(draftId)) {
+    throw refuse('an id belayterm handed out');
+  }
+  const id = parseHostId(hostId);
+  if (id === null || !hostService().knows(id)) {
+    throw refuse('the id of a host returned by hosts:list');
+  }
+  const place = parseSessionFolder(folder);
+  if (place === null) {
+    throw refuse('a folder: ~, ~/… or absolute, on one line');
+  }
+  if (typeof name !== 'string' || (name !== '' && !ENV_NAME.test(name))) {
+    throw refuse('a variable name, or an empty one');
+  }
+  return { draftId, hostId: id, folder: place, name };
+}
+
+async function handleSecretsTake(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SecretTakeResult> {
+  assertTrustedSender(event);
+  assertNoArguments('secrets:take', args);
+  return secretControl.take();
+}
+
+async function handleSecretsPrepare(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SecretPrepareResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('secrets:prepare', args, 1);
+  return secretControl.prepare(secretRequestArgument(args[0]));
+}
+
+async function handleSecretsSend(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SecretSendResult> {
+  assertTrustedSender(event);
+  assertArgumentCount('secrets:send', args, 2);
+  const [planId, replace] = args;
+  if (!isHandedOutId(planId) || typeof replace !== 'boolean') {
+    throw new Error('IPC rejected: secrets:send expects an id belayterm handed out and a boolean');
+  }
+  return secretControl.send(planId, replace);
+}
+
+function handleSecretsDrop(event: IpcMainInvokeEvent, ...args: unknown[]): void {
+  assertTrustedSender(event);
+  assertNoArguments('secrets:drop', args);
+  secretControl.drop();
 }
 
 let localTerminals: LocalTerminals = new LocalTerminals(() => undefined, () => null);
@@ -1430,6 +1502,10 @@ const INVOKE_HANDLERS = {
   'tasks:prepare': handleTasksPrepare,
   'tasks:start': handleTasksStart,
   'tasks:forget': handleTasksForget,
+  'secrets:take': handleSecretsTake,
+  'secrets:prepare': handleSecretsPrepare,
+  'secrets:send': handleSecretsSend,
+  'secrets:drop': handleSecretsDrop,
 } satisfies Partial<Record<IpcChannel, InvokeHandler>>;
 
 const SEND_HANDLERS = {
@@ -1477,10 +1553,12 @@ export function registerIpcHandlers(
   folderLayouts: FolderLayoutControl = memoryFolderLayouts(),
   meter: MeterControl = memoryMeter(),
   tasks: TaskControl = noTasks(),
+  secrets: SecretControl = noSecrets(),
 ): void {
   meterControl = meter;
   folderLayoutControl = folderLayouts;
   taskControl = tasks;
+  secretControl = secrets;
   droppedToPng = dropToPng;
   approvalControl = approvals;
   attentionControl = attention;

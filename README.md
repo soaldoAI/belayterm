@@ -459,6 +459,9 @@ Passwords are not supported — keys through an agent only.
 
 - **No stored secrets.** It uses your SSH agent. It never writes a key, passphrase or password
   to disk or to a log. Passwords are not supported at all.
+- **Send a secret** puts a key you copied into a project's `.env` on your server, so it need not go
+  through an AI agent's chat. It goes over SSH, is never saved or logged by belayterm, and is refused
+  where git would commit it.
 - **Host keys are verified** against your `known_hosts`. Changed, revoked and unknown keys
   all block the connection. An unknown key is added only after you check its fingerprint in a
   system dialog and click **Trust and connect**; a changed one is never offered.

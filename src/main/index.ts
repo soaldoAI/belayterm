@@ -35,6 +35,7 @@ import { AgentBridge, type Keychain } from "./agent-bridge/bridge.js";
 import { createApprovals } from "./agents/approvals.js";
 import { taskStore } from "./agents/task-store.js";
 import { createTasks } from "./agents/tasks.js";
+import { createSendSecret } from "./secrets/send-secret.js";
 import { connectAgent, nodeConnectDeps } from "./agent-bridge/connect.js";
 import { AiService } from "./ai/ai-service.js";
 import { createClaudeClient } from "./ai/anthropic.js";
@@ -1075,6 +1076,11 @@ void app.whenReady().then(() => {
       usage: () => systemMeter.read(),
     },
     createTasks(hostService, taskStore(() => app.getPath("userData"))),
+    // RTM F-92: main reads the copied value itself; the page is never given it.
+    createSendSecret(hostService, {
+      read: () => clipboard.readText(),
+      write: (text) => clipboard.writeText(text),
+    }),
   );
   // Before the window, so it is never painted in the wrong scheme first.
   nativeTheme.themeSource = loadAppearance(app.getPath("userData"));

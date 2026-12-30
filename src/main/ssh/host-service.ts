@@ -63,6 +63,11 @@ import {
   taskStartCommand,
   taskStartInput,
   type TaskStart,
+  envCheckCommand,
+  envCheckInput,
+  type EnvLine,
+  envSaveCommand,
+  envSaveInput,
   sessionRenameCommand,
   type SessionName,
 } from '../tmux/commands.js';
@@ -96,8 +101,9 @@ import {
   type UnknownHostKey,
 } from './transport.js';
 
-/** A task command's raw answer, read in agents/tasks.ts, or why there is none. */
-export type TaskCommandOutcome = { ok: true; result: RemoteResult } | { ok: false; problem: SessionProblem };
+/** A command's raw answer, read by whoever asked for it, or why there is none. */
+export type RemoteOutcome = { ok: true; result: RemoteResult } | { ok: false; problem: SessionProblem };
+export type TaskCommandOutcome = RemoteOutcome;
 
 export interface HostService {
   list(): Promise<HostList>;
@@ -130,6 +136,10 @@ export interface HostService {
   checkTask(id: string, name: SessionName, agent: TaskAgent, folder: SessionFolder): Promise<TaskCommandOutcome>;
   /** Agent tasks: runs the one start script (tmux/commands.ts). Never connects. */
   startTask(id: string, start: TaskStart): Promise<TaskCommandOutcome>;
+  /** Send a secret: is `.env` in this folder safe to write, and which names are in it. Never connects; changes nothing. */
+  checkEnvFile(id: string, folder: SessionFolder, names: readonly string[]): Promise<RemoteOutcome>;
+  /** Send a secret: saves the lines, on stdin only (tmux/commands.ts). Never connects. */
+  saveEnvFile(id: string, folder: SessionFolder, lines: readonly EnvLine[]): Promise<RemoteOutcome>;
   /**
    * Starts a tmux control-mode client for one session over the host's EXISTING connection
    * (phase 4). Never connects. `sessionId` must be a tmux id (`$3`); the command is
@@ -433,6 +443,8 @@ const FOLDER_SESSION_TIMEOUT_MS = 30_000;
 const TASK_CHECK_TIMEOUT_MS = 30_000;
 /** Checking out a large project into its own folder takes a while. */
 const TASK_START_TIMEOUT_MS = 180_000;
+/** One small file, read or written; generous for a slow link. */
+const ENV_TIMEOUT_MS = 30_000;
 
 /**
  * The path the host printed for a pasted picture: absolute, ending in the name main made, and
@@ -738,6 +750,28 @@ export function createHostService(options: HostServiceOptions = {}): HostService
       }
       try {
         return { ok: true, result: await connection.runWithInput(taskStartCommand(start.name), taskStartInput(start), TASK_START_TIMEOUT_MS) };
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
+    },
+    async checkEnvFile(id, folder, names) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, result: await connection.runWithInput(envCheckCommand(), envCheckInput(folder, names), ENV_TIMEOUT_MS) };
+      } catch (error) {
+        return { ok: false, problem: problemOf(error) };
+      }
+    },
+    async saveEnvFile(id, folder, lines) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return { ok: false, problem: 'not-connected' };
+      }
+      try {
+        return { ok: true, result: await connection.runWithInput(envSaveCommand(), envSaveInput(folder, lines), ENV_TIMEOUT_MS) };
       } catch (error) {
         return { ok: false, problem: problemOf(error) };
       }

@@ -55,6 +55,10 @@ type TaskList = import('../shared/ipc.js').TaskList;
 type TaskPrepareResult = import('../shared/ipc.js').TaskPrepareResult;
 type TaskRequest = import('../shared/ipc.js').TaskRequest;
 type TaskStartResult = import('../shared/ipc.js').TaskStartResult;
+type SecretTakeResult = import('../shared/ipc.js').SecretTakeResult;
+type SecretRequest = import('../shared/ipc.js').SecretRequest;
+type SecretPrepareResult = import('../shared/ipc.js').SecretPrepareResult;
+type SecretSendResult = import('../shared/ipc.js').SecretSendResult;
 type ApprovalReadResult = import('../shared/ipc.js').ApprovalReadResult;
 type ApprovalAnswerResult = import('../shared/ipc.js').ApprovalAnswerResult;
 type ApprovalChoice = import('../shared/ipc.js').ApprovalChoice;
@@ -340,6 +344,13 @@ const api: BelaytermApi = {
     prepare: (request: TaskRequest) => invoke('tasks:prepare', request) as Promise<TaskPrepareResult>,
     start: (planId: string) => invoke('tasks:start', planId) as Promise<TaskStartResult>,
     forget: (taskId: string) => invoke('tasks:forget', taskId) as Promise<TaskList>,
+  },
+  // Names, a folder and ids. The value stays in main, which reads it off the clipboard itself.
+  secrets: {
+    take: () => invoke('secrets:take') as Promise<SecretTakeResult>,
+    prepare: (request: SecretRequest) => invoke('secrets:prepare', request) as Promise<SecretPrepareResult>,
+    send: (planId: string, replace: boolean) => invoke('secrets:send', planId, replace) as Promise<SecretSendResult>,
+    drop: () => invoke('secrets:drop') as Promise<void>,
   },
   local: {
     open: (columns: number, rows: number) => invoke('local:open', columns, rows) as Promise<LocalOpenResult>,

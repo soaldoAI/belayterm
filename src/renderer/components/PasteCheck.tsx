@@ -12,9 +12,11 @@ interface PasteCheckProps {
   toAgent?: boolean;
   onPaste: (text: string) => void;
   onCancel: () => void;
+  /** Send a secret (RTM F-92) instead; absent where it is not offered. */
+  onSendSafely?: (() => void) | undefined;
 }
 
-export function PasteCheck({ text, toAgent = false, onPaste, onCancel }: PasteCheckProps): JSX.Element {
+export function PasteCheck({ text, toAgent = false, onPaste, onCancel, onSendSafely }: PasteCheckProps): JSX.Element {
   const [value, setValue] = useState(text);
   // A password is pasted where nothing echoes; whoever is beside the screen need not see it.
   // Null until the user chooses. A secret hides by itself, also when belayterm notices only
@@ -59,8 +61,10 @@ export function PasteCheck({ text, toAgent = false, onPaste, onCancel }: PasteCh
       {secret !== null ? (
         <p className="bt-pastecheck__secret" role="alert">
           Nothing has been pasted yet. In an AI agent’s chat it stays in the agent’s history on the server and is sent to
-          the company behind it. Safer: put it in the project’s .env file yourself, from an ordinary terminal, and tell the
-          agent only its name.
+          the company behind it.{' '}
+          {onSendSafely === undefined
+            ? 'Safer: put it in the project’s .env file yourself, from an ordinary terminal, and tell the agent only its name.'
+            : 'Safer: put it in the project’s .env file, and tell the agent only its name.'}
         </p>
       ) : null}
       <textarea
@@ -86,6 +90,11 @@ export function PasteCheck({ text, toAgent = false, onPaste, onCancel }: PasteCh
         <button ref={cancel} type="button" className="bt-button" onClick={onCancel}>
           Cancel
         </button>
+        {secret !== null && onSendSafely !== undefined ? (
+          <button type="button" className="bt-button bt-button--primary bt-pastecheck__safely" onClick={onSendSafely}>
+            Send it safely instead…
+          </button>
+        ) : null}
         <button type="button" className={secret === null ? 'bt-button bt-button--primary' : 'bt-button'} onClick={() => onPaste(value)} disabled={value === ''}>
           {secret === null ? 'Paste' : 'Paste anyway'}
         </button>

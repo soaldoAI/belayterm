@@ -48,7 +48,7 @@ import {
   getEditableHost,
   adoptHost,
   getAi,
-  answerApproval, forgetTask, getTasks, prepareTask, startTask,
+  answerApproval, canSendSecrets, dropSecret, forgetTask, getTasks, prepareSecret, prepareTask, sendSecret, startTask, takeSecret,
   readApproval,
 } from './api/bridge';
 import { useAppInfo } from './api/useAppInfo';
@@ -68,10 +68,12 @@ import { AwayDialog } from './components/AwayDialog';
 import { AttentionPanel } from './components/AttentionPanel';
 import type { ApprovalCalls } from './components/ApprovalCard';
 import { AgentTasksPanel, type TaskCalls } from './components/AgentTasksPanel';
+import { SendSecretDialog, type SecretCalls } from './components/SendSecretDialog';
 import { taskCards, type TaskCard } from './tasks';
 
 /** One object for the app's life, so a card does not read its window again on every render. */
 const APPROVAL_CALLS: ApprovalCalls = { read: readApproval, answer: answerApproval };
+const SECRET_CALLS: SecretCalls = { take: takeSecret, prepare: prepareSecret, send: sendSecret, drop: dropSecret };
 const TASK_CALLS: TaskCalls = { prepare: prepareTask, start: startTask };
 import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem } from './attention';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
@@ -107,6 +109,8 @@ type DialogState =
   | { kind: 'attention' }
   /** Agent tasks (RTM F-70): the board, or the Start box when there are none yet. */
   | { kind: 'tasks' }
+  /** Send a secret (RTM F-92); `takeNow` when it opened from the warning on a paste. */
+  | { kind: 'secret'; takeNow: boolean }
   /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
   | { kind: 'guide'; section?: string }
   /** RTM F-12b: from Settings; back to Settings when done. */
@@ -1182,6 +1186,11 @@ export function App(): JSX.Element {
               ? undefined
               : () => setAway({ hostId: attached.host.id, sessionId: attached.session.id, sessionName: attached.session.name })
           }
+          onSendSecret={
+            attached === null || attached.host.state !== 'connected' || !canSendSecrets()
+              ? undefined
+              : () => setDialog({ kind: 'secret', takeNow: false })
+          }
           renameRequest={renameRequest}
           onRenameSession={
             attached === null ? undefined : (name) => renameSessionOn(attached.host, attached.session, name)
@@ -1238,6 +1247,7 @@ export function App(): JSX.Element {
           }}
           pasteCheck={pasteCheck}
           toAgent={windowStatuses.some((entry) => entry.windowId === activeWindow?.id && entry.agent === true)}
+          onSendSafely={canSendSecrets() ? () => setDialog({ kind: 'secret', takeNow: true }) : undefined}
           onOpenLink={(url) =>
             live?.attachId !== null && live?.attachId !== undefined ? openLink(live.attachId, url) : Promise.resolve('refused' as const)
           }
@@ -1306,6 +1316,16 @@ export function App(): JSX.Element {
               if (next !== null) setTaskList(next);
             })
           }
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'secret' ? (
+        <SendSecretDialog
+          hosts={hosts}
+          currentHostId={attachment?.hostId ?? null}
+          currentFolder={attached?.session.folder ?? null}
+          takeNow={dialog.takeNow}
+          calls={SECRET_CALLS}
           onClose={() => setDialog(null)}
         />
       ) : null}

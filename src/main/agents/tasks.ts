@@ -74,7 +74,7 @@ export interface TaskCheck {
  * A path the server named and main is about to show, then send back. One with characters that
  * do not show, or that change how the rest reads, is refused: the user could not check it.
  */
-function plainPath(value: string): SessionFolder | null {
+export function plainPath(value: string): SessionFolder | null {
   return value.startsWith('/') && !/\p{Cf}/u.test(value) ? parseSessionFolder(value) : null;
 }
 

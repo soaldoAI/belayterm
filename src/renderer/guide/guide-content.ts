@@ -197,6 +197,18 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     ],
   },
   {
+    id: 'send-secret',
+    title: 'Send a secret: keys and passwords for your project',
+    keywords: ['api key', 'password', 'token', 'env', '.env', 'credentials', 'clipboard', 'paste'],
+    blocks: [
+      p('When your code needs a key or password, do not paste it into an agent’s chat. Copy it, open a session of the project, press Send a secret at the top, then Paste. belayterm puts it in the project’s .env file on the server, and your agent only needs its name.'),
+      p('You can paste one key and give it a name such as STRIPE_KEY, or copy a whole list of NAME=value lines. The value is never shown. Before you press Send, belayterm shows which file it goes in. If a name is already there, you are asked before it is replaced.'),
+      p('In a git project, belayterm sends only when git ignores the .env file, so a key cannot end up in a commit. If it is not ignored, add a line that says .env to the project’s .gitignore file. Only your login on the server can read the file afterwards.'),
+      p('belayterm does not keep the secret. After sending, it takes it off your clipboard and puts a line for your agent there, with the name only. A clipboard history, such as the one in Windows, may still have it.'),
+      p('An agent that runs as you on that server can still read the file. Use test keys while developing, and keep live ones where no agent runs. Some programs read a $ in a .env value as the start of another name; if a password with a $ does not work, that is the first thing to look at.'),
+    ],
+  },
+  {
     id: 'journal',
     title: 'Journal: a record of what happened',
     keywords: ['log', 'record', 'history', 'output', 'save output', 'pipe-pane', 'what does journal do'],
