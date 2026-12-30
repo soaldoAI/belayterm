@@ -45,6 +45,7 @@ import {
   ATTENTION_SWITCHES,
   type AttentionSettings,
   type AttentionSwitch,
+  type SystemUsage,
   type BridgeAgent,
   type BridgeConnectResult,
   type BridgeCopy,
@@ -987,6 +988,45 @@ function handleSetAttention(event: IpcMainInvokeEvent, ...args: unknown[]): Atte
   return attentionControl.set(which as AttentionSwitch, on);
 }
 
+/** The meter of this computer's CPU and memory (RTM F-27g), and whether it is shown. */
+export interface MeterControl {
+  get(): boolean;
+  set(on: boolean): boolean;
+  usage(): SystemUsage;
+}
+
+function memoryMeter(): MeterControl {
+  let shown = true;
+  return {
+    get: () => shown,
+    set: (on) => (shown = on),
+    usage: () => ({ cpuPercent: null, memoryUsedKb: 0, memoryTotalKb: 0 }),
+  };
+}
+
+let meterControl: MeterControl = memoryMeter();
+
+function handleGetSystemMeter(event: IpcMainInvokeEvent, ...args: unknown[]): boolean {
+  assertTrustedSender(event);
+  assertNoArguments('settings:getSystemMeter', args);
+  return meterControl.get();
+}
+
+function handleSetSystemMeter(event: IpcMainInvokeEvent, ...args: unknown[]): boolean {
+  assertTrustedSender(event);
+  assertArgumentCount('settings:setSystemMeter', args, 1);
+  if (typeof args[0] !== 'boolean') {
+    throw new Error('IPC rejected: settings:setSystemMeter expects true or false');
+  }
+  return meterControl.set(args[0]);
+}
+
+function handleGetSystemUsage(event: IpcMainInvokeEvent, ...args: unknown[]): SystemUsage | null {
+  assertTrustedSender(event);
+  assertNoArguments('settings:getSystemUsage', args);
+  return meterControl.get() ? meterControl.usage() : null;
+}
+
 /** One of two words. The URL is built in main (update-check.ts); none crosses from the page. */
 function handleOpenUpdate(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
@@ -1256,6 +1296,9 @@ const INVOKE_HANDLERS = {
   'settings:setUpdateCheck': handleSetUpdateCheck,
   'settings:getAttention': handleGetAttention,
   'settings:setAttention': handleSetAttention,
+  'settings:getSystemMeter': handleGetSystemMeter,
+  'settings:setSystemMeter': handleSetSystemMeter,
+  'settings:getSystemUsage': handleGetSystemUsage,
   'bridge:get': handleBridgeGet,
   'bridge:set': handleBridgeSet,
   'bridge:copy': handleBridgeCopy,
@@ -1342,7 +1385,9 @@ export function registerIpcHandlers(
   approvals: ApprovalControl = noApprovals(),
   dropToPng: (bytes: Buffer) => Buffer | null = () => null,
   folderLayouts: FolderLayoutControl = memoryFolderLayouts(),
+  meter: MeterControl = memoryMeter(),
 ): void {
+  meterControl = meter;
   folderLayoutControl = folderLayouts;
   droppedToPng = dropToPng;
   approvalControl = approvals;

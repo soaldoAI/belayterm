@@ -92,6 +92,10 @@ export const EXPECTED_CHANNELS = [
   // Needs attention (owner 2026-12-27): one of two words and a boolean.
   'settings:getAttention',
   'settings:setAttention',
+  // The CPU and memory meter (RTM F-27g): nothing in but one boolean, three numbers out.
+  'settings:getSystemMeter',
+  'settings:setSystemMeter',
+  'settings:getSystemUsage',
   'bridge:get',
   'bridge:set',
   'bridge:copy',
@@ -270,7 +274,7 @@ export const EXPECTED_HOSTS_KEYS = [
 
 export const EXPECTED_SESSIONS_KEYS = ['list', 'create', 'rename'] as const;
 
-export const EXPECTED_SETTINGS_KEYS = ['getAppearance', 'setAppearance', 'getUpdates', 'setUpdateCheck', 'openUpdate', 'checkUpdates', 'getAttention', 'setAttention'] as const;
+export const EXPECTED_SETTINGS_KEYS = ['getAppearance', 'setAppearance', 'getUpdates', 'setUpdateCheck', 'openUpdate', 'checkUpdates', 'getAttention', 'setAttention', 'getSystemMeter', 'setSystemMeter', 'getSystemUsage'] as const;
 
 /** Every field that crosses about a tmux session. Same reasoning as the host summary below. */
 export const EXPECTED_SESSION_SUMMARY_KEYS = [

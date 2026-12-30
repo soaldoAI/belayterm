@@ -156,6 +156,8 @@ maintained, cross-platform, auditable one.
   confirmed action.
 - **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
   Dark, Light or Same as system, in Settings.
+- **This computer's CPU and memory** at the bottom of the sidebar, so a slow laptop is not
+  mistaken for a slow server. Switch it off in Settings.
 
 - **A terminal panel that follows the host**, under the session, like Cursor's. Press Ctrl+\`
   (or Terminal in the sidebar): with a session open you get a shell on that session's host,

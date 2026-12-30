@@ -31,7 +31,9 @@ import {
   disconnectHost,
   getAppearance,
   canAddHosts,
+  getSystemMeter,
   getUpdates,
+  setSystemMeter,
   lookUpHostKey,
   askToUseDefaultKey,
   openAttachment,
@@ -347,6 +349,17 @@ export function App(): JSX.Element {
     }
   }, [panelOpen]);
   const [pasteCheck, setPasteCheck] = useState<PasteCheck>(loadPasteCheck);
+  /** Whether to show the CPU and memory meter (RTM F-27g); null until main has said. */
+  const [systemMeter, setSystemMeterShown] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void getSystemMeter().then((shown) => {
+      if (current) setSystemMeterShown(shown);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
   const resizeSidebar = useCallback((px: number | null): void => {
     setSidebarWidth(px);
     saveSidebarWidth(px);
@@ -1078,6 +1091,7 @@ export function App(): JSX.Element {
         emptyNote={hosts.length > 0 && shownHosts.length === 0 ? ALL_HIDDEN_NOTE : emptyNote(listStatus)}
         onShowAbout={() => setDialog({ kind: 'about' })}
         onShowGuide={() => setDialog({ kind: 'guide' })}
+        systemMeter={systemMeter === true}
         onShowSettings={() => setDialog({ kind: 'settings' })}
         onAddHost={() => setDialog({ kind: 'add-host' })}
         canAdd={canAddHosts()}
@@ -1309,6 +1323,12 @@ export function App(): JSX.Element {
               reload();
             }
             return result;
+          }}
+          systemMeter={systemMeter}
+          onSetSystemMeter={(on) => {
+            void setSystemMeter(on).then((shown) => {
+              if (shown !== null) setSystemMeterShown(shown);
+            });
           }}
           pasteCheck={pasteCheck}
           onSetPasteCheck={(check) => {
