@@ -116,6 +116,8 @@ export const EXPECTED_CHANNELS = [
   'attach:detach',
   'attach:input',
   'attach:resize',
+  // F-29: the attachId alone.
+  'attach:fitHere',
   'attach:selectWindow',
   'attach:newWindow',
   'attach:killWindow',
@@ -229,6 +231,7 @@ export const EXPECTED_ATTACH_KEYS = [
   'detach',
   'input',
   'resize',
+  'fitHere',
   'selectWindow',
   'newWindow',
   'killWindow',

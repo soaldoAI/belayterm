@@ -292,6 +292,7 @@ const api: BelaytermApi = {
       invoke('attach:input', attachId, windowId, data) as Promise<void>,
     resize: (attachId: string, columns: number, rows: number) =>
       invoke('attach:resize', attachId, columns, rows) as Promise<void>,
+    fitHere: (attachId: string) => invoke('attach:fitHere', attachId) as Promise<void>,
     selectWindow: (attachId: string, windowId: string) =>
       invoke('attach:selectWindow', attachId, windowId) as Promise<void>,
     newWindow: (attachId: string) => invoke('attach:newWindow', attachId) as Promise<void>,

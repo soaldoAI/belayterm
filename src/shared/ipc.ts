@@ -232,6 +232,11 @@ export const IPC_CHANNELS = [
   'attach:detach',
   'attach:input',
   'attach:resize',
+  /**
+   * RTM F-29. This session is open in a bigger window too, and the user wants it at this
+   * window's size. Takes the attachId alone; the size is the one `attach:resize` last gave.
+   */
+  'attach:fitHere',
   'attach:selectWindow',
   'attach:newWindow',
   'attach:killWindow',
@@ -1017,6 +1022,8 @@ export type AttachEvent =
   | { attachId: string; kind: 'reset'; windowId: string; data: Uint8Array }
   /** The session journal as tmux reports it, sent when it changes (phase 7c). */
   | { attachId: string; kind: 'journal'; journal: JournalState }
+  /** Whether a bigger client is on the session, so its windows may be larger than this one (F-29). */
+  | { attachId: string; kind: 'sizing'; biggerElsewhere: boolean }
   /** Final. Nothing arrives for this attachment afterwards. */
   | { attachId: string; kind: 'ended'; reason: AttachEndReason };
 
@@ -1187,6 +1194,8 @@ export interface BelaytermApi {
     detach(attachId: string): Promise<void>;
     input(attachId: string, windowId: string, data: string): Promise<void>;
     resize(attachId: string, columns: number, rows: number): Promise<void>;
+    /** Makes the session this window's size although a bigger one shows it too (RTM F-29). */
+    fitHere(attachId: string): Promise<void>;
     selectWindow(attachId: string, windowId: string): Promise<void>;
     newWindow(attachId: string): Promise<void>;
     /** Ends the window on the server. Only after the user chose Kill. */

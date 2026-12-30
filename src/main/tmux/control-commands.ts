@@ -75,6 +75,24 @@ export function refreshClientSize(columns: number, rows: number): ControlCommand
   return line(`refresh-client -C ${String(columns)}x${String(rows)}`);
 }
 
+/**
+ * Whether tmux leaves THIS client out when it works out how big the windows are (RTM F-29).
+ * A flag of our own client, gone when it leaves: nothing on the server or session is set.
+ * tmux 3.1 does not know `-f` and answers with an error (test/fixtures/tmux/sizes-*.txt).
+ */
+export function refreshIgnoreSize(ignore: boolean): ControlCommand {
+  return line(`refresh-client -f ${ignore ? '' : '!'}ignore-size`);
+}
+
+/** One line per client. A control client's height is empty from 3.2 on; 3.1c has no flags. */
+export const CLIENT_FORMAT = '#{client_name}|#{client_width}|#{client_height}|#{client_flags}';
+
+/** This client's own name, then every client on the session, itself included: two replies. */
+export function sessionClients(sessionId: string): ControlCommand {
+  return line(`display-message -p "#{client_name}" ; list-clients -t ${sessionTarget(sessionId)} -F "${CLIENT_FORMAT}"`);
+}
+export const SESSION_CLIENTS_REPLIES = 2;
+
 /*
  * One line per window. `#{pane_*}` here is the window's ACTIVE pane, which is the one a tab
  * shows. The name goes last because it may contain `|`.

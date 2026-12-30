@@ -209,8 +209,8 @@ export function sendPromptKeyCommand(windowId: string, key: string): RemoteComma
  * `-C`, not iTerm2's `-CC`: `-CC` is for a client on a terminal and wraps the stream in a DCS
  * sequence; over an exec channel with no pty there is no terminal, and `-C` speaks the plain
  * line protocol (verified over pipes on tmux 3.1c–3.5a, test/fixtures/tmux/control-*.txt).
- * No `-f ignore-size`: tmux 3.1 does not know `-f`, and sizing is offered as a choice later
- * rather than forced (CLAUDE.md: offer ignore-size, never aggressive-resize).
+ * No `-f ignore-size` here: tmux 3.1 does not know `-f` and would refuse to attach. Whether
+ * this client counts for the windows' size is decided once attached (attachment.ts, F-29).
  */
 export function attachControlCommand(sessionId: string): RemoteCommand {
   if (!/^\$\d{1,9}$/.test(sessionId)) {

@@ -152,9 +152,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'tabs',
     title: 'Tabs',
-    keywords: ['window', 'tmux window', 'new tab', 'rename tab', 'close tab'],
+    keywords: ['window', 'tmux window', 'new tab', 'rename tab', 'close tab', 'size', 'small screen', 'laptop', 'shrink', 'fit', 'resize', 'two computers'],
     blocks: [
       p('Each tab is a tmux window in the open session. Press + on the tab bar, or Session → New Window, for another. Double-click a tab, right-click it, or press F2 to rename it.'),
+      p('If the session is also open in a bigger window, such as a terminal on your large screen, it keeps that size and this window scrolls instead, so opening it on a laptop does not squash it there. Press Fit to this window to make it fit here; that makes it smaller in the other window too. When the bigger window closes, the session takes this window\'s size.'),
     ],
   },
   {

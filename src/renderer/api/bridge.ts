@@ -514,6 +514,10 @@ export const attachCalls = {
     void attachApi()
       ?.resize(attachId, columns, rows)
       .catch(() => undefined),
+  fitHere: (attachId: string): void =>
+    void attachApi()
+      ?.fitHere(attachId)
+      .catch(() => undefined),
   selectWindow: (attachId: string, windowId: string): void =>
     void attachApi()
       ?.selectWindow(attachId, windowId)

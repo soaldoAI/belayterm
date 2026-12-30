@@ -1,0 +1,129 @@
+# belayterm test fixture: captured by capture-sizes.sh from debian:bullseye, do not edit by hand
+@@version
+tmux 3.1c
+@@alone commands
+display-message -p "#{client_name}" ; list-clients -t '$0' -F "#{client_name}|#{client_width}|#{client_height}|#{client_flags}"
+@@alone stream
+%begin 1798589708 250 0
+%end 1798589708 250 0
+%session-changed $0 work
+%begin 1798589708 254 1
+client-321
+%end 1798589708 254 1
+%begin 1798589708 255 1
+client-321|80|24|
+%end 1798589708 255 1
+@@terminal sizes
+big attached: @0=200x50
+small attached, no size sent: @0=200x50
+small asks not to be counted: @0=200x50
+small opens a window: @0=200x50 @1=100x30
+small selects the first window: @0=200x50 @1=200x50
+small asks to be counted: @0=80x24 @1=80x24
+small selects the window it is on: @0=80x24 @1=80x24
+big left: @0=80x24 @1=80x24
+@@terminal commands
+display-message -p "#{client_name}" ; list-clients -t '$0' -F "#{client_name}|#{client_width}|#{client_height}|#{client_flags}"
+refresh-client -f ignore-size
+display-message -p "#{client_name}" ; list-clients -t '$0' -F "#{client_name}|#{client_width}|#{client_height}|#{client_flags}"
+new-window -t '$0'
+select-window -t @0
+refresh-client -f !ignore-size
+refresh-client -C 80x24
+select-window -t @0
+@@terminal stream
+%begin 1798589710 258 0
+%end 1798589710 258 0
+%session-changed $0 work
+%begin 1798589711 264 1
+client-347
+%end 1798589711 264 1
+%begin 1798589711 265 1
+/dev/pts/1|200|51|
+client-347|80|24|
+%end 1798589711 265 1
+%begin 1798589712 266 1
+parse error: usage: refresh-client [-cDlLRSU] [-C XxY] [-F flags] [-t target-client] [adjustment]
+%error 1798589712 266 1
+%begin 1798589712 269 1
+client-347
+%end 1798589712 269 1
+%begin 1798589712 270 1
+/dev/pts/1|200|51|
+client-347|80|24|
+%end 1798589712 270 1
+%begin 1798589713 271 1
+%end 1798589713 271 1
+%session-window-changed $0 @1
+%window-add @1
+%output %1 # 
+%layout-change @1 ac9e,200x50,0,0,1 ac9e,200x50,0,0,1 *
+%begin 1798589713 277 1
+%end 1798589713 277 1
+%session-window-changed $0 @0
+%begin 1798589714 281 1
+parse error: usage: refresh-client [-cDlLRSU] [-C XxY] [-F flags] [-t target-client] [adjustment]
+%error 1798589714 281 1
+%begin 1798589714 282 1
+%end 1798589714 282 1
+%layout-change @0 b25d,80x24,0,0,0 b25d,80x24,0,0,0 *
+%layout-change @1 b25e,80x24,0,0,1 b25e,80x24,0,0,1 -
+%begin 1798589715 287 1
+%end 1798589715 287 1
+@@control sizes
+big attached: @0=200x50
+small attached, no size sent: @0=200x50
+small asks not to be counted: @0=200x50
+small opens a window: @0=200x50 @1=100x30
+small selects the first window: @0=200x50 @1=200x50
+small asks to be counted: @0=80x24 @1=80x24
+small selects the window it is on: @0=80x24 @1=80x24
+big left: @0=80x24 @1=80x24
+@@control commands
+display-message -p "#{client_name}" ; list-clients -t '$0' -F "#{client_name}|#{client_width}|#{client_height}|#{client_flags}"
+refresh-client -f ignore-size
+display-message -p "#{client_name}" ; list-clients -t '$0' -F "#{client_name}|#{client_width}|#{client_height}|#{client_flags}"
+new-window -t '$0'
+select-window -t @0
+refresh-client -f !ignore-size
+refresh-client -C 80x24
+select-window -t @0
+@@control stream
+%begin 1798589717 258 0
+%end 1798589717 258 0
+%session-changed $0 work
+%begin 1798589718 264 1
+client-417
+%end 1798589718 264 1
+%begin 1798589718 265 1
+client-410|200|50|
+client-417|80|24|
+%end 1798589718 265 1
+%begin 1798589719 266 1
+parse error: usage: refresh-client [-cDlLRSU] [-C XxY] [-F flags] [-t target-client] [adjustment]
+%error 1798589719 266 1
+%begin 1798589719 269 1
+client-417
+%end 1798589719 269 1
+%begin 1798589719 270 1
+client-410|200|50|
+client-417|80|24|
+%end 1798589719 270 1
+%begin 1798589720 271 1
+%end 1798589720 271 1
+%session-window-changed $0 @1
+%window-add @1
+%output %1 # 
+%layout-change @1 ac9e,200x50,0,0,1 ac9e,200x50,0,0,1 *
+%begin 1798589720 277 1
+%end 1798589720 277 1
+%session-window-changed $0 @0
+%begin 1798589721 281 1
+parse error: usage: refresh-client [-cDlLRSU] [-C XxY] [-F flags] [-t target-client] [adjustment]
+%error 1798589721 281 1
+%begin 1798589721 282 1
+%end 1798589721 282 1
+%layout-change @0 b25d,80x24,0,0,0 b25d,80x24,0,0,0 *
+%layout-change @1 b25e,80x24,0,0,1 b25e,80x24,0,0,1 -
+%begin 1798589722 287 1
+%end 1798589722 287 1
