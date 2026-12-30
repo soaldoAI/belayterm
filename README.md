@@ -17,7 +17,7 @@ A desktop app for people who run work, and AI coding agents, in **tmux on remote
 - **Knows what your agents are doing.** Claude Code, Codex, Aider and others: which are
   working, which finished, which failed, and which have **stopped to wait for you**. With
   optional AI, it can also summarise what happened while you were away.
-- **Security first.** It never sees your passwords or private keys, sends nothing about you
+- **Security first.** It never stores your passwords or private keys, sends nothing about you
   anywhere, and refuses to connect to a server whose identity has changed.
 - **Free and open source** (MIT), for macOS, Windows and Linux.
 
