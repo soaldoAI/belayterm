@@ -193,6 +193,15 @@ export function saveAttention(userDataDir: string, settings: { needs: boolean; d
   writePreference(userDataDir, 'attention', { needs: settings.needs, done: settings.done });
 }
 
+/** The CPU and memory meter in the sidebar (RTM F-27g): shown unless switched off. */
+export function loadSystemMeter(userDataDir: string): boolean {
+  return readPreferences(userDataDir)['systemMeter'] !== false;
+}
+
+export function saveSystemMeter(userDataDir: string, shown: boolean): void {
+  writePreference(userDataDir, 'systemMeter', shown);
+}
+
 export function loadPreference(userDataDir: string, key: string): unknown {
   return readPreferences(userDataDir)[key];
 }

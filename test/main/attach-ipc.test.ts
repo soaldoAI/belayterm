@@ -14,7 +14,7 @@ import type { AttachEvent, AttachOpenResult } from '@shared/ipc';
 
 import { fixtureEnvironment, fixtureFiles } from '../helpers/ssh-home';
 import { ownPageEvent, subFrameEvent } from '../helpers/ipc-event';
-import { controlCaptures, section } from '../helpers/tmux-fixtures';
+import { controlCaptures, replyBlocks, section, sizeCaptures } from '../helpers/tmux-fixtures';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
 
@@ -40,6 +40,9 @@ vi.mock('electron', async () => {
 
 const capture = controlCaptures().find((each) => each.version === 'tmux 3.5a')!;
 const STREAM = section(capture, 'control stream').output.split('\n');
+
+/** Real 3.5a's answer to "who is on this session?" when it is only us. */
+const ALONE = replyBlocks(section(sizeCaptures().find((each) => each.version === 'tmux 3.5a')!, 'alone stream').output).join('');
 
 interface FakeChannel {
   command: string;
@@ -127,6 +130,12 @@ async function openAttached(): Promise<{ attachId: string; channel: FakeChannel 
   return { attachId: result.attachId, channel };
 }
 
+/** Settles the replies still owed for the two tabs, then says nobody else is on the session. */
+function answerSize(channel: FakeChannel): void {
+  const owed = channel.written.slice(1, -1).join('').split(/ ; |\n/).filter((line) => line !== '').length;
+  channel.feed((replyBlocks(STREAM.join('\n'))[0] ?? '').repeat(owed) + ALONE);
+}
+
 describe('attach:open', () => {
   it('starts the fixed control-mode command for that session over the existing connection', async () => {
     const { channel } = await openAttached();
@@ -192,6 +201,8 @@ describe('the other attach channels', () => {
   it('send the size, select, open and kill windows with the fixed commands', async () => {
     const { attachId, channel } = await openAttached();
     call('attach:resize', attachId, 120, 40);
+    // The size waits for tmux to say who else is on the session (F-29): nobody, here.
+    answerSize(channel);
     call('attach:selectWindow', attachId, '@1');
     call('attach:newWindow', attachId);
     call('attach:killWindow', attachId, '@1');
@@ -201,6 +212,17 @@ describe('the other attach channels', () => {
       "new-window -t '$0'\n",
       'kill-window -t @1\n',
     ]);
+  });
+
+  it('fit the session to this window with the attachment id alone (F-29)', async () => {
+    const { attachId, channel } = await openAttached();
+    call('attach:resize', attachId, 120, 40);
+    answerSize(channel);
+    call('attach:fitHere', attachId);
+    expect(channel.written.slice(-2)).toEqual(['refresh-client -C 120x40\n', 'select-window -t @0\n']);
+    expect(refused('attach:fitHere')).toBe(true);
+    expect(refused('attach:fitHere', attachId, 80)).toBe(true);
+    expect(() => call('attach:fitHere', 'nope')).toThrow(/IPC rejected: attach:fitHere expects the id/);
   });
 
   it('refuse an attachment id that main did not hand out', async () => {

@@ -152,9 +152,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'tabs',
     title: 'Tabs',
-    keywords: ['window', 'tmux window', 'new tab', 'rename tab', 'close tab'],
+    keywords: ['window', 'tmux window', 'new tab', 'rename tab', 'close tab', 'size', 'small screen', 'laptop', 'shrink', 'fit', 'resize', 'two computers'],
     blocks: [
       p('Each tab is a tmux window in the open session. Press + on the tab bar, or Session → New Window, for another. Double-click a tab, right-click it, or press F2 to rename it.'),
+      p('If the session is also open in a bigger window, such as a terminal on your large screen, it keeps that size and this window scrolls instead, so opening it on a laptop does not squash it there. Press Fit to this window to make it fit here; that makes it smaller in the other window too. When the bigger window closes, the session takes this window\'s size.'),
     ],
   },
   {
@@ -286,9 +287,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'appearance',
     title: 'Appearance',
-    keywords: ['dark', 'light', 'theme', 'colours', 'colors', 'font size', 'zoom'],
+    keywords: ['dark', 'light', 'theme', 'colours', 'colors', 'font size', 'zoom', 'cpu', 'memory', 'ram', 'processor', 'slow', 'meter', 'this computer'],
     blocks: [
       p('Settings → Appearance, or View → Appearance: Dark, Light, or the same as your system. Make text bigger or smaller with View → Zoom In and Zoom Out.'),
+      p('At the bottom of the sidebar, This computer shows how busy your own computer is: its processor (CPU) and its memory, not a server\'s. Hover for the exact figures. To hide it, untick Show this computer\'s CPU and memory use in the sidebar, in Settings → Appearance.'),
     ],
   },
   {

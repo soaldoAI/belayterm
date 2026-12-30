@@ -79,6 +79,9 @@ export function sendAttachEvent(window: BrowserWindow, event: AttachEvent): void
         journal: { on: event.journal.on, recording: event.journal.recording, panes: event.journal.panes },
       };
       break;
+    case 'sizing':
+      payload = { attachId: event.attachId, kind: 'sizing', biggerElsewhere: event.biggerElsewhere };
+      break;
     case 'ended':
       payload = { attachId: event.attachId, kind: 'ended', reason: event.reason };
       break;

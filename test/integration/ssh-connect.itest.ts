@@ -1245,6 +1245,66 @@ describe('attaching to a session (phase 4), through real sshd to real tmux', () 
     }
   });
 
+  it('a small window does not shrink a session a bigger one shows, can fit it on request, and takes over when alone (RTM F-29)', async () => {
+    await tmuxOnServer('new-session', '-d', '-s', 'shared', '-x', '100', '-y', '30');
+    const options = async (): Promise<string> =>
+      (await tmuxOnServer('show-options', '-t', 'shared')) + (await tmuxOnServer('show-options', '-w', '-t', 'shared:')) + (await tmuxOnServer('show-options', '-g')) + (await tmuxOnServer('show-options', '-gw'));
+    const optionsBefore = await options();
+    const seen = new Set<string>();
+    const size = async (): Promise<string> => {
+      const now = (await tmuxOnServer('list-windows', '-t', 'shared', '-F', '#{window_width}x#{window_height}')).trim();
+      seen.add(now);
+      return now;
+    };
+    const big = await attach('shared');
+    const small = await attach('shared');
+    const smallOne = small.registry.get(small.attachId);
+    const biggerSeen = (): boolean | null => {
+      const last = small.events.filter((event) => event.kind === 'sizing').at(-1);
+      return last?.kind === 'sizing' ? last.biggerElsewhere : null;
+    };
+    try {
+      big.registry.get(big.attachId)?.resize(200, 50);
+      await expect.poll(size, { timeout: 10_000 }).toBe('200x50');
+
+      seen.clear();
+      smallOne?.resize(80, 24);
+      await expect.poll(biggerSeen, { timeout: 10_000 }).toBe(true);
+      await expect.poll(() => small.windows()[0]?.columns, { timeout: 10_000 }).toBe(200);
+      // Working in the small window must not take the size either.
+      smallOne?.input(small.windows()[0]?.id ?? '', 'echo hello\r');
+      smallOne?.resize(90, 24);
+      smallOne?.selectWindow(small.windows()[0]?.id ?? '');
+      for (let look = 0; look < 5; look += 1) {
+        await size();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      expect([...seen]).toEqual(['200x50']);
+
+      smallOne?.fitHere();
+      await expect.poll(size, { timeout: 10_000 }).toBe('90x24');
+      // The bigger window changes size: it is somebody's again, and the small one gives way.
+      big.registry.get(big.attachId)?.resize(180, 45);
+      await expect.poll(size, { timeout: 10_000 }).toBe('180x45');
+      smallOne?.resize(85, 24);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await size()).toBe('180x45');
+
+      big.registry.detachAll();
+      await expect.poll(size, { timeout: 15_000 }).toBe('85x24');
+      await expect.poll(biggerSeen, { timeout: 15_000 }).toBe(false);
+      // Nothing was set on the server or the session to do it.
+      expect(optionsBefore).toContain('window-size latest');
+      expect(await options()).toBe(optionsBefore);
+    } finally {
+      for (const each of [big, small]) {
+        each.registry.detachAll();
+        each.ssh.service.shutdown();
+      }
+      await tmuxOnServer('kill-session', '-t', 'shared');
+    }
+  });
+
   it('detaching leaves the session running on the server', async () => {
     // The promise CLAUDE.md makes: a close affordance that defaults to detach loses nothing.
     const it4 = await attach('work');

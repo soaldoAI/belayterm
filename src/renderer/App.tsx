@@ -31,7 +31,9 @@ import {
   disconnectHost,
   getAppearance,
   canAddHosts,
+  getSystemMeter,
   getUpdates,
+  setSystemMeter,
   lookUpHostKey,
   askToUseDefaultKey,
   openAttachment,
@@ -132,6 +134,8 @@ interface AttachmentState {
   attachId: string | null;
   /** The session journal as tmux last reported it; null until it has (phase 7c). */
   journal: JournalState | null;
+  /** A bigger window shows this session too, so tmux may size it for that one (RTM F-29). */
+  biggerElsewhere: boolean;
   windows: AttachedWindow[];
   ended: AttachProblem | null;
 }
@@ -354,6 +358,17 @@ export function App(): JSX.Element {
     }
   }, [panelOpen]);
   const [pasteCheck, setPasteCheck] = useState<PasteCheck>(loadPasteCheck);
+  /** Whether to show the CPU and memory meter (RTM F-27g); null until main has said. */
+  const [systemMeter, setSystemMeterShown] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void getSystemMeter().then((shown) => {
+      if (current) setSystemMeterShown(shown);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
   const resizeSidebar = useCallback((px: number | null): void => {
     setSidebarWidth(px);
     saveSidebarWidth(px);
@@ -529,6 +544,12 @@ export function App(): JSX.Element {
         setAttachment(next);
         return;
       }
+      case 'sizing': {
+        const next = { ...current, biggerElsewhere: event.biggerElsewhere };
+        attachmentRef.current = next;
+        setAttachment(next);
+        return;
+      }
       case 'ended': {
         feed.clear();
         const next = { ...current, ended: event.reason };
@@ -628,6 +649,7 @@ export function App(): JSX.Element {
       attachId: null,
       windows: [],
       journal: null,
+      biggerElsewhere: false,
       ended: null,
     };
     attachmentRef.current = opening;
@@ -1119,6 +1141,7 @@ export function App(): JSX.Element {
         emptyNote={hosts.length > 0 && shownHosts.length === 0 ? ALL_HIDDEN_NOTE : emptyNote(listStatus)}
         onShowAbout={() => setDialog({ kind: 'about' })}
         onShowGuide={() => setDialog({ kind: 'guide' })}
+        systemMeter={systemMeter === true}
         onShowSettings={() => setDialog({ kind: 'settings' })}
         onAddHost={() => setDialog({ kind: 'add-host' })}
         canAdd={canAddHosts()}
@@ -1230,6 +1253,12 @@ export function App(): JSX.Element {
           onFit={(columns, rows) => {
             if (live?.attachId !== null && live?.attachId !== undefined) {
               attachCalls.resize(live.attachId, columns, rows);
+            }
+          }}
+          biggerElsewhere={live?.biggerElsewhere ?? false}
+          onFitHere={() => {
+            if (live?.attachId !== null && live?.attachId !== undefined) {
+              attachCalls.fitHere(live.attachId);
             }
           }}
         />
@@ -1364,6 +1393,12 @@ export function App(): JSX.Element {
               reload();
             }
             return result;
+          }}
+          systemMeter={systemMeter}
+          onSetSystemMeter={(on) => {
+            void setSystemMeter(on).then((shown) => {
+              if (shown !== null) setSystemMeterShown(shown);
+            });
           }}
           pasteCheck={pasteCheck}
           onSetPasteCheck={(check) => {

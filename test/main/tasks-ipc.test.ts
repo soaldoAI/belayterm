@@ -62,7 +62,7 @@ beforeAll(async () => {
       }),
   });
   const tasks = createTasks(service, { load: () => list, save: (next) => { list = next; } });
-  registerIpcHandlers(service, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, tasks);
+  registerIpcHandlers(service, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, tasks);
   await call('hosts:list');
   call('hosts:connect', 'web');
   await new Promise((resolve) => setTimeout(resolve, 0));

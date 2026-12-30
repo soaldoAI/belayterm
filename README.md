@@ -135,6 +135,8 @@ maintained, cross-platform, auditable one.
 - **Open a session in a real terminal**, using tmux's own control mode: each tmux window is a
   tab. Add, close and rename tabs (double-click a tab); the tabs follow what tmux does, even
   when you change things from another terminal.
+- **Keeps a shared session's size.** Opening a session on a laptop does not shrink it in the bigger
+  window where it is already open; one click fits it to this window instead.
 - **Sessions by folder.** Each host lists its folders, then the sessions started in each. The **+**
   on a folder starts a new session there; **New session with a name…** takes any folder. Drag a
   session to another folder group, or add an empty group of your own: only the list changes, on
@@ -154,6 +156,8 @@ maintained, cross-platform, auditable one.
   confirmed action.
 - **Tokyo Night** colour scheme in dark and light, with JetBrains Mono and Inter bundled.
   Dark, Light or Same as system, in Settings.
+- **This computer's CPU and memory** at the bottom of the sidebar, so a slow laptop is not
+  mistaken for a slow server. Switch it off in Settings.
 
 - **A terminal panel that follows the host**, under the session, like Cursor's. Press Ctrl+\`
   (or Terminal in the sidebar): with a session open you get a shell on that session's host,
@@ -519,7 +523,6 @@ Built with Electron, TypeScript, React, [ssh2](https://github.com/mscdex/ssh2) a
 
 | Next | |
 |---|---|
-| Keep tmux from resizing your other terminals | Attach with tmux's `ignore-size`, so a small belayterm window doesn't shrink the session in iTerm2 or elsewhere |
 | More colour schemes | A picker in Settings |
 | Local terminals | A shell on your own computer, next to the remote ones |
 | Snapshots | Save a session's layout and scrollback, to recreate it after a server reboot (the layout and the record, not the running programs) |

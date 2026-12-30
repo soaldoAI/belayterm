@@ -53,6 +53,9 @@ interface SettingsDialogProps {
   /** Which pastes wait to be checked first (owner 2026-12-26). Optional for older harnesses. */
   pasteCheck?: PasteCheck;
   onSetPasteCheck?: (check: PasteCheck) => void;
+  /** Whether the sidebar shows this computer's CPU and memory (RTM F-27g). Null: not known. */
+  systemMeter?: boolean | null;
+  onSetSystemMeter?: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -438,6 +441,8 @@ export function SettingsDialog({
   onSetCloudEnabled,
   pasteCheck,
   onSetPasteCheck,
+  systemMeter,
+  onSetSystemMeter,
   onClose,
 }: SettingsDialogProps): JSX.Element {
   const cloudHosts = hosts.filter((host) => host.cloud !== null);
@@ -457,6 +462,17 @@ export function SettingsDialog({
           Appearance
         </h3>
         <AppearanceSwitch state={appearance} onChange={onSetAppearance} />
+        {typeof systemMeter === 'boolean' && onSetSystemMeter !== undefined ? (
+          <label className="bt-settings__check">
+            <input
+              type="checkbox"
+              className="bt-settings__meter"
+              checked={systemMeter}
+              onChange={(event) => onSetSystemMeter(event.currentTarget.checked)}
+            />{' '}
+            Show this computer&apos;s CPU and memory use in the sidebar
+          </label>
+        ) : null}
       </section>
 
       <section className="bt-settings__section" aria-labelledby="bt-settings-updates">

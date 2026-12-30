@@ -587,6 +587,27 @@ export default async function scenario(ui) {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: screen.x, y: screen.y, deltaX: 0, deltaY: 400 });
   }
 
+  // RTM F-29. The bigger window is a real tmux client in a 220x60 terminal, which a private tmux
+  // server of its own provides, so nothing about the session under test is set to make it so.
+  console.log('A session open in a bigger window too keeps its size, scrolls here, and fits when asked');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('tmux -L e2e-outer -f /dev/null new-session -d -x 220 -y 60 "TMUX= tmux -S ${TMUX%%,*} attach -t $TMUX_PANE"');
+  await key('Enter', 'Enter', 13);
+  await until('the note about the bigger window', `document.querySelector('.bt-terminal__note--size')?.textContent.includes('also open in a bigger window') ?? false`);
+  const pane = `document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])')`;
+  await until('the terminal is wider than the window, and scrolls', `${pane}.scrollWidth > ${pane}.clientWidth && getComputedStyle(${pane}).overflowX === 'auto'`);
+  await typeText('echo size-$((40+2))');
+  await key('Enter', 'Enter', 13);
+  await until('typing still works there', `${pane}.querySelector('.xterm-rows').textContent.includes('size-42')`);
+  check('typing did not shrink it', await js(`document.querySelector('.bt-terminal__note--size') !== null && ${pane}.scrollWidth > ${pane}.clientWidth`));
+  await shot('bigger-window-elsewhere');
+  await click('.bt-terminal__fit');
+  await until('it fits this window', `document.querySelector('.bt-terminal__note--size') === null && ${pane}.scrollWidth <= ${pane}.clientWidth + 1`);
+  await shot('fitted-here');
+  await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+  await typeText('tmux -L e2e-outer kill-server');
+  await key('Enter', 'Enter', 13);
+
   // From here the hidden terminal panel is still in the page, with a tab and a terminal of its
   // own: count only the session's.
   console.log('+ opens a new tmux window, as a new tab');
@@ -673,6 +694,12 @@ export default async function scenario(ui) {
     from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }));
   })()`);
   await until('both sessions under grouped, and elsewhere gone', `${groupSessions('grouped')}.length === 2 && ${group('elsewhere')} === undefined`);
+
+  console.log('The sidebar shows the CPU and memory of this computer');
+  await until('both figures', `document.querySelectorAll('.bt-meter [role="meter"]').length === 2`);
+  const meters = await js(`[...document.querySelectorAll('.bt-meter [role="meter"]')].map((m) => ({ name: m.getAttribute('aria-label'), now: Number(m.getAttribute('aria-valuenow')), title: m.title }))`);
+  check(`real figures: ${meters.map((m) => m.title).join('; ')}`, meters[0].name === 'CPU' && meters[1].name === 'Memory' && meters.every((m) => m.now >= 0 && m.now <= 100) && meters[1].now > 0 && meters[1].now < 100);
+  check('it fits the sidebar', await js(`(() => { const f = document.querySelector('.bt-sidebar__footer'); return f.scrollWidth <= f.clientWidth; })()`));
 
   console.log('Detach leaves the session on the server');
   await js(`[...document.querySelectorAll('.bt-session-header__actions button')].find((b) => b.textContent === 'Detach').click()`);
@@ -829,6 +856,12 @@ export default async function scenario(ui) {
   await shot('settings-light');
   await click('.bt-settings__segment[data-value="dark"]');
   await until('the window is dark again', `${brightness} < 150`);
+
+  // RTM F-27g: the meter of this computer goes and comes with its switch.
+  await js(`document.querySelector('.bt-settings__meter').click()`);
+  await until('the meter gone', `document.querySelector('.bt-meter') === null`);
+  await js(`document.querySelector('.bt-settings__meter').click()`);
+  await until('the meter back', `document.querySelector('.bt-meter') !== null`);
 
   // RTM F-65: Start/Stop for an AWS server, off until switched on here. The `aws` here is a
   // stand-in (desktop.sh, native.mjs) that logs what it was asked.

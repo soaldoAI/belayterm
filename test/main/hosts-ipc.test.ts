@@ -902,6 +902,21 @@ describe('the Needs attention notification switches (owner 2026-12-27)', () => {
   });
 });
 
+describe('the CPU and memory meter (RTM F-27g)', () => {
+  it('takes a boolean for the switch and nothing else, and says nothing while off', () => {
+    expect(call('settings:getSystemMeter')).toBe(true);
+    expect(Object.keys(call('settings:getSystemUsage') as object).sort()).toEqual(['cpuPercent', 'memoryTotalKb', 'memoryUsedKb']);
+    expect(call('settings:setSystemMeter', false)).toBe(false);
+    expect(call('settings:getSystemUsage')).toBeNull();
+    expect(call('settings:setSystemMeter', true)).toBe(true);
+    for (const args of [[], ['yes'], [1], [null], [true, 'extra']]) {
+      expect(attempt('settings:setSystemMeter', ...args).refused, JSON.stringify(args)).toBe(true);
+    }
+    expect(attempt('settings:getSystemMeter', 'x').refused).toBe(true);
+    expect(attempt('settings:getSystemUsage', 'x').refused).toBe(true);
+  });
+});
+
 describe('bridge:connect (owner 2026-12-27)', () => {
   it('takes one agent word, and not the generic config', () => {
     for (const args of [[], ['config'], ['claude'], [1], ['codex', 'extra']]) {

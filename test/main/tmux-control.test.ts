@@ -9,11 +9,11 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import type { AttachEndReason, AttachedWindow } from '@shared/ipc';
 
-import { Attachment, MAX_INPUT_BYTES, parseWindowLine, type AttachmentEvent } from '../../src/main/tmux/attachment';
+import { Attachment, isBigger, MAX_INPUT_BYTES, parseOtherClients, parseWindowLine, RECHECK_CLIENTS_MS, type AttachmentEvent } from '../../src/main/tmux/attachment';
 import { attachControlCommand } from '../../src/main/tmux/commands';
 import { ControlParser, decodeOutput, MAX_LINE_BYTES, type ControlEvent } from '../../src/main/tmux/control';
 import {
@@ -29,10 +29,12 @@ import {
   newWindow,
   paneSnapshot,
   refreshClientSize,
+  refreshIgnoreSize,
   renameWindow,
   selectWindow,
   sendKeys,
   SEND_KEYS_CHUNK_BYTES,
+  sessionClients,
 } from '../../src/main/tmux/control-commands';
 import { isValidWindowName } from '../../src/renderer/hostStatus';
 import {
@@ -42,6 +44,7 @@ import {
   journalCommands,
   replyBlocks,
   section,
+  sizeCaptures,
   type TmuxCapture,
 } from '../helpers/tmux-fixtures';
 
@@ -338,6 +341,18 @@ interface ReplayTmux {
   windows(): AttachedWindow[] | undefined;
 }
 
+function sizesFor(capture: TmuxCapture): TmuxCapture {
+  const sizes = sizeCaptures().find((each) => each.version === capture.version);
+  if (sizes === undefined) {
+    throw new Error(`no sizes capture for ${capture.version}; run test/fixtures/tmux/capture-sizes.sh`);
+  }
+  return sizes;
+}
+
+function linesOf(capture: TmuxCapture, name: string): string[] {
+  return section(capture, name).output.split('\n').filter((line) => line !== '');
+}
+
 /**
  * Real reply blocks, by the exact command line that produced them, from every recorded run —
  * the journal's too (capture-journal.sh), from the same tmux version.
@@ -367,6 +382,8 @@ function replyBook(capture: TmuxCapture): Map<string, string[]> {
   const sent = journalCommands();
   record(sent.on, replyBlocks(section(journal, 'control on').output));
   record(sent.off, replyBlocks(section(journal, 'control off').output));
+  const sizes = sizesFor(capture);
+  record(linesOf(sizes, 'alone commands'), replyBlocks(section(sizes, 'alone stream').output));
   return book;
 }
 
@@ -481,8 +498,10 @@ describe.each(captures.map((capture) => [capture.version, capture] as const))('a
   it('asks for its size, the windows, a snapshot of each window\'s pane and the journal\'s state — and nothing else', async () => {
     const tmux = await attached();
     expect(tmux.written).toEqual([
-      refreshClientSize(100, 30),
+      // F-29: who else is on the session is asked before the size is given, never after.
+      sessionClients('$0'),
       listWindows('$0'),
+      refreshClientSize(100, 30),
       paneSnapshot('%0'),
       paneSnapshot('%2'),
       // Phase 7c: read, never written. Nothing on the server changes until the user asks.
@@ -828,6 +847,160 @@ describe.each(captures.map((capture) => [capture.version, capture] as const))(
       const before = tmux.written.length;
       tmux.attachment.setJournal(true);
       expect(tmux.written.slice(before)).toEqual([]);
+    });
+  },
+);
+
+/* ------------------------------------------------------------------ *
+ * One session, a big and a small window (RTM F-29)
+ * ------------------------------------------------------------------ */
+
+describe.each(sizeCaptures().map((capture) => [capture.version, capture] as const))('sharing a session, as real %s does it', (version, capture) => {
+  describe.each(['terminal', 'control'] as const)('with a bigger %s client', (kind) => {
+    const steps = new Map(linesOf(capture, `${kind} sizes`).map((line) => line.split(': ') as [string, string]));
+    const first = (step: string): string | undefined => steps.get(step)?.split(' ')[0];
+
+    it('the small client never shrinks the window the big one is on, until it asks to be counted', () => {
+      const before = [...steps.keys()].slice(0, [...steps.keys()].indexOf('small asks to be counted'));
+      expect(before.length).toBeGreaterThanOrEqual(5);
+      for (const step of before) {
+        expect(first(step), step).toBe('@0=200x50');
+      }
+    });
+
+    it('asking to be counted and selecting the window makes it fit the small one', () => {
+      expect(first('small selects the window it is on')).toBe('@0=80x24');
+    });
+
+    it('was driven with the lines belayterm writes', () => {
+      const lines = new Set([
+        sessionClients('$0'), refreshIgnoreSize(true), refreshIgnoreSize(false), refreshClientSize(80, 24), newWindow('$0'), selectWindow('@0'),
+      ] as string[]);
+      expect(linesOf(capture, `${kind} commands`).filter((line) => !lines.has(line))).toEqual([]);
+    });
+
+    it('lists the big client, and not itself', () => {
+      const [own = '', list = ''] = replyBlocks(section(capture, `${kind} stream`).output);
+      const body = (block: string): string[] => block.trimEnd().split('\n').slice(1, -1);
+      const height = kind === 'terminal' ? 51 : version === 'tmux 3.1c' ? 50 : null;
+      expect(parseOtherClients(body(own), body(list))).toEqual([{ columns: 200, rows: height }]);
+    });
+  });
+});
+
+describe('which client gives way', () => {
+  it('the narrower one; the shorter one only between equally wide ones', () => {
+    const own = { columns: 120, rows: 40 };
+    expect(isBigger({ columns: 200, rows: 20 }, own)).toBe(true);
+    expect(isBigger({ columns: 120, rows: 41 }, own)).toBe(true);
+    expect(isBigger({ columns: 120, rows: 40 }, own)).toBe(false);
+    expect(isBigger({ columns: 120, rows: null }, own)).toBe(false);
+    expect(isBigger({ columns: 80, rows: 90 }, own)).toBe(false);
+  });
+
+  it('leaves out clients tmux leaves out, and anything that is not a client line', () => {
+    const lines = ['me|80||attached', 'a|200||attached,ignore-size,UTF-8', 'b|x|50|', '', 'c|1|2|3|4', 'd|150|40|attached'];
+    expect(parseOtherClients(['me'], lines)).toEqual([{ columns: 150, rows: 40 }]);
+  });
+});
+
+describe.each(captures.map((capture) => [capture.version, capture] as const))(
+  'a small window joining a big one keeps the big one\'s size (RTM F-29), replayed against %s',
+  (version, capture) => {
+    const sizes = sizesFor(capture);
+    const knowsFlag = version !== 'tmux 3.1c';
+    /** Taking the flag off, where there was one to take off. */
+    const counted = knowsFlag ? [refreshIgnoreSize(false)] : [];
+    const recorded = replyBlocks(section(sizes, 'terminal stream').output);
+    const alone = replyBlocks(section(sizes, 'alone stream').output);
+    const layout = (size: string): string => {
+      const line = section(sizes, 'terminal stream').output.split('\n').find((each) => each.startsWith('%layout-change') && each.includes(`,${size},`));
+      // Which window it was recorded for does not matter here; the first tab is @0.
+      return (line ?? `%layout-change @0 b25d,${size},0,0,0 b25d,${size},0,0,0 *`).replace(/^%layout-change @\d+/, '%layout-change @0');
+    };
+    const clients = { reply: recorded.slice(0, 2) };
+
+    async function join(): Promise<ReplayTmux> {
+      clients.reply = recorded.slice(0, 2);
+      const tmux = replay(capture, '$0', () => false, (command) => {
+        if (command === sessionClients('$0')) return clients.reply;
+        // 3.1c answers either form of -f with its usage and %error.
+        return command === refreshIgnoreSize(true) || command === refreshIgnoreSize(false) ? [recorded[2] ?? ''] : undefined;
+      });
+      tmux.attachment.resize(100, 30);
+      for (const line of handshake(capture)) tmux.notify(line);
+      for (let turn = 0; turn < 6; turn += 1) await settle();
+      return tmux;
+    }
+    const sizing = (tmux: ReplayTmux): string[] => tmux.written.filter((line) => line.startsWith('refresh-client'));
+    const bigger = (tmux: ReplayTmux): unknown[] =>
+      tmux.events.flatMap((event) => (event.kind === 'sizing' ? [event.biggerElsewhere] : []));
+
+    it('asks not to be counted before it gives its size, or on 3.1 gives none', async () => {
+      const tmux = await join();
+      expect(sizing(tmux)).toEqual(knowsFlag ? [refreshIgnoreSize(true), refreshClientSize(100, 30)] : [refreshIgnoreSize(true)]);
+      expect(bigger(tmux)).toEqual([true]);
+      tmux.attachment.detach();
+    });
+
+    it('takes over the size when the bigger one has gone', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const tmux = await join();
+        clients.reply = alone;
+        if (knowsFlag) tmux.notify('%client-detached /dev/pts/1');
+        else vi.advanceTimersByTime(RECHECK_CLIENTS_MS);
+        await settle();
+        await settle();
+        expect(sizing(tmux).slice(-counted.length - 1)).toEqual([...counted, refreshClientSize(100, 30)]);
+        expect(bigger(tmux)).toEqual([true, false]);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('counts again as soon as it is itself the wider one', async () => {
+      const tmux = await join();
+      tmux.attachment.resize(220, 30);
+      expect(sizing(tmux).slice(-counted.length - 1)).toEqual([...counted, refreshClientSize(220, 30)]);
+      tmux.attachment.detach();
+    });
+
+    it('"Fit to this window" counts, takes the window, and holds until somebody makes it bigger again', async () => {
+      const tmux = await join();
+      const before = tmux.written.length;
+      tmux.attachment.fitHere();
+      expect(tmux.written.slice(before)).toEqual([...counted, refreshClientSize(100, 30), selectWindow('@0')]);
+      await settle();
+      const fitted = sizing(tmux).length;
+      tmux.notify(layout('80x24'));
+      for (let turn = 0; turn < 4; turn += 1) await settle();
+      expect(sizing(tmux).length).toBe(fitted);
+      tmux.notify(layout('200x50'));
+      for (let turn = 0; turn < 4; turn += 1) await settle();
+      expect(sizing(tmux)[fitted]).toBe(refreshIgnoreSize(true));
+      tmux.attachment.detach();
+    });
+
+    it('resizing the wider window takes the size back from a smaller one that was fitted', async () => {
+      const tmux = await join();
+      tmux.attachment.resize(220, 30);
+      const before = tmux.written.length;
+      tmux.attachment.resize(230, 30);
+      expect(tmux.written.slice(before)).toEqual([refreshClientSize(230, 30), selectWindow('@0')]);
+      tmux.attachment.detach();
+    });
+
+    it('stops looking once the attachment ends', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const tmux = await join();
+        tmux.attachment.detach();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   },
 );

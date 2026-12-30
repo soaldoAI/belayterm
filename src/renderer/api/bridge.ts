@@ -43,6 +43,7 @@ import type {
   Appearance,
   AttentionSettings,
   AttentionSwitch,
+  SystemUsage,
   BridgeAgent,
   BridgeConnectResult,
   BridgeCopy,
@@ -442,6 +443,31 @@ export function setAttentionSetting(which: AttentionSwitch, on: boolean): Promis
   return settings.setAttention(which, on).catch(() => null);
 }
 
+/** Whether the meter of this computer's CPU and memory is shown; null where the bridge cannot answer. */
+export function getSystemMeter(): Promise<boolean | null> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "getSystemMeter")) {
+    return Promise.resolve(null);
+  }
+  return settings.getSystemMeter().catch(() => null);
+}
+
+export function setSystemMeter(on: boolean): Promise<boolean | null> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "setSystemMeter")) {
+    return Promise.resolve(null);
+  }
+  return settings.setSystemMeter(on).catch(() => null);
+}
+
+export function getSystemUsage(): Promise<SystemUsage | null> {
+  const settings = settingsApi();
+  if (settings === undefined || !bridgeHasFunction(settings, "getSystemUsage")) {
+    return Promise.resolve(null);
+  }
+  return settings.getSystemUsage().catch(() => null);
+}
+
 export function setUpdateCheck(enabled: boolean): Promise<boolean> {
   const settings = settingsApi();
   if (
@@ -517,6 +543,10 @@ export const attachCalls = {
   resize: (attachId: string, columns: number, rows: number): void =>
     void attachApi()
       ?.resize(attachId, columns, rows)
+      .catch(() => undefined),
+  fitHere: (attachId: string): void =>
+    void attachApi()
+      ?.fitHere(attachId)
       .catch(() => undefined),
   selectWindow: (attachId: string, windowId: string): void =>
     void attachApi()
