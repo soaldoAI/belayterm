@@ -143,7 +143,10 @@ Two mechanisms, deliberately:
     Ctrl+C copies only while text is selected, then clears the selection, and reaches the
     program otherwise; Ctrl+V pastes through the same check. Ctrl+Shift+C/V still work. In a
     program that takes the mouse (full-screen Claude Code), Shift+drag selects; on macOS
-    Option+drag, which xterm.js allows only with `macOptionClickForcesSelection`.
+    Option+drag, which xterm.js allows only with `macOptionClickForcesSelection`. That
+    selection stays until it is copied, or the user clicks or types: xterm.js clears it on any
+    report to the program, so while text is selected, plain mouse movement and the copying
+    right-click are kept from the program (request #11).
   - A split window shows its **active pane** and says so; switching panes is the user's tmux
     prefix. Drawing tmux's layout natively is deferred.
   - **tmux 3.1c never sends `%exit`**, not even when its session is killed. On every

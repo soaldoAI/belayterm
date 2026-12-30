@@ -368,6 +368,55 @@ export default async function scenario(ui) {
     await until('the Ctrl+V paste ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-plainme-42')`, 10_000);
     check('Ctrl+V pasted the copy, through the paste check', true);
 
+    // Request #11: full-screen Claude Code asks for every mouse movement (mode 1003). Moving the
+    // mouse after Shift+drag dropped the selection, and a right-click pasted instead of copying.
+    console.log('in a program that follows every mouse movement, the selection stays until it is copied');
+    await typeText(`sh -c 'stty -echo; printf "\\033[?1003h\\033[?1006h"; echo "keepme-$((6*7))"; trap "exit" INT; sleep 60 & wait'; printf "\\033[?1003l\\033[?1006l"; stty sane; clear`);
+    await key('Enter', 'Enter', 13);
+    await until('the line to keep selected', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'keepme-42')`);
+    const keep = await js(`(() => {
+      const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.trim() === 'keepme-42');
+      const span = [...row.querySelectorAll('span')].find((s) => s.textContent.includes('keepme-42')) ?? row;
+      const r = row.getBoundingClientRect();
+      return { left: r.left + 1, top: r.top + r.height / 2, right: span.getBoundingClientRect().right - 1 };
+    })()`);
+    const keptSelection = `document.querySelector('.bt-xterm:not([hidden]) .xterm-selection')?.children.length > 0`;
+    const dragAndMoveAway = async () => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: keep.left, y: keep.top, button: 'left', clickCount: 1, modifiers: SHIFT });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: keep.right, y: keep.top, button: 'left', buttons: 1, modifiers: SHIFT });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: keep.right, y: keep.top, button: 'left', clickCount: 1, modifiers: SHIFT });
+      for (const step of [40, 80, 20]) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: keep.right + step, y: keep.top, buttons: 0 });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    await dragAndMoveAway();
+    check('the selection is still there after the mouse moved', await js(keptSelection));
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x: keep.right, y: keep.top, button: 'right', ...(type === 'mousePressed' ? { buttons: 2 } : {}), clickCount: 1 });
+    }
+    await until('the right-click copied it and cleared the selection', `!(${keptSelection})`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    check('that right-click did not paste', await js(`document.querySelector('.bt-pastecheck') === null`));
+    await dragAndMoveAway();
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: keep.left, y: keep.top, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: keep.left, y: keep.top, button: 'left', clickCount: 1 });
+    await until('a click elsewhere still clears it', `!(${keptSelection})`);
+    await dragAndMoveAway();
+    await js(`document.querySelector('.bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    realKeys('ctrl+c');
+    await until('Ctrl+C copied it and cleared the selection', `!(${keptSelection})`);
+    realKeys('ctrl+c');
+    await until('Ctrl+C with nothing selected stopped that program', `![...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.includes('keepme'))`, 10_000);
+    await typeText('echo again-');
+    realKeys('ctrl+v');
+    await until('the kept selection waits to be pasted', `document.querySelector('.bt-pastecheck__text')?.value === 'keepme-42'`, 10_000);
+    await key('Enter', 'Enter', 13);
+    await until('it was sent', `document.querySelector('.bt-pastecheck') === null`);
+    await key('Enter', 'Enter', 13);
+    await until('it ran', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'again-keepme-42')`, 10_000);
+    check('text selected in a program that follows the mouse was copied and pasted', true);
+
     // Issue #40: right-click did nothing. Now, as in Windows Terminal: with a selection it
     // copies, without one it pastes — with a real right mouse button.
     console.log('right-click copies the selection, and right-click again pastes it');

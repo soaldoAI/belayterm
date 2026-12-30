@@ -3,7 +3,7 @@
  * instead of copying (found with real keys in the e2e run, 2026-12-23).
  */
 import { describe, expect, it } from 'vitest';
-import { clipboardKey, isAppShortcut, rightClickAction, runningOnMac, type KeyLike } from '../../src/renderer/terminal/clipboard-keys';
+import { clipboardKey, isAppShortcut, keepsSelection, rightClickAction, runningOnMac, type KeyLike } from '../../src/renderer/terminal/clipboard-keys';
 
 const press = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   type: 'keydown',
@@ -87,5 +87,30 @@ describe('right-click in a terminal (issue #40: right-click did nothing)', () =>
   it('leaves the click alone on macOS, which copies and pastes with ⌘C and ⌘V', () => {
     expect(rightClickAction(true, true)).toBeNull();
     expect(rightClickAction(false, true)).toBeNull();
+  });
+});
+
+describe('a selection in a program that takes the mouse (it was lost when the mouse moved, or on right-click)', () => {
+  const selected = { hasSelection: true, programHasMouse: true, isMac: false };
+  const move = { type: 'mousemove', button: 0, buttons: 0 };
+  const rightDown = { type: 'mousedown', button: 2, buttons: 2 };
+
+  it('is kept while the mouse moves, and for the right-click that copies it', () => {
+    expect(keepsSelection(move, selected)).toBe(true);
+    expect(keepsSelection(move, { ...selected, isMac: true })).toBe(true);
+    expect(keepsSelection(rightDown, selected)).toBe(true);
+  });
+
+  it('leaves the program every other click and drag, and a right-click on a Mac, where it copies nothing', () => {
+    expect(keepsSelection({ type: 'mousedown', button: 0, buttons: 1 }, selected)).toBe(false);
+    expect(keepsSelection({ ...move, buttons: 1 }, selected)).toBe(false);
+    expect(keepsSelection(rightDown, { ...selected, isMac: true })).toBe(false);
+  });
+
+  it('leaves the program the whole mouse when nothing is selected, and does nothing in one that never asked for it', () => {
+    for (const event of [move, rightDown]) {
+      expect(keepsSelection(event, { ...selected, hasSelection: false })).toBe(false);
+      expect(keepsSelection(event, { ...selected, programHasMouse: false })).toBe(false);
+    }
   });
 });

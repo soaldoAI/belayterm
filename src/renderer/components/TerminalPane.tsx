@@ -17,7 +17,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX, RefObject } from 'react';
 import { MINIMUM_CONTRAST_RATIO } from '../terminal/theme';
-import { clipboardKey, isAppShortcut, rightClickAction, runningOnMac } from '../terminal/clipboard-keys';
+import { clipboardKey, isAppShortcut, keepsSelection, rightClickAction, runningOnMac } from '../terminal/clipboard-keys';
 import { carriesFiles, planDrop } from '../terminal/dropped-files';
 import type { TerminalFeed } from '../terminal/feed';
 import { pasteClipboard } from '../api/bridge';
@@ -329,6 +329,16 @@ function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, 
         }
       };
       element.addEventListener('contextmenu', onContextMenu);
+      // Before xterm sees them (capture): see keepsSelection.
+      const onMouse = (event: MouseEvent): void => {
+        const programHasMouse = created.modes.mouseTrackingMode !== 'none';
+        if (keepsSelection(event, { hasSelection: created.hasSelection(), programHasMouse, isMac: onMac })) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      };
+      element.addEventListener('mousemove', onMouse, true);
+      element.addEventListener('mousedown', onMouse, true);
       // Files dragged over the terminal (RTM F-22g). Taken only when the drag carries files and
       // there is somewhere to send them; dragged text is left to the browser, as before. Taking
       // `dragover` is what lets a drop happen here at all.
@@ -363,6 +373,8 @@ function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, 
       cleanup = () => {
         element.removeEventListener('paste', onPaste, true);
         element.removeEventListener('contextmenu', onContextMenu);
+        element.removeEventListener('mousemove', onMouse, true);
+        element.removeEventListener('mousedown', onMouse, true);
         element.removeEventListener('dragover', onDragOver);
         element.removeEventListener('drop', onDrop);
         links.dispose();

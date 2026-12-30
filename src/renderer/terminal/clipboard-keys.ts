@@ -61,6 +61,22 @@ export function rightClickAction(hasSelection: boolean, isMac: boolean): Clipboa
   return hasSelection ? 'copy' : 'paste';
 }
 
+/**
+ * Whether a mouse event is kept from a program that takes the mouse, so the user's selection
+ * survives until they copy it. xterm.js counts every report it sends as typing, and typing
+ * clears the selection: full-screen Claude Code asks for every movement (mode 1003), so the
+ * text was lost the moment the mouse moved, and a right-click pasted instead of copying
+ * (request #11). Any other click still reaches the program and clears the selection.
+ */
+export function keepsSelection(
+  event: Pick<MouseEvent, 'type' | 'button' | 'buttons'>,
+  state: { hasSelection: boolean; programHasMouse: boolean; isMac: boolean },
+): boolean {
+  if (!state.hasSelection || !state.programHasMouse) return false;
+  if (event.type === 'mousemove') return event.buttons === 0;
+  return event.type === 'mousedown' && event.button === 2 && rightClickAction(true, state.isMac) === 'copy';
+}
+
 /** The renderer has no `process`; the user agent is what it can see. */
 export function runningOnMac(userAgent: string): boolean {
   return /\bMac/.test(userAgent);
