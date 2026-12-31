@@ -168,7 +168,7 @@ export const IPC_CHANNELS = [
   'settings:checkUpdates',
   /**
    * Needs attention (owner 2026-12-27): whether to show a system notification when a session
-   * needs the user (`needs`: waiting for input, or failed) and when something finishes
+   * needs the user (`needs`: waiting for input, an agent that stopped, or failed) and when something finishes
    * (`done`). `getAttention` takes nothing; `setAttention` takes one of ATTENTION_SWITCHES and
    * true or false.
    */
@@ -781,8 +781,13 @@ export type HostSort = (typeof HOST_SORTS)[number];
 /**
  * DESIGN §5, "AI agent awareness". Hints, derived in main from tmux's pane metadata and the
  * last line on screen; `awaiting-you` is a guess. Null wherever the evidence fits none of them.
+ * Except where the agent says it itself (`reported`): then it is the agent's own word. `stopped`
+ * only ever comes from there: an agent that ended its turn and asks nothing.
  */
-export type AgentStatus = 'running' | 'awaiting-you' | 'finished' | 'failed' | 'idle-shell';
+export type AgentStatus = 'running' | 'awaiting-you' | 'stopped' | 'finished' | 'failed' | 'idle-shell';
+
+/** What an agent that says it is waiting is waiting for. */
+export type AgentAsks = 'permission' | 'question';
 
 export interface WindowAgentStatus {
   /** tmux's own id (`@5`). */
@@ -799,6 +804,10 @@ export interface WindowAgentStatus {
    * for the warning before a secret is pasted into a chat (RTM F-93).
    */
   agent?: true;
+  /** Present when `status` is what the agent itself reports, not a guess from the screen. */
+  reported?: true;
+  /** With a reported `awaiting-you`: what it asks for, when the agent says. */
+  asks?: AgentAsks;
 }
 
 /** One tmux session, as `list-sessions` describes it. */

@@ -11,9 +11,10 @@
  * for the first time says nothing either. The same window and kind is not repeated within
  * REPEAT_AFTER_MS, so a status that flickers cannot nag.
  */
-import type { AgentStatus, SessionListResult } from '../shared/ipc.js';
+import type { AgentAsks, AgentStatus, SessionListResult } from '../shared/ipc.js';
 
-export type AttentionKind = 'awaiting' | 'failed' | 'done';
+/** `stopped`: an agent ended its turn. Never called finished: only the user can judge that. */
+export type AttentionKind = 'awaiting' | 'failed' | 'stopped' | 'done';
 
 export interface AttentionEvent {
   hostId: string;
@@ -24,6 +25,9 @@ export interface AttentionEvent {
   /** 1-based position among the session's windows; null when the session has just one. */
   windowNumber: number | null;
   kind: AttentionKind;
+  /** With `awaiting`, when the agent itself says it waits; without it, that is a guess. */
+  reported?: true;
+  asks?: AgentAsks;
 }
 
 export const REPEAT_AFTER_MS = 5 * 60_000;
@@ -38,6 +42,9 @@ export function kindOf(before: AgentStatus | null | undefined, after: AgentStatu
   }
   if (after === 'failed') {
     return 'failed';
+  }
+  if (before === 'running' && after === 'stopped') {
+    return 'stopped';
   }
   // A program that was printing is back at the shell prompt, or exited cleanly.
   if (before === 'running' && (after === 'idle-shell' || after === 'finished')) {
@@ -80,6 +87,8 @@ export class AttentionWatch {
           windowId: window.windowId,
           windowNumber: session.windowStatuses.length > 1 ? index + 1 : null,
           kind,
+          ...(window.reported === undefined ? {} : { reported: window.reported }),
+          ...(window.asks === undefined ? {} : { asks: window.asks }),
         });
       });
     }
@@ -106,7 +115,23 @@ export class AttentionWatch {
 const KIND_WORDS: Record<AttentionKind, string> = {
   awaiting: 'may be waiting for you',
   failed: 'failed',
+  stopped: 'has stopped and is ready to check',
   done: 'finished',
+};
+
+/** The event in words. "May be" only where it is a guess. */
+function kindWords(event: AttentionEvent): string {
+  if (event.kind === 'awaiting' && event.reported === true) {
+    return event.asks === 'permission' ? 'asks for your permission' : event.asks === 'question' ? 'asks you a question' : 'is waiting for you';
+  }
+  return KIND_WORDS[event.kind];
+}
+
+const KIND_TITLE: Record<AttentionKind, string> = {
+  awaiting: 'A session needs you',
+  failed: 'Something failed',
+  stopped: 'An agent has stopped',
+  done: 'Something finished',
 };
 
 /** One window, as the notification and the panel name it: `agents · window 2 on build-box`. */
@@ -126,10 +151,9 @@ export function notificationText(events: readonly AttentionEvent[], aliasOf: (ho
     return null;
   }
   if (events.length === 1) {
-    const title = first.kind === 'awaiting' ? 'A session needs you' : first.kind === 'failed' ? 'Something failed' : 'Something finished';
-    return { title, body: `${placeText(first, aliasOf(first.hostId))} ${KIND_WORDS[first.kind]}.` };
+    return { title: KIND_TITLE[first.kind], body: `${placeText(first, aliasOf(first.hostId))} ${kindWords(first)}.` };
   }
-  const shown = events.slice(0, 3).map((event) => `${placeText(event, aliasOf(event.hostId))} ${KIND_WORDS[event.kind]}`);
+  const shown = events.slice(0, 3).map((event) => `${placeText(event, aliasOf(event.hostId))} ${kindWords(event)}`);
   const more = events.length > 3 ? ` and ${String(events.length - 3)} more` : '';
   return { title: `${String(events.length)} sessions need a look`, body: `${shown.join('; ')}${more}.` };
 }

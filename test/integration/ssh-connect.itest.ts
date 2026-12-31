@@ -179,7 +179,8 @@ beforeAll(async () => {
 
   const setup = [
     // tmux for phase 3: sessions are listed and started on this same server.
-    'apk add --no-cache openssh-server tmux >/dev/null',
+    // procps: busybox's ps cannot name a process's terminal (claude-agents.ts).
+    'apk add --no-cache openssh-server tmux procps >/dev/null',
     'ssh-keygen -A >/dev/null',
     'adduser -D alice',
     // An account with no password is "locked" to sshd until it is given an unusable one.
@@ -970,6 +971,35 @@ describe('tmux sessions (phase 3), on the real server', () => {
     } finally {
       ssh.service.shutdown();
       await tmux('kill-session', '-t', '=agents').catch(() => undefined);
+    }
+  });
+
+  it('takes an agent at its own word, over the real connection (DESIGN §5, Asking the agent itself)', async () => {
+    const sh = (script: string): Promise<unknown> => run('docker', ['exec', '-u', 'alice', '-e', 'HOME=/home/alice', container, 'sh', '-c', script]);
+    // Stands in for Claude Code where its installer puts it, off the PATH. Being a script, it is
+    // `sh` to tmux, as a Claude started by a wrapper script is.
+    await sh(`mkdir -p ~/.local/bin && cat > ~/.local/bin/claude <<"EOF"
+#!/bin/sh
+if [ "$1 $2" = "agents --json" ]; then exec cat "$HOME/agents.json"; fi
+echo "[{\\"pid\\":$$,\\"status\\":\\"waiting\\",\\"waitingFor\\":\\"permission prompt\\"}]" > "$HOME/agents.json"
+while :; do sleep 1; done
+EOF
+chmod +x ~/.local/bin/claude`);
+    await run('docker', ['exec', '-u', 'alice', container, 'tmux', 'new-session', '-d', '-s', 'asks', '/home/alice/.local/bin/claude']);
+    const ssh = await connected();
+    try {
+      await expect
+        .poll(
+          async () => {
+            const listed = await ssh.service.listSessions('box');
+            return listed.ok ? listed.sessions.find((each) => each.name === 'asks')?.windowStatuses.map(({ windowId: _id, ...rest }) => rest) : listed;
+          },
+          { timeout: 15_000, interval: 500 },
+        )
+        .toEqual([{ status: 'awaiting-you', agent: true, reported: true, asks: 'permission' }]);
+    } finally {
+      ssh.service.shutdown();
+      await sh('tmux kill-session -t "=asks"; rm -f ~/.local/bin/claude ~/agents.json');
     }
   });
 

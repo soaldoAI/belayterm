@@ -172,16 +172,18 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   {
     id: 'agents',
     title: 'Agent status: which sessions need you',
-    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'taskbar', 'dock', 'number', 'notification', 'running', 'finished'],
+    keywords: ['claude code', 'codex', 'aider', 'ai agent', 'awaiting', 'waiting', 'badge', 'taskbar', 'dock', 'number', 'notification', 'running', 'finished', 'stopped', 'ready to check'],
     blocks: [
       p('belayterm watches each tmux window of a connected host and shows a hint next to it:'),
       list(
         '● running: printed something in the last 30 seconds.',
-        '◆ awaiting you: quiet for a while, and the last lines look like a question. A guess, not a fact.',
+        '◆ awaiting you: quiet for a while, and the last lines look like a question. A guess, not a fact, except for Claude Code (below).',
+        '■ stopped: the agent has ended its turn and asks nothing.',
         '✓ finished: the program ended successfully.',
         '✕ failed: the program ended with an error.',
         '○ idle shell: just a shell, with nothing running.',
       ),
+      p('Claude Code tells belayterm itself whether it is working, has stopped, or waits for your permission or an answer. This needs a recent Claude Code on the server and nothing to set up; no AI is asked and nothing is changed. For other agents and older versions, belayterm goes by what the window shows. When an agent you left working stops, Needs attention lists it as Ready to check.'),
       p('The number of windows that may be waiting for you shows as a red number on belayterm’s icon: in the Dock on a Mac, on the taskbar button on Windows, and on Linux desktops that show app badges. It counts the same windows as Needs attention, shows 9+ above nine, and goes away at none. There is no pop-up and no sound, and belayterm never answers an agent for you.'),
     ],
   },
@@ -193,7 +195,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
       p('Press Agent tasks in the sidebar, say what the agent should do, and press Start (or Ctrl+Enter, ⌘+Enter on a Mac). The folder is the one your open tab is in, and the agent the one you used last. The agent runs in tmux on your server, so it keeps going when you close belayterm.'),
       p('Before you can press Start, belayterm shows the exact commands it will run. If something is missing on the server (the folder, tmux, or the agent itself) it says so, and what to do. Claude Code, Codex and Gemini can be started; install and sign in to the agent on the server first.'),
       p('When the folder is a git project, the agent gets its own branch and its own copy of the project, next to the original: two agents never edit the same files, and yours are left alone. The copy starts from your last commit, so commit first if the agent needs your latest changes. Switch this off under More options. belayterm never replaces a branch or folder that is there, and never deletes one.'),
-      p('Once you have a task, Agent tasks opens a board: Running, Needs you (may be waiting, or failed) and Done. Cards move by themselves; click one to open its window. "Window closed" means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove from list only tidies the board.'),
+      p('Once you have a task, Agent tasks opens a board: Running, Needs you (waiting, stopped and ready to check, or failed) and Done. Cards move by themselves; click one to open its window. "Window closed" means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove from list only tidies the board.'),
       p('The agent asks for permission as it always does. The list of tasks is on this computer only; belayterm does not keep what you wrote to the agent. Anyone else with a login on that server may be able to see it among the running programs, so do not put passwords in it.'),
     ],
   },
@@ -255,10 +257,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
     title: 'Needs attention: what is waiting for you',
     keywords: ['attention', 'waiting', 'notification', 'notify', 'failed', 'finished', 'agents', 'inbox', 'needs you', 'approve', 'approval', 'deny', 'permission'],
     blocks: [
-      p('The Needs attention entry at the top of the sidebar lists every window, on all your connected hosts, that may be waiting for you, has failed, or has just finished. Press it (or View → Needs Attention) to see them; Open takes you straight to that window, and Dismiss hides one until it changes.'),
-      p('It works without any AI: belayterm reads it from what each window shows, every 15 to 20 seconds, on this computer only. "May be waiting" is a guess, from a question or prompt on screen after a minute of quiet. If you set up AI in Settings → AI, each item also has Summarise, which shows what would be sent before anything goes.'),
+      p('The Needs attention entry at the top of the sidebar lists every window, on all your connected hosts, that may be waiting for you, has failed, or has just stopped or finished. An agent that stops in the window you are looking at is not listed. Press it (or View → Needs Attention) to see them; Open takes you straight to that window, and Dismiss hides one until it changes.'),
+      p('It works without any AI: belayterm reads it from what each window shows, every 15 to 20 seconds, on this computer only. "May be waiting" is a guess, from a question or prompt on screen after a minute of quiet; Claude Code says itself when it asks for something. If you set up AI in Settings → AI, each item also has Summarise, which shows what would be sent before anything goes.'),
       p('When Claude Code is asking to run a command, the item shows it as a card: the exact command, what it says the command is for, and a tag for how careful to be ("Deletes or overwrites", "Take a look" or "Runs a command"). Approve once and Deny answer it without opening the window. belayterm checks the same question is still on screen first, and sends nothing if it has changed; a command that deletes or overwrites asks you once more. To always allow something, or to answer any other way, open the window and answer there.'),
-      p('When belayterm is not in front, it can also tell you with a system notification. Choose what in Settings → Notifications: waiting or failed (on at first), and finished (off at first).'),
+      p('When belayterm is not in front, it can also tell you with a system notification. Choose what in Settings → Notifications: waiting, stopped or failed (on at first), and finished (off at first).'),
     ],
   },
   {

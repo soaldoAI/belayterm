@@ -9,9 +9,11 @@
  *
  * Pure: the hook in App.tsx keeps the state and calls these.
  */
+import type { WindowAgentStatus } from '../shared/ipc';
 import type { AgentStatus, Host, TmuxSession } from './types';
 
-export type AttentionKind = 'awaiting' | 'failed' | 'done';
+/** `stopped`: an agent ended its turn. Never called finished: only the user can judge that. */
+export type AttentionKind = 'awaiting' | 'failed' | 'stopped' | 'done';
 
 export interface AttentionState {
   /** Each window's status in the latest listing, by window key. */
@@ -32,6 +34,8 @@ export interface AttentionItem {
   /** 1-based position among the session's windows; null when it has just one. */
   windowNumber: number | null;
   kind: AttentionKind;
+  /** The kind in words, saying "may be" only where it is a guess. */
+  label: string;
   since: number;
 }
 
@@ -45,8 +49,19 @@ function kindOfStatus(status: AgentStatus | null): AttentionKind | null {
   return status === 'awaiting-you' ? 'awaiting' : status === 'failed' ? 'failed' : null;
 }
 
-/** The next state from a fresh host list. Hosts that are not connected, or not listed, drop out. */
-export function nextAttention(previous: AttentionState, hosts: readonly Host[], now: number): AttentionState {
+/** The window in front of the user, when belayterm itself is. */
+export interface Watched {
+  hostId: string;
+  sessionId: string;
+  windowId: string;
+}
+
+/**
+ * The next state from a fresh host list. Hosts that are not connected, or not listed, drop out.
+ * An agent that stops in the `watched` window is not news: Claude ends its turn after every
+ * reply, and the user is reading that reply.
+ */
+export function nextAttention(previous: AttentionState, hosts: readonly Host[], now: number, watched: Watched | null = null): AttentionState {
   const next = emptyAttention();
   for (const host of hosts) {
     if (host.state !== 'connected' || host.sessionsStatus !== 'ready') {
@@ -60,13 +75,15 @@ export function nextAttention(previous: AttentionState, hosts: readonly Host[], 
         next.statuses.set(key, status);
         const changed = before !== undefined && before !== status;
         next.since.set(key, changed || before === undefined ? now : (previous.since.get(key) ?? now));
-        const finishedNow = before === 'running' && (status === 'idle-shell' || status === 'finished');
-        const doneAt = finishedNow ? now : status === 'idle-shell' || status === 'finished' ? previous.done.get(key) : undefined;
-        if (doneAt !== undefined) {
+        const finishedNow = before === 'running' && (status === 'idle-shell' || status === 'finished' || status === 'stopped');
+        const doneAt = finishedNow ? now : status === 'idle-shell' || status === 'finished' || status === 'stopped' ? previous.done.get(key) : undefined;
+        const read =
+          status === 'stopped' && watched?.hostId === host.id && watched.sessionId === session.id && watched.windowId === window.windowId;
+        if (doneAt !== undefined && !read) {
           next.done.set(key, doneAt);
         }
         if (!changed) {
-          for (const kind of ['awaiting', 'failed', 'done'] as const) {
+          for (const kind of ['awaiting', 'failed', 'stopped', 'done'] as const) {
             if (previous.dismissed.has(`${key} ${kind}`)) {
               next.dismissed.add(`${key} ${kind}`);
             }
@@ -78,9 +95,9 @@ export function nextAttention(previous: AttentionState, hosts: readonly Host[], 
   return next;
 }
 
-const ORDER: Record<AttentionKind, number> = { awaiting: 0, failed: 1, done: 2 };
+const ORDER: Record<AttentionKind, number> = { awaiting: 0, failed: 1, stopped: 2, done: 3 };
 
-/** What the panel lists: waiting first, then failed, then finished; oldest first in each. */
+/** What the panel lists: waiting first, then failed, then stopped, then finished; oldest first in each. */
 export function attentionItems(state: AttentionState, hosts: readonly Host[]): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const host of hosts) {
@@ -90,7 +107,7 @@ export function attentionItems(state: AttentionState, hosts: readonly Host[]): A
     for (const session of host.sessions) {
       session.windowStatuses.forEach((window, index) => {
         const key = windowKey(host.id, session.id, window.windowId);
-        const kind = kindOfStatus(window.status) ?? (state.done.has(key) ? 'done' : null);
+        const kind = kindOfStatus(window.status) ?? (state.done.has(key) ? (window.status === 'stopped' ? 'stopped' : 'done') : null);
         if (kind === null || state.dismissed.has(`${key} ${kind}`)) {
           return;
         }
@@ -101,7 +118,8 @@ export function attentionItems(state: AttentionState, hosts: readonly Host[]): A
           windowId: window.windowId,
           windowNumber: session.windowStatuses.length > 1 ? index + 1 : null,
           kind,
-          since: (kind === 'done' ? state.done.get(key) : state.since.get(key)) ?? 0,
+          label: kindLabel(kind, window),
+          since: (kind === 'done' || kind === 'stopped' ? state.done.get(key) : state.since.get(key)) ?? 0,
         });
       });
     }
@@ -132,8 +150,16 @@ export function runningCount(hosts: readonly Host[]): number {
 export const KIND_LABEL: Record<AttentionKind, string> = {
   awaiting: 'May be waiting for you',
   failed: 'Failed',
+  stopped: 'Ready to check',
   done: 'Finished',
 };
+
+export function kindLabel(kind: AttentionKind, window: Pick<WindowAgentStatus, 'reported' | 'asks'>): string {
+  if (kind === 'awaiting' && window.reported === true) {
+    return window.asks === 'permission' ? 'Asks for your permission' : window.asks === 'question' ? 'Asks you a question' : 'Waiting for you';
+  }
+  return KIND_LABEL[kind];
+}
 
 /** "just now", "4 min", "2 h": how long, from main's own clock readings in this window. */
 export function ago(since: number, now: number): string {

@@ -179,7 +179,8 @@ export function saveBridgePreferences(userDataDir: string, preferences: BridgePr
  * (ai/ai-settings.ts). The caller must check every field it reads back.
  */
 /**
- * Needs attention's notifications (owner 2026-12-27). `needs` (waiting for input, or failed)
+ * Needs attention's notifications (owner 2026-12-27). `needs` (waiting for input, an agent
+ * that stopped, or failed)
  * is on unless switched off; `done` (something finished) is off unless switched on, since a
  * shell returning to its prompt is common.
  */

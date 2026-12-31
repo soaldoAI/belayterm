@@ -12,6 +12,7 @@
  * that records which host it was asked to dial — so "what would have been connected to" is
  * observable without a network.
  */
+import { claudeAgentsCommand } from '../../src/main/tmux/commands';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostList, HostStateEvent, SessionListResult } from '@shared/ipc';
@@ -372,8 +373,9 @@ describe('sessions:list', () => {
     for (const session of sessions) {
       expect(Object.keys(session).sort()).toEqual([...EXPECTED_SESSION_SUMMARY_KEYS].sort());
     }
-    // The list, then the agent-status script (DESIGN §5), on the same host.
-    expect(ran.map((entry) => entry.id)).toEqual(['db', 'db']);
+    // The list, the agent-status script, then Claude's own listing (DESIGN §5), on the same host.
+    expect(ran.map((entry) => entry.id)).toEqual(['db', 'db', 'db']);
+    expect(ran[2]).toEqual({ id: 'db', command: claudeAgentsCommand(), input: '' });
     expect(ran[0]?.command).toContain('list-sessions');
     expect(ran[1]?.command).toContain('list-panes');
     call('hosts:disconnect', 'db');
@@ -433,6 +435,7 @@ describe('sessions:create', () => {
       expect.stringContaining('new-session -d -s dev-2;'),
       expect.stringContaining('list-sessions'),
       expect.stringContaining('list-panes'),
+      claudeAgentsCommand(),
     ]);
     call('hosts:disconnect', 'db');
   });
@@ -524,6 +527,7 @@ describe('sessions:rename', () => {
       expect.stringContaining('rename-session -t "$1" api;'),
       expect.stringContaining('list-sessions'),
       expect.stringContaining('list-panes'),
+      claudeAgentsCommand(),
     ]);
     call('hosts:disconnect', 'db');
   });

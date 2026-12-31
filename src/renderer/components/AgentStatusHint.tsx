@@ -1,8 +1,8 @@
 /**
- * The five agent states from DESIGN "The differentiator: AI agent awareness".
+ * The agent states from DESIGN "The differentiator: AI agent awareness".
  *
- * Read the honesty constraint in that section before changing anything here. Every one of
- * these is inferred from tmux pane metadata, and `awaiting you` is an outright guess. So:
+ * Read the honesty constraint in that section before changing anything here. Most of
+ * these are inferred from tmux pane metadata, and `awaiting you` can be an outright guess. So:
  *
  *  - no `aria-live`, no `role="alert"`, no toast, no badge count, no colour-filled pill;
  *  - the glyph carries the colour, the label carries the meaning, and the meaning is always
@@ -32,6 +32,11 @@ const PRESENTATION: Record<AgentStatus, StatusPresentation> = {
     glyph: '◆',
     label: 'awaiting you',
     hint: 'No output for several minutes and the last line looks like a prompt. A guess, not a fact.',
+  },
+  stopped: {
+    glyph: '■',
+    label: 'stopped',
+    hint: 'The agent says it has ended its turn and asks nothing.',
   },
   finished: {
     glyph: '✓',

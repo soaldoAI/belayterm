@@ -44,6 +44,7 @@ const GLYPH: Readonly<Record<TaskState, string>> = {
   running: '●',
   quiet: '●',
   awaiting: '◆',
+  stopped: '■',
   failed: '✕',
   finished: '✓',
   ended: '–',

@@ -1,0 +1,54 @@
+@@tty
+%0 /dev/pts/20
+%1 /dev/pts/21
+%2 /dev/pts/22
+%3 /dev/pts/23
+%4 /dev/pts/24
+@@ps
+pts/20   1857661 Ssl+
+pts/21   1857663 Ssl+
+pts/22   1857665 Ssl+
+pts/23   1857668 Ss+
+pts/24   1857670 Ss+
+pts/24   1857672 Sl+
+@@claude
+[
+  {
+    "pid": 1857663,
+    "cwd": "/home/alice/shop",
+    "kind": "interactive",
+    "startedAt": 1798696107951,
+    "sessionId": "00000000-0000-4000-8000-000000000000",
+    "name": "A private title 0",
+    "status": "waiting",
+    "waitingFor": "permission prompt"
+  },
+  {
+    "pid": 1857661,
+    "cwd": "/home/alice/shop",
+    "kind": "interactive",
+    "startedAt": 1798696108036,
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "name": "A private title 1",
+    "status": "idle"
+  },
+  {
+    "pid": 1857672,
+    "cwd": "/home/alice/shop",
+    "kind": "interactive",
+    "startedAt": 1798696108161,
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "name": "A private title 2",
+    "status": "idle"
+  },
+  {
+    "pid": 1857665,
+    "cwd": "/home/alice/shop",
+    "kind": "interactive",
+    "startedAt": 1798696108194,
+    "sessionId": "00000000-0000-4000-8000-000000000003",
+    "name": "A private title 3",
+    "status": "waiting",
+    "waitingFor": "input needed"
+  }
+]

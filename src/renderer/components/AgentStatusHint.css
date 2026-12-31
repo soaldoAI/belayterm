@@ -36,6 +36,10 @@
   color: var(--bt-status-failed);
 }
 
+.bt-status[data-status='stopped'] .bt-status__glyph {
+  color: var(--bt-status-finished);
+}
+
 .bt-status[data-status='idle-shell'] .bt-status__glyph {
   color: var(--bt-status-idle);
 }

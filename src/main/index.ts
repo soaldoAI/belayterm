@@ -172,6 +172,7 @@ const lastListed = new Map<string, number>();
 
 function tellAttention(events: AttentionEvent[]): void {
   const wanted = loadAttention(app.getPath("userData"));
+  // `stopped` goes with `needs`: an agent that ended its turn waits for the user's next word.
   const shown = events.filter((event) => (event.kind === "done" ? wanted.done : wanted.needs));
   if (shown.length === 0 || BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()) {
     return;

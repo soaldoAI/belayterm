@@ -160,6 +160,38 @@ export function agentStatusCommand(): RemoteCommand {
   return forRemoteShell(AGENT_STATUS_SCRIPT);
 }
 
+/**
+ * What Claude Code says about its own running sessions (DESIGN §5, "Asking the agent itself").
+ * `claude agents --json` is its documented listing for scripts: it starts no agent, asks no
+ * model and writes nothing. Versions without it answer "unknown option" and exit 1.
+ *
+ * Three parts. `@@tty`: each pane's terminal. `@@ps`: the terminal, id and state of every
+ * process that has one. `@@claude`: the listing, which names processes. A pane and a Claude on the
+ * same terminal belong together; that holds through wrapper scripts, and keeps a Claude inside a
+ * container or another tmux from being matched to the wrong pane.
+ *
+ * The folders are where its installers put it: an SSH command's PATH has none of them, and
+ * asking the login shell for its PATH every few seconds would run the user's startup files.
+ */
+export const CLAUDE_AGENTS_SCRIPT = [
+  'C=; for c in claude "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude "$HOME/.npm-global/bin/claude" "$HOME"/.nvm/versions/node/*/bin/claude; do if command -v "$c" >/dev/null 2>&1; then C=$c; break; fi; done',
+  'if [ -z "$C" ]; then exit 127; fi',
+  `T=; for t in ${TMUX_LOCATIONS.join(' ')}; do if command -v "$t" >/dev/null 2>&1; then T=$t; break; fi; done`,
+  `if [ -z "$T" ]; then exit ${String(TMUX_NOT_FOUND_EXIT)}; fi`,
+  'echo "@@tty"',
+  '"$T" list-panes -a -F "#{pane_id} #{pane_tty}" || exit $?',
+  'echo "@@ps"',
+  'ps -A -o tty= -o pid= -o stat= 2>/dev/null | grep "^[a-z]"',
+  'echo "@@claude"',
+  // An npm or nvm install starts through `env node`, which must then be beside it.
+  'case "$C" in */*) PATH="${C%/*}:$PATH";; esac',
+  '"$C" agents --json </dev/null 2>/dev/null',
+].join('; ');
+
+export function claudeAgentsCommand(): RemoteCommand {
+  return forRemoteShell(CLAUDE_AGENTS_SCRIPT);
+}
+
 /** `-u`: print names as UTF-8. Without it a server whose ssh session has no UTF-8 locale prints `_` for every non-ASCII byte. */
 export function listSessionsCommand(): RemoteCommand {
   return tmux(`-u list-sessions -F "${SESSION_FORMAT}" ";" list-sessions -F "${FOLDER_FORMAT}"`);
