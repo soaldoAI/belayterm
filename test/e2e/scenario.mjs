@@ -851,7 +851,20 @@ export default async function scenario(ui) {
   check('the keyboard is in the box, ready to type', await js(`document.activeElement?.classList.contains('bt-tasks__brief')`));
   check('Start waits for something to start', await js(`document.querySelector('.bt-tasks__start').disabled`));
   await shot('task-start-empty');
-  await js(`(() => { const i = document.querySelector('.bt-tasks__folder'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '~/shop'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  // Owner 2026-12-31: the Folder box searches the server, and Tab completes as a shell does.
+  await click('.bt-tasks__folder');
+  await until('what is beside the folder', `[...document.querySelectorAll('.bt-folderlist__option')].some((o) => o.textContent === '~/shop')`);
+  await js(`document.querySelector('.bt-tasks__folder').select()`);
+  await typeText('~/sho');
+  await until('the folder, found on the server', `document.querySelector('.bt-folderlist__note')?.textContent.startsWith('Tab') === true && [...document.querySelectorAll('.bt-folderlist__option')].some((o) => o.textContent === '~/shop')`);
+  check('the list is inside the window, under the box', await js(`(() => { const l = document.querySelector('.bt-folderlist').getBoundingClientRect(); const b = document.querySelector('.bt-tasks__folder').getBoundingClientRect(); return Math.abs(l.left - b.left) < 2 && l.top >= b.bottom - 1 && l.bottom <= window.innerHeight; })()`));
+  await shot('folder-search');
+  await key('Tab', 'Tab', 9);
+  await until('Tab completed it', `document.querySelector('.bt-tasks__folder').value === '~/shop/'`);
+  await key('Escape', 'Escape', 27);
+  await until('Escape closed the list', `document.querySelector('.bt-folderlist') === null`);
+  check('and only the list', await js(`document.querySelector('.bt-tasks__form') !== null`));
+  await js(`document.querySelector('.bt-tasks__brief').focus()`);
   await typeText(`Add VAT to the cart total; don't touch $HOME`);
   await until('the commands', `document.querySelector('.bt-tasks__commands') !== null`);
   const taskCommands = await js(`document.querySelector('.bt-tasks__commands').textContent`);

@@ -1061,6 +1061,7 @@ export function Sidebar({
               {host.state === 'connected' ? (
                 newSessionHostId === host.id ? (
                   <NewSessionForm
+                    hostId={host.id}
                     hostAlias={host.alias}
                     existingNames={host.sessions.map((session) => session.name)}
                     folders={knownFolders(host)}

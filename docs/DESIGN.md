@@ -270,6 +270,16 @@ command. The fixed script reads one line, expands a leading `~`, enters it with 
 `#(…)` in a folder's name would run as a command. A folder that is not there gives
 `no-such-folder`, and nothing is started.
 
+**Folder boxes search the server (owner 2026-12-31).** The Folder box of New session, Agent tasks
+and Send a secret is one component (`FolderBox`). Folders with sessions come first. A typed path
+drops down what is in it, and Tab completes it as a shell does; any other text of two letters or
+more is looked for by name, up to four levels below home, not inside hidden folders or
+`node_modules`. Free text always works. The page sends `folders:find` a host id and the text; main
+works out where to look (`folder-search.ts`) and runs one of three fixed `find` scripts over the
+existing connection. Folder and pattern go on **stdin**. It reads names and changes nothing, stops
+at 200, gives the page at most 50, and a name with a line break or a control character is left
+out. Main keeps and logs none of it.
+
 **Folder groups of the user's own (0.1.22, RTM F-27c, F-27d).** A session can be moved to another
 group by dragging it onto a folder row, or with right-click → **Move to folder group…** (the
 host's groups, **Where it started**, or another folder). Right-click a host → **New folder

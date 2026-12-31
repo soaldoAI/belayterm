@@ -1,0 +1,44 @@
+.bt-folderlist {
+  position: fixed;
+  inset: auto;
+  z-index: 60;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.25rem;
+  overflow-y: auto;
+  list-style: none;
+  color: var(--bt-text);
+  background: var(--bt-bg-raised);
+  border: 1px solid var(--bt-border-strong);
+  border-radius: var(--bt-radius);
+  box-shadow: var(--bt-shadow-dialog);
+}
+
+/* The start of a long path is cut, not its end: the end is what tells two folders apart. */
+.bt-folderlist__option {
+  padding: 0.3rem 0.45rem;
+  overflow: hidden;
+  direction: rtl;
+  font-family: var(--bt-font-mono);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.bt-folderlist__option:hover {
+  background: var(--bt-bg);
+}
+
+.bt-folderlist__option[aria-selected='true'] {
+  color: var(--bt-text-on-accent);
+  background: var(--bt-accent);
+}
+
+.bt-folderlist__note {
+  padding: 0.3rem 0.45rem 0.2rem;
+  font-size: 11px;
+  color: var(--bt-text-muted);
+}

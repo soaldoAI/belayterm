@@ -315,6 +315,11 @@ export const IPC_CHANNELS = [
    */
   'folders:get',
   'folders:set',
+  /**
+   * Search the server's folders, for a Folder box (owner 2026-12-31). Takes a listed host id and
+   * the box's text; answers folder names. Reads only, over the connection that is already there.
+   */
+  'folders:find',
   /*
    * Agent tasks (RTM F-70, F-72, F-87). `prepare` takes the form's fields and answers with the
    * exact commands; it looks at the server and changes nothing. `start` takes only the id of
@@ -1437,6 +1442,8 @@ export interface BelaytermApi {
     get(): Promise<FolderLayouts>;
     /** Rejects unless `hostId` is listed and `layout` passes `parseFolderLayout`. */
     set(hostId: string, layout: FolderLayout): Promise<void>;
+    /** Folders on the host that match what was typed, likeliest first; null when it did not answer. */
+    find(hostId: string, text: string): Promise<string[] | null>;
   };
   /** RTM F-70. Only `start` starts anything, and only a plan `prepare` answered with. */
   tasks: {

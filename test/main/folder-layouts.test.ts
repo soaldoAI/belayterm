@@ -147,6 +147,26 @@ describe('folders:set and folders:get', () => {
   });
 });
 
+describe('folders:find', () => {
+  it('takes a listed host and one text, and runs nothing for anything else', async () => {
+    const before = ran.length;
+    for (const args of [[], ['web'], ['web', 7], ['web', ['~']], ['web', 'x'.repeat(1025)], ['web', '~/', 'more'], ['nope', '~/'], [null, '~/']]) {
+      expect(() => call('folders:find', ...args), JSON.stringify(args)).toThrow(/IPC rejected/);
+    }
+    // Text that could be no folder is no error: it is somebody typing.
+    expect(await call('folders:find', 'web', '~/a\nb')).toEqual([]);
+    expect(await call('folders:find', 'web', 'a')).toEqual([]);
+    expect(ran.length).toBe(before);
+  });
+
+  it('runs one command for a search, with nothing of the text in it', async () => {
+    const before = ran.length;
+    expect(await call('folders:find', 'web', '~/marker-text')).toEqual([]);
+    expect(ran.length).toBe(before + 1);
+    expect(JSON.stringify(ran.at(-1))).not.toContain('marker-text');
+  });
+});
+
 describe('the folder check', () => {
   it('accepts ~, ~/… and absolute folders, without a trailing slash', () => {
     expect(normalizeLayoutFolder('~')).toBe('~');

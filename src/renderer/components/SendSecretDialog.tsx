@@ -11,6 +11,7 @@ import type { SecretDraft, SecretPlan, SecretPrepareResult, SecretProblem, Secre
 import type { Host } from '../types';
 import { taskFolders } from './AgentTasksPanel';
 import { Dialog } from './Dialog';
+import { FolderBox } from './FolderBox';
 import { isValidFolder } from './NewSessionForm';
 import './SendSecretDialog.css';
 
@@ -314,25 +315,18 @@ export function SendSecretDialog({ hosts, currentHostId, currentFolder, takeNow 
             </label>
             <label>
               <span>Project folder</span>
-              <input
+              <FolderBox
                 className="bt-secret__folder"
+                hostId={hostId}
                 value={folder}
-                list={`${id}-folders`}
-                maxLength={1024}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={sending}
-                aria-invalid={!folderOk}
-                onChange={(event) => {
-                  setFolder(event.target.value);
+                onChange={(next) => {
+                  setFolder(next);
                   setSendError(null);
                 }}
+                known={taskFolders(host)}
+                disabled={sending}
+                invalid={!folderOk}
               />
-              <datalist id={`${id}-folders`}>
-                {taskFolders(host).map((known) => (
-                  <option key={known} value={known} />
-                ))}
-              </datalist>
             </label>
           </div>
           <p id={`${id}-status`} role="status" className="bt-secret__status" data-problem={status !== '' && check.state !== 'checking'}>

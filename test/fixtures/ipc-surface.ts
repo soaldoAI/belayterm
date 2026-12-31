@@ -145,6 +145,8 @@ export const EXPECTED_CHANNELS = [
   'approvals:answer',
   'folders:get',
   'folders:set',
+  // A host id and the text in a Folder box; answers folder names. test/main/folder-search.test.ts.
+  'folders:find',
   // Agent tasks (RTM F-70). `prepare` takes the form and starts nothing; `start` and `forget`
   // take an id main handed out. Never a command. See test/main/tasks-ipc.test.ts.
   'tasks:get',

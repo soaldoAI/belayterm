@@ -466,6 +466,7 @@ function installBridge(list: HostList): Bridge {
         folderStore = { ...folderStore, [hostId]: layout };
         return Promise.resolve();
       },
+      find: () => Promise.resolve([]),
     },
     window: {
       minimize: () => undefined,
@@ -1284,7 +1285,8 @@ describe('tmux sessions (phase 3)', () => {
       act(() =>
         [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === 'New session with a name…')?.click(),
       );
-      expect([...container.querySelectorAll('.bt-newsession datalist option')].map((option) => option.getAttribute('value'))).toEqual(['~', '/srv/alpha', '~/zeta']);
+      act(() => container.querySelector<HTMLInputElement>('.bt-newsession__folder')?.click());
+      expect([...container.querySelectorAll('.bt-newsession [role="option"]')].map((option) => option.textContent)).toEqual(['~', '/srv/alpha', '~/zeta']);
       void bridge;
     });
 

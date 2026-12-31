@@ -139,6 +139,7 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
         '+ next to a folder starts a new session in that folder and opens it.',
         '+ New session under the host starts one in your home folder.',
         'Right-click the host → New session with a name… lets you name it and give any folder, such as ~/projects/web.',
+        'In any Folder box, type a path such as ~/pro and matching folders on the server drop down; Tab completes it, as in a shell. Type part of a name, such as web, to search for it.',
       ),
       p('Rename a session by clicking its name at the top, with F2 in the host list, or with Session → Rename Session….'),
       p('You can arrange the folder groups yourself. This changes only how belayterm lists sessions, on this computer: tmux cannot change where a session started, so the session and everything running in it stay as they are.'),

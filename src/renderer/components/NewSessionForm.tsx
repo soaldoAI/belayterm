@@ -13,9 +13,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import type { SessionListResult } from '../../shared/ipc';
 import { isValidSessionName, SESSION_NAME_RULE, SESSION_PROBLEM_TEXT } from '../hostStatus';
+import { FolderBox } from './FolderBox';
 import './NewSessionForm.css';
 
 interface NewSessionFormProps {
+  hostId: string;
   hostAlias: string;
   /** Names already on the host, so a clash is caught before the round trip. */
   existingNames: readonly string[];
@@ -37,7 +39,7 @@ export function isValidFolder(folder: string): boolean {
   });
 }
 
-export function NewSessionForm({ hostAlias, existingNames, folders = [], onCreate, onDone }: NewSessionFormProps): JSX.Element {
+export function NewSessionForm({ hostId, hostAlias, existingNames, folders = [], onCreate, onDone }: NewSessionFormProps): JSX.Element {
   const [name, setName] = useState('');
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -114,28 +116,19 @@ export function NewSessionForm({ hostAlias, existingNames, folders = [], onCreat
       <label className="bt-sr-only" htmlFor={`${inputId}-folder`}>
         Folder on {hostAlias} to start it in; empty for your home folder
       </label>
-      <input
+      <FolderBox
         id={`${inputId}-folder`}
         className="bt-newsession__input bt-newsession__folder"
+        hostId={hostId}
         value={folder}
         placeholder="folder (~ if empty)"
-        list={folders.length > 0 ? `${inputId}-folders` : undefined}
-        maxLength={1024}
-        autoComplete="off"
-        spellCheck={false}
+        known={folders}
         disabled={busy}
-        onChange={(event) => {
-          setFolder(event.target.value);
+        onChange={(next) => {
+          setFolder(next);
           setError(null);
         }}
       />
-      {folders.length > 0 ? (
-        <datalist id={`${inputId}-folders`}>
-          {folders.map((known) => (
-            <option key={known} value={known} />
-          ))}
-        </datalist>
-      ) : null}
       <div className="bt-newsession__actions">
         <button type="submit" className="bt-button bt-button--primary bt-newsession__button" disabled={busy}>
           {busy ? 'Creating…' : 'Create'}

@@ -823,6 +823,14 @@ export function answerApproval(
   return approvals.answer(hostId, windowId, fingerprint, choice).catch(() => ({ ok: false, problem: "failed" }) as const);
 }
 
+/** Folders on a connected host that match what was typed; null when that cannot be told. Never rejects. */
+export function findFolders(hostId: string, text: string): Promise<string[] | null> {
+  const folders = foldersApi();
+  return folders === undefined || !bridgeHasFunction(folders, "find")
+    ? Promise.resolve(null)
+    : folders.find(hostId, text).catch(() => null);
+}
+
 /**
  * Folder groups (RTM F-27c, F-27d), kept by main on this computer. Without the bridge (a
  * browser, an older preload) there are none and a change is simply not remembered.
