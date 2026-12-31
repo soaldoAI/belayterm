@@ -26,6 +26,7 @@ import {
   attachCalls,
   openLink,
   pasteImage,
+  windowFolder,
   dropImage,
   connectHost,
   disconnectHost,
@@ -108,9 +109,10 @@ type DialogState =
   /** Needs attention (owner 2026-12-27): the sidebar entry, View → Needs Attention, or a notification. */
   | { kind: 'attention' }
   /** Agent tasks (RTM F-70): the board, or the Start box when there are none yet. */
-  | { kind: 'tasks' }
+  /** `folder`: where the open tab was when the box was asked for; null when no session is open. */
+  | { kind: 'tasks'; folder: string | null }
   /** Send a secret (RTM F-92); `takeNow` when it opened from the warning on a paste. */
-  | { kind: 'secret'; takeNow: boolean }
+  | { kind: 'secret'; takeNow: boolean; folder: string | null }
   /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
   | { kind: 'guide'; section?: string }
   /** RTM F-12b: from Settings; back to Settings when done. */
@@ -783,6 +785,20 @@ export function App(): JSX.Element {
     null;
   const terminalWindows = (live?.windows ?? []).filter((window) => !detachedWindowIds.has(window.id));
 
+  /**
+   * Opens a box that starts from a folder, with the one the open TAB is in now. The session's own
+   * folder is only where it was started, and a key sent there could land in another project; it is
+   * the fallback for when tmux does not say.
+   */
+  async function openWithFolder(box: { kind: 'tasks' } | { kind: 'secret'; takeNow: boolean }): Promise<void> {
+    const attachId = live?.attachId ?? null;
+    const started = attached?.session.folder ?? null;
+    const now = attachId === null || activeWindow === null ? null : await windowFolder(attachId, activeWindow.id);
+    // Another session was opened meanwhile: this folder is not its folder.
+    if ((attachmentRef.current?.attachId ?? null) !== attachId) return;
+    setDialog({ ...box, folder: now ?? started });
+  }
+
   /** Hides a tab here. The window keeps running on the server; nothing is sent to tmux. */
   function detachWindow(windowId: string): void {
     setDetachedWindowIds((previous) => new Set(previous).add(windowId));
@@ -1166,7 +1182,7 @@ export function App(): JSX.Element {
         onSaveFolderLayout={(host, layout) => folderLayouts.save(host.id, layout)}
         folderNotice={folderLayouts.notice}
         tasksRunning={tasksRunning}
-        onShowTasks={() => setDialog({ kind: 'tasks' })}
+        onShowTasks={() => void openWithFolder({ kind: 'tasks' })}
       />
       <SidebarResizer width={sidebarWidth} onResize={resizeSidebar} />
 
@@ -1189,7 +1205,7 @@ export function App(): JSX.Element {
           onSendSecret={
             attached === null || attached.host.state !== 'connected' || !canSendSecrets()
               ? undefined
-              : () => setDialog({ kind: 'secret', takeNow: false })
+              : () => void openWithFolder({ kind: 'secret', takeNow: false })
           }
           renameRequest={renameRequest}
           onRenameSession={
@@ -1247,7 +1263,7 @@ export function App(): JSX.Element {
           }}
           pasteCheck={pasteCheck}
           toAgent={windowStatuses.some((entry) => entry.windowId === activeWindow?.id && entry.agent === true)}
-          onSendSafely={canSendSecrets() ? () => setDialog({ kind: 'secret', takeNow: true }) : undefined}
+          onSendSafely={canSendSecrets() ? () => void openWithFolder({ kind: 'secret', takeNow: true }) : undefined}
           onOpenLink={(url) =>
             live?.attachId !== null && live?.attachId !== undefined ? openLink(live.attachId, url) : Promise.resolve('refused' as const)
           }
@@ -1306,7 +1322,7 @@ export function App(): JSX.Element {
           list={taskList}
           hosts={hosts}
           currentHostId={attachment?.hostId ?? null}
-          currentFolder={attached?.session.folder ?? null}
+          currentFolder={dialog.folder}
           now={Date.now()}
           calls={TASK_CALLS}
           onStarted={(task) => void taskStarted(task)}
@@ -1323,7 +1339,7 @@ export function App(): JSX.Element {
         <SendSecretDialog
           hosts={hosts}
           currentHostId={attachment?.hostId ?? null}
-          currentFolder={attached?.session.folder ?? null}
+          currentFolder={dialog.folder}
           takeNow={dialog.takeNow}
           calls={SECRET_CALLS}
           onClose={() => setDialog(null)}

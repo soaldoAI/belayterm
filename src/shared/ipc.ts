@@ -258,6 +258,11 @@ export const IPC_CHANNELS = [
    */
   'attach:setJournal',
   /**
+   * The folder a window is in now, for the boxes that start from the open tab's folder (Send a
+   * secret, Agent tasks). Takes the attach id and a window id; answers a folder to show, or null.
+   */
+  'attach:windowFolder',
+  /**
    * Paste a picture (owner 2026-12-26). Takes the attach id and nothing else: main reads the
    * picture from the system clipboard itself, saves it on the attachment's host under a name
    * it makes, and answers the file's path. The renderer never sends bytes, a name or a path.
@@ -1412,6 +1417,8 @@ export interface BelaytermApi {
     renameWindow(attachId: string, windowId: string, name: string): Promise<void>;
     /** Rejects anything but a boolean. The state follows as a `journal` event. */
     setJournal(attachId: string, on: boolean): Promise<void>;
+    /** The folder the window's active pane is in now, home shown as `~`; null when tmux does not say. */
+    windowFolder(attachId: string, windowId: string): Promise<string | null>;
     /** Saves the clipboard's picture on the host; resolves with its path there, or why not. */
     pasteImage(attachId: string): Promise<PasteImageResult>;
     /** Saves a dropped picture's bytes on the host as PNG; resolves with its path there, or why not. */

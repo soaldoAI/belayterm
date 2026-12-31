@@ -539,6 +539,7 @@ function installBridge(list: HostList): Bridge {
       killSession: record('attach.killSession'),
       renameWindow: record('attach.renameWindow'),
       setJournal: record('attach.setJournal'),
+      windowFolder: () => Promise.resolve(null),
       pasteImage: () => Promise.resolve({ ok: false as const, problem: 'no-image' as const }),
       dropImage: () => Promise.resolve({ ok: false as const, problem: 'not-image' as const }),
       openLink: () => Promise.resolve('refused' as const),

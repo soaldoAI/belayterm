@@ -314,6 +314,7 @@ const api: BelaytermApi = {
     renameWindow: (attachId: string, windowId: string, name: string) =>
       invoke('attach:renameWindow', attachId, windowId, name) as Promise<void>,
     setJournal: (attachId: string, on: boolean) => invoke('attach:setJournal', attachId, on) as Promise<void>,
+    windowFolder: (attachId: string, windowId: string) => invoke('attach:windowFolder', attachId, windowId) as Promise<string | null>,
     pasteImage: (attachId: string) => invoke('attach:pasteImage', attachId) as Promise<PasteImageResult>,
     dropImage: (attachId: string, bytes: Uint8Array) => invoke('attach:dropImage', attachId, bytes) as Promise<PasteImageResult>,
     openLink: (attachId: string, url: string) => invoke('attach:openLink', attachId, url) as Promise<OpenLinkResult>,

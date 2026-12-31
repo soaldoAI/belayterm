@@ -56,6 +56,18 @@ export function taskFolders(host: Host | undefined): string[] {
   return [...folders].sort((a, b) => (a === '~' ? 1 : b === '~' ? -1 : a.localeCompare(b)));
 }
 
+/**
+ * The project the user is in, to start the next task from: the open tab's folder. After a task
+ * that tab is often in the task's own copy, and a copy of a copy is nobody's wish, so there it is
+ * the project the copy was made from. The home folder is not a project: null, and the last one used.
+ */
+export function projectAt(folder: string | null | undefined, tasks: TaskList['tasks'], hostId: string): string | null {
+  if (folder === null || folder === undefined || folder === '~') return null;
+  const made = tasks.find((task) => task.hostId === hostId && task.branch !== null && `${folder}/`.startsWith(`${task.folder}/`));
+  // Main names the copy `<project>-tasks/<name>`.
+  return made?.folder.replace(/-tasks\/[^/]+$/, '') ?? folder;
+}
+
 function branchText(branch: TaskBranch, folder: string): string {
   switch (branch) {
     case 'own':
@@ -81,16 +93,17 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
   const { list, calls, settleMs = 700 } = props;
   const { last } = list;
   const connected = props.hosts.filter((host) => host.state === 'connected');
+  const here = props.currentHostId === null ? null : projectAt(props.currentFolder, list.tasks, props.currentHostId);
   const likelyFolder = (on: string): string =>
-    (on === props.currentHostId ? props.currentFolder : null) ?? taskFolders(connected.find((host) => host.id === on))[0] ?? '~';
+    (on === props.currentHostId ? here : null) ?? taskFolders(connected.find((host) => host.id === on))[0] ?? '~';
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [brief, setBrief] = useState('');
   const [hostId, setHostId] = useState<string>(
-    () => [last?.hostId, props.currentHostId, connected[0]?.id].find((each) => connected.some((host) => host.id === each)) ?? '',
+    () => [here === null ? last?.hostId : null, props.currentHostId, last?.hostId, connected[0]?.id].find((each) => connected.some((host) => host.id === each)) ?? '',
   );
   const [folder, setFolder] = useState<string>(() =>
-    last !== null && last.hostId === hostId ? last.folder : likelyFolder(hostId),
+    last !== null && last.hostId === hostId && (here === null || hostId !== props.currentHostId) ? last.folder : likelyFolder(hostId),
   );
   const [agent, setAgent] = useState<TaskAgent>(last?.agent ?? 'claude-code');
   const [title, setTitle] = useState('');

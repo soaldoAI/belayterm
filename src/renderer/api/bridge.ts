@@ -578,6 +578,14 @@ export const attachCalls = {
       .catch(() => undefined),
 };
 
+/** The folder a window is in now, or null when that cannot be told. Never rejects. */
+export function windowFolder(attachId: string, windowId: string): Promise<string | null> {
+  const api = attachApi();
+  return api === undefined || !bridgeHasFunction(api, "windowFolder")
+    ? Promise.resolve(null)
+    : api.windowFolder(attachId, windowId).catch(() => null);
+}
+
 /** Opens a link from the session in the user's browser, through main. Never rejects. */
 export function openLink(attachId: string, url: string): Promise<OpenLinkResult> {
   const api = attachApi();
