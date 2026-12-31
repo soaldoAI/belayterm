@@ -33,6 +33,10 @@ describe('what a change means', () => {
     ['running', 'failed', 'failed'],
     ['running', 'idle-shell', 'done'],
     ['running', 'finished', 'done'],
+    ['running', 'stopped', 'stopped'],
+    ['awaiting-you', 'stopped', null],
+    ['stopped', 'awaiting-you', 'awaiting'],
+    [undefined, 'stopped', null],
     ['idle-shell', 'running', null],
     ['awaiting-you', 'awaiting-you', null],
     ['idle-shell', 'finished', null],
@@ -95,6 +99,16 @@ describe('the notification', () => {
     watch.observe('h', listing('running', 'running'));
     const [event] = watch.observe('h', listing('awaiting-you', 'running'));
     expect(notificationText([event!], alias)).toEqual({ title: 'A session needs you', body: 'agents · window 1 on build-box may be waiting for you.' });
+  });
+
+  it('drops "may be" only where the agent itself said it waits, and never calls a stopped one finished', () => {
+    const base = { hostId: 'h', sessionId: '$1', sessionName: 'agents', windowId: '@1', windowNumber: null };
+    const body = (over: object): string | undefined => notificationText([{ ...base, kind: 'awaiting', ...over } as never], alias)?.body;
+    expect(body({ reported: true, asks: 'permission' })).toBe('agents on build-box asks for your permission.');
+    expect(body({ reported: true, asks: 'question' })).toBe('agents on build-box asks you a question.');
+    expect(body({ reported: true })).toBe('agents on build-box is waiting for you.');
+    expect(body({})).toBe('agents on build-box may be waiting for you.');
+    expect(body({ kind: 'stopped' })).toBe('agents on build-box has stopped and is ready to check.');
   });
 
   it('folds a burst into one notice, naming at most three', () => {

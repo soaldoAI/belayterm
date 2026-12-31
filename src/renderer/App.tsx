@@ -76,7 +76,7 @@ import { taskCards, type TaskCard } from './tasks';
 const APPROVAL_CALLS: ApprovalCalls = { read: readApproval, answer: answerApproval };
 const SECRET_CALLS: SecretCalls = { take: takeSecret, prepare: prepareSecret, send: sendSecret, drop: dropSecret };
 const TASK_CALLS: TaskCalls = { prepare: prepareTask, start: startTask };
-import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem } from './attention';
+import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem, type Watched } from './attention';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
@@ -279,6 +279,8 @@ export function App(): JSX.Element {
   /** While you were away is open for this session (RTM F-48). */
   const [away, setAway] = useState<{ hostId: string; sessionId: string; sessionName: string } | null>(null);
   const [attention, setAttention] = useState(emptyAttention);
+  /** The window on screen, for the attention effect, which runs on listings and not on tab changes. */
+  const watchedRef = useRef<Watched | null>(null);
   /** Whether Settings → AI has someone to ask: Summarise is offered only then. */
   const [aiReady, setAiReady] = useState(false);
   /** The same, for the event handler, which must not see a stale render's value. */
@@ -694,7 +696,7 @@ export function App(): JSX.Element {
 
   // Needs attention: recomputed from every host listing (attention.ts). No AI involved.
   useEffect(() => {
-    setAttention((state) => nextAttention(state, hosts, Date.now()));
+    setAttention((state) => nextAttention(state, hosts, Date.now(), document.hasFocus() ? watchedRef.current : null));
   }, [hosts]);
   const attentionList = useMemo(() => attentionItems(attention, hosts), [attention, hosts]);
   // Summarise is offered only when Settings → AI has someone to ask; checked as the panel opens.
@@ -783,6 +785,7 @@ export function App(): JSX.Element {
     openWindows.find((window) => window.id === tmuxActive) ??
     openWindows[0] ??
     null;
+  watchedRef.current = live === null || activeWindow === null ? null : { hostId: live.hostId, sessionId: live.sessionId, windowId: activeWindow.id };
   const terminalWindows = (live?.windows ?? []).filter((window) => !detachedWindowIds.has(window.id));
 
   /**

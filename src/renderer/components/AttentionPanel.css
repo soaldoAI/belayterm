@@ -31,7 +31,8 @@
   color: var(--bt-status-failed);
 }
 
-.bt-attention__item[data-kind='done'] .bt-attention__glyph {
+.bt-attention__item[data-kind='done'] .bt-attention__glyph,
+.bt-attention__item[data-kind='stopped'] .bt-attention__glyph {
   color: var(--bt-status-finished);
 }
 

@@ -15,8 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { TaskList, TaskRequest } from '@shared/ipc';
 import { createTasks, type TaskControl, type TaskSource } from '../../src/main/agents/tasks';
-import { taskCheckCommand, taskStartCommand, taskStartInput, sessionFolderInput, agentStatusCommand } from '../../src/main/tmux/commands';
+import { taskCheckCommand, taskStartCommand, taskStartInput, sessionFolderInput, agentStatusCommand, claudeAgentsCommand } from '../../src/main/tmux/commands';
 import { readPaneReport, statusesBySession } from '../../src/main/tmux/agent-status';
+import { readClaudeAgents } from '../../src/main/tmux/claude-agents';
 import type { RemoteResult } from '../../src/main/tmux/sessions';
 
 const run = promisify(execFile);
@@ -28,12 +29,14 @@ const IMAGES = [
     image: 'ubuntu:22.04',
     setup: 'apt-get update -qq && apt-get install -qq -y tmux git >/dev/null 2>&1 && useradd -m -s /bin/bash alice',
     shells: ['/bin/bash'],
+    psNamesTerminals: true,
   },
   {
     name: 'tmux 3.5a (alpine 3.22)',
     image: 'alpine:3.22',
     setup: 'apk add -q tmux git bash zsh fish coreutils && adduser -D -s /bin/bash alice',
     shells: ['/bin/bash', '/bin/zsh', '/usr/bin/fish', '/bin/sh'],
+    psNamesTerminals: false,
   },
 ] as const;
 
@@ -44,6 +47,13 @@ env > "$HOME/env.txt"
 case "$*" in *"exit badly"*) exit 3;; *"exit well"*) exit 0;; esac
 echo "Shall I go on?"
 exec sleep 600
+`;
+
+/** Lists itself as idle, the way `claude agents --json` lists a session. */
+const LISTER = `#!/bin/sh
+if [ "$1 $2" = "agents --json" ]; then exec cat "$HOME/agents.json"; fi
+echo "[{\\"pid\\":$$,\\"status\\":\\"idle\\"}]" > "$HOME/agents.json"
+while :; do sleep 1; done
 `;
 
 const PREPARE = `
@@ -239,6 +249,21 @@ for (const target of IMAGES) {
       await sh('mv tools/codex tools/codex-away');
       expect(await tasks.prepare(request({ agent: 'codex' }))).toEqual({ ok: false, problem: 'agent-not-found' });
       await sh('mv tools/codex-away tools/codex');
+    });
+
+    // A stand-in for Claude's listing; the real one is recorded in test/fixtures/agents. What is
+    // real here is tmux, ps and the script, run as sshd runs it.
+    it('finds which pane a Claude is in (busybox ps cannot say, and then nothing is claimed)', async () => {
+      await sh(`mkdir -p .local/bin; printf '%s' '${LISTER}' > .local/bin/claude; chmod +x .local/bin/claude`);
+      const pane = (await sh('tmux new-session -d -P -F "#{pane_id}" -s lister "$HOME/.local/bin/claude"')).trim();
+      await expect.poll(() => sh('cat agents.json 2>/dev/null'), { timeout: 20_000 }).toContain('idle');
+      for (const each of target.shells) {
+        shell = each;
+        const reports = readClaudeAgents(await exec(claudeAgentsCommand()));
+        shell = target.shells[0];
+        expect(reports === null ? null : [...reports], each).toEqual(target.psNamesTerminals ? [[pane, { status: 'stopped' }]] : []);
+      }
+      await sh('tmux kill-session -t "=lister"; rm -f .local/bin/claude agents.json');
     });
 
     it('keeps the window when the agent ends, so tmux can say finished or failed', async () => {

@@ -69,6 +69,7 @@ function fenceSafe(text: string): string {
 const STATUS_WORDS: Record<AgentStatus, string> = {
   running: 'printing output recently',
   'awaiting-you': 'possibly waiting for input',
+  stopped: 'an AI agent that has ended its turn',
   finished: 'its program exited successfully',
   failed: 'its program exited with an error',
   'idle-shell': 'an idle shell',

@@ -33,6 +33,7 @@ describe('taskCard', () => {
     ['running', 'running', 'running'],
     [null, 'running', 'open, no new output'],
     ['awaiting-you', 'needs-you', 'may be waiting for you'],
+    ['stopped', 'needs-you', 'has stopped; ready to check'],
     ['failed', 'needs-you', 'failed'],
     ['finished', 'done', 'finished'],
   ] as const)('a window that is %s goes in %s', (status, column, text) => {

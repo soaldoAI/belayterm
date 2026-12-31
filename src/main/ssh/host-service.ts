@@ -46,10 +46,12 @@ import {
   writeNewHost,
 } from '../host-files.js';
 import { readPaneReport, withAgentStatus, type PaneReport } from '../tmux/agent-status.js';
+import { mayRunClaude, readClaudeAgents, type AgentReport } from '../tmux/claude-agents.js';
 import { choiceKind, isShown, withAddedHost, type HostChoice } from '../host-choice.js';
 import {
   agentStatusCommand,
   attachControlCommand,
+  claudeAgentsCommand,
   listSessionsCommand,
   newSessionCommand,
   NO_SUCH_FOLDER_EXIT,
@@ -418,6 +420,37 @@ function problemOf(error: unknown): SessionProblem {
   return 'tmux-failed';
 }
 
+/**
+ * How long a host that could not answer is left alone. An older Claude Code takes a second or two
+ * of the server's processor to say "unknown option", too much to spend every few seconds.
+ */
+export const ASK_CLAUDE_AGAIN_MS = 10 * 60_000;
+/** After no answer at all (a slow server, a hiccup), which says nothing about its version. */
+export const ASK_CLAUDE_RETRY_MS = 60_000;
+/** The session list waits for this answer, so not for long. It normally takes under a second. */
+const ASK_CLAUDE_TIMEOUT_MS = 5_000;
+/** Per connection, so a reconnect asks again. */
+const claudeSilentUntil = new WeakMap<OpenConnection, number>();
+
+/** What the Claude Code sessions on this host say of themselves; empty when that cannot be known. */
+async function askClaude(connection: OpenConnection, report: PaneReport | null): Promise<ReadonlyMap<string, AgentReport>> {
+  if (report === null || !mayRunClaude(report) || Date.now() < (claudeSilentUntil.get(connection) ?? 0)) {
+    return new Map();
+  }
+  let quietFor = ASK_CLAUDE_AGAIN_MS;
+  try {
+    // No input: this is the call that takes a time limit.
+    const answer = readClaudeAgents(await connection.runWithInput(claudeAgentsCommand(), Buffer.alloc(0), ASK_CLAUDE_TIMEOUT_MS));
+    if (answer !== null) {
+      return answer;
+    }
+  } catch {
+    quietFor = ASK_CLAUDE_RETRY_MS;
+  }
+  claudeSilentUntil.set(connection, Date.now() + quietFor);
+  return new Map();
+}
+
 async function listOn(connection: OpenConnection): Promise<SessionListResult> {
   let listed: SessionListResult;
   try {
@@ -436,7 +469,7 @@ async function listOn(connection: OpenConnection): Promise<SessionListResult> {
   } catch {
     report = null;
   }
-  return { ok: true, sessions: withAgentStatus(listed.sessions, report) };
+  return { ok: true, sessions: withAgentStatus(listed.sessions, report, await askClaude(connection, report)) };
 }
 
 /** Long enough for a large screenshot over a slow link; a picture that takes longer is not coming. */

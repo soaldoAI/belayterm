@@ -1,6 +1,6 @@
 /**
  * Needs attention (owner 2026-12-27): one list of the windows, across every connected host,
- * that may be waiting for the user, have failed, or have just finished, each one click from
+ * that may be waiting for the user, have failed, or have just stopped or finished, each one click from
  * being open. Works with no AI at all; where AI is set up, each item can also be summarised
  * through While you were away, with its preview before anything is sent.
  *
@@ -8,12 +8,12 @@
  * and nothing here flashes or pulses.
  */
 import type { JSX } from 'react';
-import { ago, KIND_LABEL, type AttentionItem } from '../attention';
+import { ago, type AttentionItem } from '../attention';
 import { Dialog } from './Dialog';
 import { ApprovalCard, type ApprovalCalls } from './ApprovalCard';
 import './AttentionPanel.css';
 
-const GLYPH = { awaiting: '◆', failed: '✕', done: '✓' } as const;
+const GLYPH = { awaiting: '◆', failed: '✕', stopped: '■', done: '✓' } as const;
 
 interface AttentionPanelProps {
   items: readonly AttentionItem[];
@@ -71,7 +71,7 @@ export function AttentionPanel(props: AttentionPanelProps): JSX.Element {
                     <strong>{placeText(item)}</strong> <span className="bt-attention__host">on {item.host.alias}</span>
                   </div>
                   <div className="bt-attention__kind">
-                    {KIND_LABEL[item.kind]}
+                    {item.label}
                     {item.kind === 'done' ? `, ${ago(item.since, now)}${ago(item.since, now) === 'just now' ? '' : ' ago'}` : ` · ${ago(item.since, now)}`}
                   </div>
                 </div>
@@ -97,7 +97,7 @@ export function AttentionPanel(props: AttentionPanelProps): JSX.Element {
         )}
         <p className="bt-settings__note bt-attention__note">
           belayterm reads this from what each window shows, every 15 to 20 seconds, on this computer only.
-          &ldquo;May be waiting&rdquo; is a guess.
+          &ldquo;May be waiting&rdquo; is a guess; Claude Code says itself what it is waiting for.
           {props.onSummarise === undefined ? ' To get a short AI summary of a session, set up AI in Settings → AI.' : ''}{' '}
           <button type="button" className="bt-textbutton bt-attention__settings" onClick={props.onShowSettings}>
             Notification settings

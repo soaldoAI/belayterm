@@ -31,7 +31,7 @@ export function NotificationSettings(): JSX.Element | null {
       </h3>
       <label className="bt-settings__check">
         <input type="checkbox" className="bt-notify__needs" checked={settings.needs} onChange={(event) => toggle('needs', event.currentTarget.checked)} />{' '}
-        Tell me when a session may be waiting for me, or something failed
+        Tell me when a session may be waiting for me, an agent stops, or something failed
       </label>
       <label className="bt-settings__check">
         <input type="checkbox" className="bt-notify__done" checked={settings.done} onChange={(event) => toggle('done', event.currentTarget.checked)} />{' '}

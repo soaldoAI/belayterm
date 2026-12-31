@@ -13,6 +13,7 @@
  * The last line of each window is read here and nowhere else: it is the user's screen. Only
  * the derived status leaves this file (DESIGN §6).
  */
+import type { AgentReport } from './claude-agents.js';
 import type { AgentStatus, TmuxSessionSummary, WindowAgentStatus } from '../../shared/ipc.js';
 import { LAST_LINES } from './commands.js';
 import type { RemoteResult } from './sessions.js';
@@ -138,7 +139,7 @@ export function readPaneReport(result: RemoteResult): PaneReport | null {
 const AGENTS = new Set(['claude', 'codex', 'gemini', 'grok', 'aider', 'cursor-agent', 'opencode', 'node']);
 
 /** Shells, by the name tmux reports. A login shell may be reported with a leading `-`. */
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ash', 'fish', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'busybox']);
+export const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ash', 'fish', 'ksh', 'mksh', 'tcsh', 'csh', 'nu', 'busybox']);
 
 export function isShell(command: string): boolean {
   return SHELLS.has(command.replace(/^-/, ''));
@@ -205,7 +206,7 @@ export function classifyPane(pane: PaneState, lastLines: readonly string[] | und
 }
 
 /** Which status the sidebar shows for a session: the one most worth a look. */
-const ROLL_UP_ORDER: readonly AgentStatus[] = ['awaiting-you', 'failed', 'running', 'finished', 'idle-shell'];
+const ROLL_UP_ORDER: readonly AgentStatus[] = ['awaiting-you', 'failed', 'running', 'stopped', 'finished', 'idle-shell'];
 
 export function rollUp(statuses: readonly (AgentStatus | null)[]): AgentStatus | null {
   return ROLL_UP_ORDER.find((status) => statuses.includes(status)) ?? null;
@@ -217,18 +218,35 @@ export interface SessionStatuses {
   windows: WindowAgentStatus[];
 }
 
-export function statusesBySession(report: PaneReport): Map<string, SessionStatuses> {
+/**
+ * What the agents in a window say of themselves. One in a pane beside the active one counts too:
+ * a question there is still a question. The active pane's word wins only when none is waiting.
+ */
+function reportedFor(pane: PaneState, panes: readonly PaneState[], reports: ReadonlyMap<string, AgentReport>): AgentReport | undefined {
+  const waiting = panes
+    .filter((each) => each.windowId === pane.windowId && !each.dead)
+    .map((each) => reports.get(each.paneId))
+    .find((each) => each?.status === 'awaiting-you');
+  return waiting ?? (pane.dead ? undefined : reports.get(pane.paneId));
+}
+
+const NO_REPORTS: ReadonlyMap<string, AgentReport> = new Map();
+
+export function statusesBySession(report: PaneReport, reports: ReadonlyMap<string, AgentReport> = NO_REPORTS): Map<string, SessionStatuses> {
   const result = new Map<string, SessionStatuses>();
   for (const pane of report.panes) {
     if (!pane.active) {
       continue;
     }
     const entry = result.get(pane.sessionId) ?? { agentStatus: null, windows: [] };
+    const reported = reports.size === 0 ? undefined : reportedFor(pane, report.panes, reports);
     entry.windows.push({
       windowId: pane.windowId,
-      status: classifyPane(pane, report.lastLines.get(pane.paneId), report.now),
+      status: reported?.status ?? classifyPane(pane, report.lastLines.get(pane.paneId), report.now),
       ...(pane.dead && pane.deadStatus === null ? { ended: true as const } : {}),
-      ...(!pane.dead && AGENTS.has(pane.command) ? { agent: true as const } : {}),
+      ...(!pane.dead && (AGENTS.has(pane.command) || reported !== undefined) ? { agent: true as const } : {}),
+      ...(reported === undefined ? {} : { reported: true as const }),
+      ...(reported?.asks === undefined ? {} : { asks: reported.asks }),
     });
     result.set(pane.sessionId, entry);
   }
@@ -239,8 +257,12 @@ export function statusesBySession(report: PaneReport): Map<string, SessionStatus
 }
 
 /** The session list with statuses filled in; with none (all null) when there is no report. */
-export function withAgentStatus(sessions: readonly TmuxSessionSummary[], report: PaneReport | null): TmuxSessionSummary[] {
-  const statuses = report === null ? new Map<string, SessionStatuses>() : statusesBySession(report);
+export function withAgentStatus(
+  sessions: readonly TmuxSessionSummary[],
+  report: PaneReport | null,
+  reports: ReadonlyMap<string, AgentReport> = NO_REPORTS,
+): TmuxSessionSummary[] {
+  const statuses = report === null ? new Map<string, SessionStatuses>() : statusesBySession(report, reports);
   return sessions.map((session) => {
     const found = statuses.get(session.id);
     return { ...session, agentStatus: found?.agentStatus ?? null, windowStatuses: found?.windows ?? [] };

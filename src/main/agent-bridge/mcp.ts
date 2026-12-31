@@ -99,8 +99,9 @@ export const TOOLS = [
     title: 'List tmux sessions',
     description:
       "The user's connected hosts in belayterm, each host's tmux sessions, and each window's id and status " +
-      'hint (running, awaiting-you, finished, failed, idle-shell, or null when unknown). "awaiting-you" is a ' +
-      'guess that a program is waiting for input. Hosts that are not connected are not listed and are never contacted.',
+      'hint (running, awaiting-you, stopped, finished, failed, idle-shell, or null when unknown). "awaiting-you" is a ' +
+      'guess that a program is waiting for input, unless the window says "reported": then the agent itself said so. ' +
+      '"stopped" is an agent that ended its turn and asks nothing. Hosts that are not connected are not listed and are never contacted.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
@@ -278,7 +279,7 @@ async function listSessions(id: RpcId, args: Record<string, unknown>, source: Br
           attachedClients: session.attachedClients,
           lastActivity: new Date(session.lastActivityAt * 1000).toISOString(),
           status: session.agentStatus,
-          windows: session.windowStatuses.map((window) => ({ window: window.windowId, status: window.status })),
+          windows: session.windowStatuses.map((window) => ({ window: window.windowId, status: window.status, ...(window.reported === true ? { reported: true } : {}) })),
         })),
       };
     }),

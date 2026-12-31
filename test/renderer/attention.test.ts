@@ -56,6 +56,33 @@ describe('the list', () => {
     expect(items[2]?.since).toBe(3000);
   });
 
+  // Symptom: "Needs attention 14", nearly all of them agents that had simply finished.
+  it('lists an agent that stopped only after it ran here, as ready to check', () => {
+    let { state, items } = step(emptyAttention(), [host('a', ['stopped', 'running'])], 1000);
+    expect(items).toEqual([]);
+    ({ state, items } = step(state, [host('a', ['stopped', 'stopped'])], 2000));
+    expect(items.map((item) => [item.windowNumber, item.kind, item.label, item.since])).toEqual([[2, 'stopped', 'Ready to check', 2000]]);
+    ({ items } = step(state, [host('a', ['stopped', 'running'])], 3000));
+    expect(items).toEqual([]);
+  });
+
+  it('does not list an agent that stops in the window being looked at, and drops it once looked at', () => {
+    const at = (windowId: string): Parameters<typeof nextAttention>[3] => ({ hostId: 'a', sessionId: '$1', windowId });
+    const running = nextAttention(emptyAttention(), [host('a', ['running', 'running'])], 1000);
+    const stopped = [host('a', ['stopped', 'stopped'])];
+    const state = nextAttention(running, stopped, 2000, at('@1'));
+    expect(attentionItems(state, stopped).map((item) => item.windowNumber)).toEqual([2]);
+    expect(attentionItems(nextAttention(state, stopped, 3000, at('@2')), stopped)).toEqual([]);
+    expect(attentionItems(nextAttention(running, stopped, 2000, { ...at('@1')!, hostId: 'b' }), stopped)).toHaveLength(2);
+  });
+
+  it('says "may be" for a guess, and what the agent said otherwise', () => {
+    const asking = host('a', ['awaiting-you', 'awaiting-you']);
+    Object.assign(asking.sessions[0]!.windowStatuses[1]!, { reported: true, asks: 'permission' });
+    const { items } = step(emptyAttention(), [asking], 1000);
+    expect(items.map((item) => item.label)).toEqual(['May be waiting for you', 'Asks for your permission']);
+  });
+
   it('puts the longest-waiting first, and drops hosts that are not connected', () => {
     const { state } = step(emptyAttention(), [host('a', ['running']), host('b', ['awaiting-you'])], 1000);
     const { items } = step(state, [host('a', ['awaiting-you']), host('b', ['awaiting-you']), host('c', ['failed'], 'offline')], 5000);

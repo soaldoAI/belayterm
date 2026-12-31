@@ -517,6 +517,7 @@ So the sidebar shows, per window, one of:
 ```
   ● running        output within the last 30s
   ◆ awaiting you   no output for N minutes, last line looks like a prompt
+  ■ stopped        the agent says it ended its turn and asks nothing
   ✓ finished       process exited 0
   ✕ failed         process exited non-zero
   ○ idle shell     just a shell, nothing running
@@ -542,6 +543,30 @@ Claude Code's questions and four-choice permission prompts got no hint). And
 a real tmux taught that a busy shell script and a script at `read` both report `bash`/`sh`, so
 "it is a shell" alone never means idle. A session shows its most urgent window. The screen
 lines never leave the main process; only the status word does.
+
+**Asking the agent itself (2026-12-31, `src/main/tmux/claude-agents.ts`):** a Claude Code that has
+finished and one that waits for an answer draw the same `❯` input line, so the rules above called
+nearly every finished agent "awaiting you". Claude Code knows better, and says so: `claude agents
+--json`, its documented listing for scripts, gives each running session's status (`busy`, `idle`,
+`waiting`) and what it waits for (`permission prompt`, `input needed`). Checked against 2.1.355 with
+a real permission prompt and a real question. It starts no agent and asks no model.
+
+- **Matching:** the listing names processes; a pane and a Claude in the foreground of the same
+  terminal belong together. A Claude inside a container or a nested tmux matches nothing.
+- **When:** after the pane report, and only if a pane may be running Claude. Versions without it
+  (2.1.40 and older were tried) answer "unknown option"; that host is then left alone for ten minutes.
+  No answer within five seconds: left alone for one.
+- **What is kept:** the status and what it waits for. The listing also holds folders and
+  conversation titles; those are dropped where they are read.
+- **What it changes:** `busy` → running, `waiting` → awaiting you, `idle` → **stopped**, a new
+  status that is never guessed. A window whose agent reported is marked, and only there may the UI
+  drop "may be". A status belayterm does not know is no report. Every other case, Codex and older
+  versions included, keeps the rules above.
+- **Panes:** a waiting Claude in any pane of a window counts, not only in the active one.
+- **Attention:** running → stopped is listed as **Ready to check**. It is not called finished,
+  because only the user can judge that. An agent that was already
+  stopped on connecting is not listed, nor one that stops in the window the user is looking at. Its
+  notification goes with "waiting or failed", since a stopped agent waits for the next word.
 
 **Noticing without being interrupted (phase 7b):** the number of windows awaiting you, across
 connected hosts, is the app icon's badge — the Dock on macOS, launchers that support it on
@@ -646,7 +671,7 @@ approves and Esc cancels). The screen is read only when the list is open, and on
 question leaves main. This answers the agent only when the user clicks: it is not an
 auto-response, and the constraint below still holds.
 
-**Honesty constraint:** "awaiting you" is a heuristic, not a fact. The UI must never claim
+**Honesty constraint:** "awaiting you" is a heuristic, not a fact, unless the agent itself reported it. The UI must never claim
 certainty it does not have: it says "may be waiting", never flashes or pulses, and never
 auto-responds to an agent on the user's behalf. The notifications above are the user's
 choice and can be switched off.
