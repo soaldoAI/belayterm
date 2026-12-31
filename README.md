@@ -43,16 +43,17 @@ silicon. The first time a Mac opens it, macOS says it "could not verify" the app
 Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
 [full install guide](#install).
 
-### ✨ New in 0.1.27
+### ✨ New in 0.1.28
 
-- **Knows when Claude Code really needs you:** belayterm now asks Claude Code itself instead of
-  guessing from the screen. "Asks for your permission" and "Asks you a question" mean just that.
-- **Ready to check:** an agent that has stopped is listed as that, no longer as waiting for you.
+- **A dashboard of all your agents:** each agent on your connected servers is a card in To do,
+  Working, Needs you, Ready to check or Done. Cards move by themselves; only you mark work done.
+- **A smaller terminal under it:** drag it taller, give it the whole window, or hide it.
+- **To do:** write a task down now and start it later.
 
-Recently added: finding any folder on the server as you type (0.1.26),
+Recently added: belayterm asks Claude Code itself whether it needs you, instead of guessing
+(0.1.27), finding any folder on the server as you type (0.1.26), and
 [Send a secret](#for-ai-coding-agents), which puts a key in your project's `.env` without it
-passing through an AI agent's chat (0.1.25), and [Agent tasks](#for-ai-coding-agents), to start
-a coding agent from one box (0.1.23).
+passing through an AI agent's chat (0.1.25).
 [All release notes](https://github.com/soaldoAI/belayterm/releases).
 
 tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
