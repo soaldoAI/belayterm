@@ -956,38 +956,52 @@ export default async function scenario(ui) {
     ].join('\n'),
     'agents',
   );
-  for (const name of Object.keys(agents)) await until(`${name} is working`, `${cardIn(name)} === 'working'`, 60_000);
-  await runThere(report(null), 'changed');
-  for (const [name, status] of Object.entries(agents)) {
-    const column = { busy: 'working', idle: 'check' }[status] ?? 'needs-you';
-    await until(`${name} is in ${column}`, `${cardIn(name)} === '${column}'`, 60_000);
+  // An agent's report is matched to its window by terminal. WSL 1, the Windows runner's stand-in
+  // server, may have a `ps` that cannot say; then the app must claim nothing. Nowhere else.
+  await runThere('ps -o tty= -o pid= -o stat= -p $$', 'asked');
+  const ofShell = await js(`[...document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div')].map((r) => r.textContent.trim()).filter((t) => t !== '' && !t.includes('$') && !t.startsWith('asked')).join(' | ')`);
+  console.log(`  what this server's ps says of the shell: "${ofShell}"`);
+  const namesTerminals = /^[a-z]\S*\s+\d+\s+\S*\+/.test(ofShell);
+  check('this server can say which terminal a program is in, or is WSL 1', namesTerminals || process.platform === 'win32');
+  if (namesTerminals) {
+    for (const name of Object.keys(agents)) await until(`${name} is working`, `${cardIn(name)} === 'working'`, 60_000);
+    await runThere(report(null), 'changed');
+    for (const [name, status] of Object.entries(agents)) {
+      const column = { busy: 'working', idle: 'check' }[status] ?? 'needs-you';
+      await until(`${name} is in ${column}`, `${cardIn(name)} === '${column}'`, 60_000);
+    }
+    check('the top line counts who needs the user', await js(`document.querySelector('.bt-dash__count').textContent.includes('2 need you')`));
+    await settled();
+    check('no copy of a card is left behind', await js(`document.querySelectorAll('.bt-dash__columns article:not([data-card])').length === 0`));
+    await js(`[...document.querySelectorAll('.bt-dash__open')].find((c) => c.querySelector('strong').textContent === 'search-page').click()`);
+    await until('a click opens that agent below', `document.querySelector('.bt-session-header__title')?.textContent.includes('search-page') && document.querySelector('.bt-main > .bt-terminal .xterm-rows')?.textContent.includes('Working on it')`);
+    await settled();
+    await shot('dashboard-many');
+    check('every name is whole, and nothing sticks out of a card', (await js(cardsFit)) === '[]');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1900, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await until('in a wide window the terminal is beside the agents', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().left >= document.querySelector('.bt-dash').getBoundingClientRect().right - 1`);
+    await settled();
+    await until('the session fits the space beside them', `(() => { const x = document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])'); return x.scrollWidth <= x.clientWidth + 1; })()`);
+    check('its name is whole', await js(`(() => { const n = document.querySelector('.bt-session-header__name'); return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().left + 1 || n.getBoundingClientRect().bottom <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().top + 1; })()`));
+    await shot('dashboard-wide');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false });
+    await until('in a small window it is below', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().top >= document.querySelector('.bt-dash').getBoundingClientRect().bottom - 1`);
+    check('nothing falls off the side of a small window', await js(`document.documentElement.scrollWidth <= window.innerWidth`));
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    await settled();
+    await shot('dashboard-small-light');
+    const small = await js(cardsFit);
+    check(`the cards are whole in a small window too (${small})`, small === '[]');
+    await send('Emulation.setEmulatedMedia', { features: [] });
+    await send('Emulation.clearDeviceMetricsOverride');
+  } else {
+    console.log('  SKIPPED here: the columns of many agents (checked on Linux and macOS)');
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
+    check('without a report, none of them is claimed to be an agent', await js(`document.querySelectorAll('[data-column="working"] .bt-dash__card, [data-column="needs-you"] .bt-dash__card, [data-column="check"] .bt-dash__card').length === 0`));
   }
-  check('the top line counts who needs the user', await js(`document.querySelector('.bt-dash__count').textContent.includes('2 need you')`));
-  await settled();
-  check('no copy of a card is left behind', await js(`document.querySelectorAll('.bt-dash__columns article:not([data-card])').length === 0`));
-  await js(`[...document.querySelectorAll('.bt-dash__open')].find((c) => c.querySelector('strong').textContent === 'search-page').click()`);
-  await until('a click opens that agent below', `document.querySelector('.bt-session-header__title')?.textContent.includes('search-page') && document.querySelector('.bt-main > .bt-terminal .xterm-rows')?.textContent.includes('Working on it')`);
-  await settled();
-  await shot('dashboard-many');
-  check('every name is whole, and nothing sticks out of a card', (await js(cardsFit)) === '[]');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1900, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await until('in a wide window the terminal is beside the agents', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().left >= document.querySelector('.bt-dash').getBoundingClientRect().right - 1`);
-  await settled();
-  await until('the session fits the space beside them', `(() => { const x = document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])'); return x.scrollWidth <= x.clientWidth + 1; })()`);
-  check('its name is whole', await js(`(() => { const n = document.querySelector('.bt-session-header__name'); return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().left + 1 || n.getBoundingClientRect().bottom <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().top + 1; })()`));
-  await shot('dashboard-wide');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false });
-  await until('in a small window it is below', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().top >= document.querySelector('.bt-dash').getBoundingClientRect().bottom - 1`);
-  check('nothing falls off the side of a small window', await js(`document.documentElement.scrollWidth <= window.innerWidth`));
-  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
-  await settled();
-  await shot('dashboard-small-light');
-  const small = await js(cardsFit);
-  check(`the cards are whole in a small window too (${small})`, small === '[]');
-  await send('Emulation.setEmulatedMedia', { features: [] });
-  await send('Emulation.clearDeviceMetricsOverride');
   await openSessionNamed('build');
   await runThere(Object.keys(agents).map((name) => `tmux kill-session -t =${name}`).join('\n'), 'ended');
+  await until('their sessions are gone', `!${sessionNames('box')}.includes('search-page')`, 60_000);
   await until('their cards are gone', `${cardIn('search-page')} === undefined`, 60_000);
   check('the folder group of your own is kept after reconnecting', await js(`${groupSessions('grouped')}.includes('away')`));
 
