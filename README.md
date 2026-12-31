@@ -43,16 +43,16 @@ silicon. The first time a Mac opens it, macOS says it "could not verify" the app
 Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
 [full install guide](#install).
 
-### ✨ New in 0.1.26
+### ✨ New in 0.1.27
 
-- **Find any folder on the server:** in every Folder box, type a path and matching folders drop
-  down. **Tab** completes it, as in a shell; part of a name searches for it.
-- **Starts where you are:** [Agent tasks and Send a secret](#for-ai-coding-agents) now begin with
-  the folder of the tab you have open. Before, they could offer another project's.
+- **Knows when Claude Code really needs you:** belayterm now asks Claude Code itself instead of
+  guessing from the screen. "Asks for your permission" and "Asks you a question" mean just that.
+- **Ready to check:** an agent that has stopped is listed as that, no longer as waiting for you.
 
-Recently added: [Send a secret](#for-ai-coding-agents), which puts a key in your project's `.env`
-without it passing through an AI agent's chat (0.1.25), and [Agent tasks](#for-ai-coding-agents),
-to start a coding agent from one box (0.1.23).
+Recently added: finding any folder on the server as you type (0.1.26),
+[Send a secret](#for-ai-coding-agents), which puts a key in your project's `.env` without it
+passing through an AI agent's chat (0.1.25), and [Agent tasks](#for-ai-coding-agents), to start
+a coding agent from one box (0.1.23).
 [All release notes](https://github.com/soaldoAI/belayterm/releases).
 
 tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
@@ -202,7 +202,8 @@ maintained, cross-platform, auditable one.
   | | |
   |---|---|
   | ● running | printed something in the last 30 seconds |
-  | ◆ awaiting you | quiet for a minute with a question or input prompt on screen |
+  | ◆ awaiting you | Claude Code says it asks you something; for others, a guess: quiet for a minute with a question or input prompt on screen |
+  | ■ stopped | Claude Code says it has ended its turn and asks nothing |
   | ✓ finished | the program exited successfully |
   | ✕ failed | the program exited with an error |
   | ○ idle shell | just a shell prompt |
@@ -253,7 +254,7 @@ maintained, cross-platform, auditable one.
   and offers to send it safely instead. The check happens on your computer. It cannot recognise
   every password.
 - **Needs attention.** One list of every window, on all your connected hosts, that may be
-  waiting for you, has failed, or has just finished, with Open to go straight there. No AI
+  waiting for you, has failed, or has just stopped or finished, with Open to go straight there. No AI
   needed. With belayterm in the background, a notification tells you (Settings →
   Notifications).
 - **While you were away.** One button above a session asks your AI what happened in it: what
