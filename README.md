@@ -43,17 +43,17 @@ silicon. The first time a Mac opens it, macOS says it "could not verify" the app
 Free and open source. [All releases](https://github.com/soaldoAI/belayterm/releases) ·
 [full install guide](#install).
 
-### ✨ New in 0.1.25
+### ✨ New in 0.1.26
 
-- **Send a secret:** copy an API key or password, press **Send a secret**, and it goes into your
-  project's `.env` on the server without passing through an AI agent's chat.
-  [How it works](#for-ai-coding-agents).
-- **Safer pasting:** the warning before you paste a password or key to an agent now offers to
-  send it safely instead.
+- **Find any folder on the server:** in every Folder box, type a path and matching folders drop
+  down. **Tab** completes it, as in a shell; part of a name searches for it.
+- **Starts where you are:** [Agent tasks and Send a secret](#for-ai-coding-agents) now begin with
+  the folder of the tab you have open. Before, they could offer another project's.
 
-Recently added: a fix that keeps text selected in full-screen Claude Code until you copy it
-(0.1.24), and [Agent tasks](#for-ai-coding-agents), to start a coding agent from one box
-(0.1.23). [All release notes](https://github.com/soaldoAI/belayterm/releases).
+Recently added: [Send a secret](#for-ai-coding-agents), which puts a key in your project's `.env`
+without it passing through an AI agent's chat (0.1.25), and [Agent tasks](#for-ai-coding-agents),
+to start a coding agent from one box (0.1.23).
+[All release notes](https://github.com/soaldoAI/belayterm/releases).
 
 tmux keeps your work alive on the server when your laptop sleeps. belayterm is about *seeing*
 and *reaching* that work.
@@ -154,7 +154,8 @@ maintained, cross-platform, auditable one.
 - **Keeps a shared session's size.** Opening a session on a laptop does not shrink it in the bigger
   window where it is already open; one click fits it to this window instead.
 - **Sessions by folder.** Each host lists its folders, then the sessions started in each. The **+**
-  on a folder starts a new session there; **New session with a name…** takes any folder. Drag a
+  on a folder starts a new session there; **New session with a name…** takes any folder, and finds it on
+  the server as you type. Drag a
   session to another folder group, or add an empty group of your own: only the list changes, on
   this computer, never the session on the server.
 - **See a paste before it is sent.** Pasted text waits in a small box, where you can check and edit
