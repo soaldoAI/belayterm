@@ -119,6 +119,14 @@ export function journalCaptures(): TmuxCapture[] {
     .map((name) => parse(name, readFileSync(`${DIRECTORY}/${name}`, 'utf8')));
 }
 
+/** What capture-folders.sh recorded: the folders of a window's panes, in a session started elsewhere. */
+export function folderCaptures(): TmuxCapture[] {
+  return readdirSync(DIRECTORY)
+    .filter((name) => name.startsWith('folders-tmux-') && name.endsWith('.txt'))
+    .sort()
+    .map((name) => parse(name, readFileSync(`${DIRECTORY}/${name}`, 'utf8')));
+}
+
 /** The lines capture-journal.sh sent, as journal-commands.txt holds them: `on`, then `off`. */
 export function journalCommands(): { on: string[]; off: string[] } {
   const capture = parse('journal-commands.txt', readFileSync(`${DIRECTORY}/journal-commands.txt`, 'utf8'));

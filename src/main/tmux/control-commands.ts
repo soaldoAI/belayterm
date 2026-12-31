@@ -113,6 +113,17 @@ export function listWindows(sessionId: string): ControlCommand {
   return line(`list-windows -t ${sessionTarget(sessionId)} -F "${WINDOW_FORMAT}"`);
 }
 
+/**
+ * The folder each pane of a window is in now, for the boxes that start from the open tab's
+ * folder. `list-panes` and not `display-message`, which also runs strftime over what it prints.
+ * The folder goes last because it may contain `|`.
+ */
+export const PANE_FOLDER_FORMAT = '#{pane_active}|#{pane_current_path}';
+
+export function windowPaneFolders(windowId: string): ControlCommand {
+  return line(`list-panes -t ${windowTarget(windowId)} -F "${PANE_FOLDER_FORMAT}"`);
+}
+
 export const CURSOR_FORMAT = '#{cursor_x}|#{cursor_y}|#{pane_width}|#{pane_height}';
 
 /**

@@ -24,6 +24,7 @@ import {
   journalOn,
   journalPane,
   journalStatus,
+  windowPaneFolders,
   killSession as killSessionCommand,
   killWindow as killWindowCommand,
   listWindows,
@@ -40,7 +41,7 @@ import {
   type ControlCommand,
 } from './control-commands.js';
 import { TMUX_NOT_FOUND_EXIT } from './commands.js';
-import { displayName } from './sessions.js';
+import { displayFolder, displayName } from './sessions.js';
 
 /** What the attachment writes to. In the app, an SSH channel's stdin. */
 export interface ControlLink {
@@ -70,6 +71,22 @@ interface WindowState extends AttachedWindow {
 interface PanePipe {
   paneId: string;
   piped: boolean;
+}
+
+/** How long to wait for tmux to say a folder: past it the box opens without, not later. */
+export const FOLDER_WAIT_MS = 1500;
+
+/**
+ * The folder of a window's active pane, from `windowPaneFolders`' reply, shown as the sidebar
+ * shows folders. Null when tmux named none, or when a line is not `0|…` or `1|…`: a folder with
+ * a newline in its name makes such lines, and which line belongs to what is then guesswork.
+ */
+export function parseActiveFolder(lines: readonly string[]): string | null {
+  if (!lines.every((text) => /^[01]\|/.test(text))) {
+    return null;
+  }
+  const active = lines.filter((text) => text.startsWith('1|'));
+  return active.length === 1 ? displayFolder((active[0] ?? '').slice(2)) : null;
 }
 
 const PANE_PIPE = /^(%\d{1,9})\|([01])$/;
@@ -348,6 +365,26 @@ export class Attachment {
       this.requested = 'killed';
       this.send(killSessionCommand(this.sessionId));
     }
+  }
+
+  /**
+   * The folder a window's active pane is in at this moment, or null when tmux does not say in
+   * time. Asked when it is needed: a session's own folder is only where it was started, and a
+   * window may have moved far from it since.
+   */
+  windowFolder(windowId: string): Promise<string | null> {
+    if (!this.attached || this.ended || !this.windows.has(windowId)) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        resolve(null);
+      }, FOLDER_WAIT_MS);
+      this.send(windowPaneFolders(windowId), (ok, lines) => {
+        clearTimeout(timer);
+        resolve(ok ? parseActiveFolder(lines) : null);
+      });
+    });
   }
 
   /**

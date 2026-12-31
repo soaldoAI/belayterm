@@ -629,7 +629,8 @@ export default async function scenario(ui) {
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: line.right, y: line.top, button: 'left', buttons: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: line.right, y: line.top, button: 'left', clickCount: 1 });
     realKeys('ctrl+c');
-    await typeText('cp "$(command -v git)" /tmp/claude && /tmp/claude hash-object --stdin');
+    // In a folder of its own, not the session's: Send a secret, below, must start from this one.
+    await typeText('mkdir -p ~/open-tab && cd ~/open-tab && cp "$(command -v git)" /tmp/claude && /tmp/claude hash-object --stdin');
     await key('Enter', 'Enter', 13);
     // The hint arrives with the next status refresh, every 15 s.
     let warned = false;
@@ -652,6 +653,7 @@ export default async function scenario(ui) {
     await until('the warning, with a safer way', `document.querySelector('.bt-pastecheck__safely') !== null`);
     await click('.bt-pastecheck__safely');
     await until('Send a secret, with a plan for what was copied', `document.querySelector('.bt-secret__plan')?.textContent.includes('DB_PASSWORD') === true`, 30_000);
+    check('the folder is the open tab\'s, not where the session was started', (await js(`document.querySelector('.bt-secret__folder').value`)) === '~/open-tab');
     check('the value is nowhere in the window', !(await js(`document.querySelector('dialog').textContent.includes('hunter2') || [...document.querySelectorAll('dialog input')].some((i) => i.value.includes('hunter2'))`)));
     await shot('send-secret');
     await click('.bt-secret__send');
@@ -668,7 +670,7 @@ export default async function scenario(ui) {
     await key('Enter', 'Enter', 13);
     await until('the server has it', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === '-rw-------')`);
     check('the value arrived whole, in a file only the user can read', await js(`[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'saved-1')`));
-    await typeText('rm .env; clear');
+    await typeText('rm .env; cd; clear');
     await key('Enter', 'Enter', 13);
   }
 

@@ -13,7 +13,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import type { AttachEndReason, AttachedWindow } from '@shared/ipc';
 
-import { Attachment, isBigger, MAX_INPUT_BYTES, parseOtherClients, parseWindowLine, RECHECK_CLIENTS_MS, type AttachmentEvent } from '../../src/main/tmux/attachment';
+import { Attachment, FOLDER_WAIT_MS, isBigger, MAX_INPUT_BYTES, parseOtherClients, parseWindowLine, RECHECK_CLIENTS_MS, type AttachmentEvent } from '../../src/main/tmux/attachment';
 import { attachControlCommand } from '../../src/main/tmux/commands';
 import { ControlParser, decodeOutput, MAX_LINE_BYTES, type ControlEvent } from '../../src/main/tmux/control';
 import {
@@ -35,11 +35,13 @@ import {
   sendKeys,
   SEND_KEYS_CHUNK_BYTES,
   sessionClients,
+  windowPaneFolders,
 } from '../../src/main/tmux/control-commands';
 import { isValidWindowName } from '../../src/renderer/hostStatus';
 import {
   controlCaptures,
   controlStreamBytes,
+  folderCaptures,
   journalCaptures,
   journalCommands,
   replyBlocks,
@@ -850,6 +852,83 @@ describe.each(captures.map((capture) => [capture.version, capture] as const))(
     });
   },
 );
+
+/* ------------------------------------------------------------------ *
+ * The folder of the open tab (owner 2026-12-31, testing 0.1.25: Send a secret showed the folder
+ * the session was started in, not the open tab's, so a key could go to another project)
+ * ------------------------------------------------------------------ */
+
+describe.each(folderCaptures().map((capture) => [capture.version, capture] as const))('the folder a tab is in, as real %s tells it', (version, capture) => {
+  const control = captures.find((each) => each.version === version);
+  if (control === undefined) {
+    throw new Error(`no control capture for ${version}`);
+  }
+
+  /** What `windowFolder` answers when tmux replies as it did in `step`. */
+  async function folderIn(step: string): Promise<string | null> {
+    const reply = replyBlocks(section(capture, step).output);
+    expect(reply).toHaveLength(1);
+    const tmux = replay(control!, '$0', () => false, (command) => (command === windowPaneFolders('@0') ? reply : undefined));
+    tmux.attachment.resize(100, 30);
+    for (const line of handshake(control!)) {
+      tmux.notify(line);
+    }
+    await settle();
+    const folder = await tmux.attachment.windowFolder('@0');
+    expect(tmux.written.at(-1)).toBe('list-panes -t @0 -F "#{pane_active}|#{pane_current_path}"');
+    return folder;
+  }
+
+  it('is where the tab is now, not where the session was started', async () => {
+    expect(await folderIn('started')).toBe('~/shop');
+    expect(await folderIn('moved')).toBe('~/other');
+  });
+
+  it('is the active pane\'s when the tab is split', async () => {
+    expect(await folderIn('split')).toBe('~/shop');
+  });
+
+  it('keeps a name with |, %, a space and an accent whole', async () => {
+    expect(await folderIn('odd')).toBe('~/a|b 100%d é');
+  });
+
+  it('is not guessed when the name holds a line break that looks like a second pane', async () => {
+    expect(await folderIn('broken')).toBeNull();
+  });
+});
+
+describe('asking for a tab\'s folder', () => {
+  const capture = captures[0]!;
+  it('asks tmux nothing for a window it never reported, or before it is attached', async () => {
+    const tmux = replay(capture);
+    expect(await tmux.attachment.windowFolder('@0')).toBeNull();
+    tmux.attachment.resize(100, 30);
+    for (const line of handshake(capture)) {
+      tmux.notify(line);
+    }
+    await settle();
+    expect(await tmux.attachment.windowFolder('@99')).toBeNull();
+    expect(tmux.written.filter((line) => line.startsWith('list-panes'))).toEqual([]);
+  });
+
+  it('gives up when tmux does not answer, so the box still opens', async () => {
+    const tmux = replay(capture, '$0', (command) => command.startsWith('list-panes'), (command) => (command.startsWith('list-panes') ? [] : undefined));
+    tmux.attachment.resize(100, 30);
+    for (const line of handshake(capture)) {
+      tmux.notify(line);
+    }
+    await settle();
+    vi.useFakeTimers();
+    try {
+      const asked = tmux.attachment.windowFolder('@0');
+      expect(tmux.written.at(-1)).toMatch(/^list-panes/);
+      vi.advanceTimersByTime(FOLDER_WAIT_MS);
+      expect(await asked).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 /* ------------------------------------------------------------------ *
  * One session, a big and a small window (RTM F-29)

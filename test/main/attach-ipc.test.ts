@@ -284,6 +284,19 @@ describe('the other attach channels', () => {
     expect(channel.written.length).toBe(before);
   });
 
+  it('ask for a window\'s folder with the one fixed command, and only by its id', async () => {
+    const { attachId, channel } = await openAttached();
+    void call('attach:windowFolder', attachId, '@0');
+    expect(channel.written.at(-1)).toBe('list-panes -t @0 -F "#{pane_active}|#{pane_current_path}"\n');
+    const before = channel.written.length;
+    expect(refused('attach:windowFolder', attachId)).toBe(true);
+    expect(refused('attach:windowFolder', attachId, '%0')).toBe(true);
+    expect(refused('attach:windowFolder', attachId, '@0 ; kill-server')).toBe(true);
+    expect(refused('attach:windowFolder', attachId, '@0', 'extra')).toBe(true);
+    expect(refused('attach:windowFolder', 'not-an-attachment', '@0')).toBe(true);
+    expect(channel.written.length).toBe(before);
+  });
+
   it('turn the journal on with the fixed lines, and take nothing but true or false (phase 7c)', async () => {
     const { attachId, channel } = await openAttached();
     const before = channel.written.length;

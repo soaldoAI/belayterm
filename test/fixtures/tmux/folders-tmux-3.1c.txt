@@ -1,0 +1,40 @@
+# belayterm test fixture: captured by capture-folders.sh from debian:bullseye, do not edit by hand
+@@version
+tmux 3.1c
+@@started
+%begin 1798690768 250 0
+%end 1798690768 250 0
+%session-changed $0 work
+%begin 1798690768 254 1
+1|/home/alice/shop
+%end 1798690768 254 1
+@@moved
+%begin 1798690769 258 0
+%end 1798690769 258 0
+%session-changed $0 work
+%begin 1798690769 262 1
+1|/home/alice/other
+%end 1798690769 262 1
+@@split
+%begin 1798690770 268 0
+%end 1798690770 268 0
+%session-changed $0 work
+%begin 1798690770 272 1
+0|/home/alice/other
+1|/home/alice/shop
+%end 1798690770 272 1
+@@odd
+%begin 1798690771 278 0
+%end 1798690771 278 0
+%session-changed $0 work
+%begin 1798690771 282 1
+1|/home/alice/a|b 100%d é
+%end 1798690771 282 1
+@@broken
+%begin 1798690772 288 0
+%end 1798690772 288 0
+%session-changed $0 work
+%begin 1798690772 292 1
+1|/home/alice/two
+1|/etc
+%end 1798690772 292 1

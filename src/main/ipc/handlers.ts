@@ -984,6 +984,13 @@ function handleAttachSetJournal(event: IpcMainInvokeEvent, ...args: unknown[]): 
   attachment.setJournal(args[1]);
 }
 
+/** Answers a folder to start a form from, never acts on one: whatever uses it checks it again. */
+function handleAttachWindowFolder(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<string | null> {
+  assertTrustedSender(event);
+  assertArgumentCount('attach:windowFolder', args, 2);
+  return knownAttachment('attach:windowFolder', args[0]).windowFolder(windowIdArgument('attach:windowFolder', args[1]));
+}
+
 function handleAttachKillSession(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
   assertArgumentCount('attach:killSession', args, 1);
@@ -1486,6 +1493,7 @@ const INVOKE_HANDLERS = {
   'attach:killSession': handleAttachKillSession,
   'attach:renameWindow': handleAttachRenameWindow,
   'attach:setJournal': handleAttachSetJournal,
+  'attach:windowFolder': handleAttachWindowFolder,
   'attach:pasteImage': handleAttachPasteImage,
   'attach:dropImage': handleAttachDropImage,
   'attach:openLink': handleAttachOpenLink,

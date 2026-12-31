@@ -1,0 +1,46 @@
+# belayterm test fixture: captured by capture-folders.sh from alpine:3.22, do not edit by hand
+@@version
+tmux 3.5a
+@@started
+%begin 1798690822 271 0
+%end 1798690822 271 0
+%session-changed $0 work
+%output %0 box:~/shop# \033[6n
+%begin 1798690822 276 1
+1|/home/alice/shop
+%end 1798690822 276 1
+%exit
+@@moved
+%begin 1798690823 280 0
+%end 1798690823 280 0
+%session-changed $0 work
+%begin 1798690823 284 1
+1|/home/alice/other
+%end 1798690823 284 1
+%exit
+@@split
+%begin 1798690824 290 0
+%end 1798690824 290 0
+%session-changed $0 work
+%begin 1798690824 295 1
+0|/home/alice/other
+1|/home/alice/shop
+%end 1798690824 295 1
+%exit
+@@odd
+%begin 1798690824 301 0
+%end 1798690824 301 0
+%session-changed $0 work
+%begin 1798690825 306 1
+1|/home/alice/a|b 100%d é
+%end 1798690825 306 1
+%exit
+@@broken
+%begin 1798690825 312 0
+%end 1798690825 312 0
+%session-changed $0 work
+%begin 1798690826 317 1
+1|/home/alice/two
+1|/etc
+%end 1798690826 317 1
+%exit

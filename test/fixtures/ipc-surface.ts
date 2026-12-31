@@ -131,6 +131,8 @@ export const EXPECTED_CHANNELS = [
   'attach:killSession',
   'attach:renameWindow',
   'attach:setJournal',
+  // The attachId and a window id; answers a folder to show, or null.
+  'attach:windowFolder',
   'attach:pasteImage',
   'attach:dropImage',
   'attach:openLink',
@@ -267,6 +269,7 @@ export const EXPECTED_ATTACH_KEYS = [
   'killSession',
   'renameWindow',
   'setJournal',
+  'windowFolder',
   'pasteImage',
   'dropImage',
   'openLink',

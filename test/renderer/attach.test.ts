@@ -205,6 +205,9 @@ let harness: Harness;
 let pasteAnswer: PasteImageResult = { ok: true, path: '/home/alice/.belayterm/pastes/paste-20261226-090507-0a1b2c3d.png' };
 const dropAnswers: PasteImageResult[] = [];
 
+/** What main says when asked which folder the open tab is in. */
+let tabFolder: () => Promise<string | null> = () => Promise.resolve(null);
+
 function install(): Harness {
   const hostHandlers = new Set<(event: HostStateEvent) => void>();
   const attachHandlers = new Set<(event: AttachEvent) => void>();
@@ -367,6 +370,10 @@ function install(): Harness {
       killSession: record('attach.killSession'),
       renameWindow: record('attach.renameWindow'),
       setJournal: record('attach.setJournal'),
+      windowFolder: (...args: unknown[]) => {
+        h.calls.push({ method: 'attach.windowFolder', args });
+        return tabFolder();
+      },
       pasteImage: (...args: unknown[]) => {
         h.calls.push({ method: 'attach.pasteImage', args });
         return Promise.resolve(structuredClone(pasteAnswer));
@@ -391,6 +398,7 @@ function install(): Harness {
 
 beforeEach(async () => {
   terminals.length = 0;
+  tabFolder = () => Promise.resolve(null);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -1600,5 +1608,59 @@ describe('an agent that was just started (RTM F-70)', () => {
     expect(attachCalls()).toEqual([{ method: 'attach.open', args: ['web', '$5'] }]);
     await harness.resolveOpen({ ok: true, attachId: 'A1' });
     expect(container.querySelector('.bt-session-header')?.textContent).toContain('add-vat');
+  });
+});
+
+/**
+ * Owner 2026-12-31, testing 0.1.25: with a tab open in ~/belay-test, Send a secret offered the
+ * folder the session was started in, another project's. A key sent there is a key misplaced.
+ */
+describe('the folder a box starts from is the open tab\'s, not where the session was started', () => {
+  const secretFolder = (): string | undefined => document.querySelector<HTMLInputElement>('.bt-secret__folder')?.value;
+  const SECRET = '.bt-session-header__secret';
+
+  async function openWorkStartedIn(folder: string): Promise<void> {
+    (window as { belayterm?: BelaytermApi }).belayterm!.sessions.list = () =>
+      Promise.resolve({ ok: true, sessions: SESSIONS.map((each) => (each.id === '$0' ? { ...each, folder } : each)) });
+    await harness.hostState({ id: 'web', state: 'connecting', reason: null, failedHop: null });
+    await harness.hostState({ id: 'web', state: 'connected', reason: null, failedHop: null });
+    await settle();
+    await openWork();
+  }
+
+  it('Send a secret shows the folder of the tab that is open', async () => {
+    await openWorkStartedIn('~/belayterm');
+    tabFolder = () => Promise.resolve('~/belay-test');
+    click(container.querySelector(SECRET));
+    await settle();
+    expect(attachCalls().at(-1)).toEqual({ method: 'attach.windowFolder', args: ['A1', '@0'] });
+    expect(secretFolder()).toBe('~/belay-test');
+  });
+
+  it('Agent tasks, with no task before it, does too', async () => {
+    await openWorkStartedIn('~/belayterm');
+    tabFolder = () => Promise.resolve('~/belay-test');
+    click(container.querySelector('.bt-tasks-entry'));
+    await settle();
+    expect(document.querySelector<HTMLInputElement>('.bt-tasks__folder')?.value).toBe('~/belay-test');
+  });
+
+  it('falls back to the session\'s folder when tmux does not say', async () => {
+    await openWorkStartedIn('~/belayterm');
+    click(container.querySelector(SECRET));
+    await settle();
+    expect(secretFolder()).toBe('~/belayterm');
+  });
+
+  it('does not open with this folder over a session opened meanwhile', async () => {
+    await openWorkStartedIn('~/belayterm');
+    let say: (folder: string) => void = () => undefined;
+    tabFolder = () => new Promise((resolve) => { say = resolve; });
+    click(container.querySelector(SECRET));
+    await pick('build');
+    await harness.resolveOpen({ ok: true, attachId: 'A2' });
+    say('~/belay-test');
+    await settle();
+    expect(secretFolder()).toBeUndefined();
   });
 });

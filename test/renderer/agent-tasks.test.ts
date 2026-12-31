@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TaskList, TaskPrepareResult, TaskRecord, TaskRequest, TaskStartResult } from '@shared/ipc';
-import { AgentTasksPanel } from '../../src/renderer/components/AgentTasksPanel';
+import { AgentTasksPanel, projectAt } from '../../src/renderer/components/AgentTasksPanel';
 import { prepareProblemText, startProblemText, taskCard } from '../../src/renderer/tasks';
 import type { AgentStatus, Host } from '../../src/renderer/types';
 
@@ -202,6 +202,25 @@ describe('the Start box', () => {
     act(() => root.render(createElement(AgentTasksPanel, { list: none, hosts: [open], currentHostId: open.id, currentFolder: '~/zebra', now: 0, calls, onStarted, onOpen, onForget, onClose, settleMs: 0 })));
     await settle();
     expect(find<HTMLInputElement>('.bt-tasks__folder').value).toBe('~/zebra');
+  });
+
+  it('starts in the project the open tab is in, before the last one used (owner 2026-12-31)', async () => {
+    const last = { hostId: 'build-box', folder: '~/api', agent: 'codex' as const, ownBranch: true };
+    const folderFor = async (currentFolder: string | null): Promise<string | undefined> => {
+      act(() => root.render(null));
+      act(() => root.render(createElement(AgentTasksPanel, { list: { tasks: [], last }, hosts: [host('running')], currentHostId: 'build-box', currentFolder, now: 0, calls, onStarted, onOpen, onForget, onClose, settleMs: 0 })));
+      await settle();
+      return document.querySelector<HTMLInputElement>('.bt-tasks__folder')?.value;
+    };
+    expect(await folderFor('~/belay-test')).toBe('~/belay-test');
+    // Home is not a project, and no session is no folder: the last one used.
+    expect(await folderFor('~')).toBe('~/api');
+    expect(await folderFor(null)).toBe('~/api');
+    // In a task's own copy: the project, never a copy of the copy.
+    expect(projectAt('~/shop-tasks/add-vat', [task()], 'build-box')).toBe('~/shop');
+    expect(projectAt('~/shop-tasks/add-vat/src', [task()], 'build-box')).toBe('~/shop');
+    expect(projectAt('~/shop-tasks/add-vat', [task()], 'other-box')).toBe('~/shop-tasks/add-vat');
+    expect(projectAt('~/shop', [task({ folder: '~/shop', branch: null })], 'build-box')).toBe('~/shop');
   });
 
   it('remembers the last choices', async () => {
