@@ -831,21 +831,21 @@ export default async function scenario(ui) {
 
   // RTM F-70, F-72, F-87. The agent is a stand-in made here, on the test server: it prints what
   // it was given, asks a question, and ends when answered. No real agent, and no account.
-  console.log('Agent tasks: one sentence, the commands shown, Start, and the card moves by itself');
+  console.log('Agents: one sentence, the commands shown, Start, and its card on the dashboard');
   await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('build')).setAttribute('data-e2e', 'task-setup')`);
   await click('[data-e2e="task-setup"]');
   await until('the build session is open', `document.querySelector('.bt-session-header__title')?.textContent.includes('build') && document.querySelector('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows')?.textContent.includes('$')`);
   await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
   await typeText(
-    `mkdir -p ~/bin ~/shop && printf '#!/bin/sh\\necho "given: $1"\\nprintf "Shall I go on? [y/N] "\\nread -r answer\\n' > ~/bin/claude && chmod +x ~/bin/claude && ` +
-      `echo 'export PATH="$HOME/bin:$PATH"' | tee -a ~/.profile >> ~/.zshenv; cd ~/shop && git init -q && ` +
+    `mkdir -p ~/.local/bin ~/shop && echo "[]" > ~/.agents.json && printf '#!/bin/sh\\nif [ "$1" = agents ]; then exec cat ~/.agents.json; fi\\necho "given: $1"\\nprintf "Shall I go on? [y/N] "\\nread -r answer\\n' > ~/.local/bin/claude && chmod +x ~/.local/bin/claude && ` +
+      `echo 'export PATH="$HOME/.local/bin:$PATH"' | tee -a ~/.profile >> ~/.zshenv; cd ~/shop && git init -q && ` +
       `git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m first && echo "shop-$((6*7))"`,
   );
   await key('Enter', 'Enter', 13);
   // Setting up, not the app: git's first run on a busy macOS runner took over 30 s (2026-12-30).
   await until('the stand-in agent and the project are made', `[...document.querySelectorAll('.xterm-rows > div')].some((row) => row.textContent.trim() === 'shop-42')`, 120_000);
   // It once landed under the footer: the sidebar places its rows by number.
-  check('Agent tasks is above the hosts', await js(`document.querySelector('.bt-tasks-entry').getBoundingClientRect().bottom <= document.querySelector('.bt-tree').getBoundingClientRect().top`));
+  check('Agents is above the hosts', await js(`document.querySelector('.bt-tasks-entry').getBoundingClientRect().bottom <= document.querySelector('.bt-tree').getBoundingClientRect().top`));
   await click('.bt-tasks-entry');
   await until('with no tasks yet, the Start box', `document.querySelector('.bt-tasks__brief') !== null`);
   check('the keyboard is in the box, ready to type', await js(`document.activeElement?.classList.contains('bt-tasks__brief')`));
@@ -885,23 +885,110 @@ export default async function scenario(ui) {
   await until('the agent has its brief, exactly', `document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows')?.textContent.includes("given: Add VAT to the cart total; don't touch $HOME")`);
   check('its session is open', await js(`document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`));
   await shot('task-running-window');
-  const taskColumn = `document.querySelector('.bt-taskcard')?.closest('[data-column]')?.dataset.column`;
-  await click('.bt-tasks-entry');
-  await until('its card is under Running', `${taskColumn} === 'running'`, 45_000);
-  await shot('task-board-running');
-  await click('.bt-taskcard__open');
-  await until('the card opened its window', `document.querySelector('.bt-tasks') === null && document.querySelector('.bt-session-header__title').textContent.includes('add-vat')`);
+  /** Cards that travel to another column have arrived. */
+  const settled = () => until('the cards are in place', `document.querySelector('.bt-dash__travelling') === null`);
+  const vatCard = `[...document.querySelectorAll('.bt-dash__card')].find((c) => c.textContent.includes('add-vat'))`;
+  const vatColumn = `${vatCard}?.closest('[data-column]')?.dataset.column`;
+  await until('its card is on the dashboard, in a column that fits', `['working', 'needs-you'].includes(${vatColumn})`, 45_000);
+  check('the card of the open window is marked', await js(`${vatCard}.dataset.open === 'true'`));
+  // DESIGN §5, "The dashboard": the agents get the space, and the session keeps a usable size.
+  await until('the session under the dashboard keeps 24 rows', `document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div').length >= 24`);
+  const split = JSON.parse(await js(`(() => { const h = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height); return JSON.stringify({ dash: h('.bt-dash'), low: h('.bt-main > .bt-terminal'), over: document.documentElement.scrollWidth - window.innerWidth }); })()`));
+  check(`agents above, terminal below, nothing off the side (${JSON.stringify(split)})`, split.dash > 150 && split.low > 100 && split.over <= 0);
+  check('its last line is in sight', await js(`(() => { const box = document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])').getBoundingClientRect(); const row = [...document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div')].find((r) => r.textContent.includes('Shall I go on?')); if (!row) return false; const r = row.getBoundingClientRect(); return r.top >= box.top - 1 && r.bottom <= box.bottom + 1; })()`));
+  await settled();
+  await shot('dashboard');
+  await js(`[...document.querySelectorAll('.bt-split button')].find((b) => b.textContent === 'Full size').click()`);
+  await until('the terminal alone', `document.querySelector('.bt-dash__columns') === null && document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().height > ${split.low} + 50`);
+  await click('.bt-dash__show');
+  await until('the dashboard again', `document.querySelector('.bt-dash__columns') !== null`);
+  await click('.bt-dash__new');
+  await until('the box again, with the last choices', `document.querySelector('.bt-tasks__folder') !== null`);
+  await js(`document.querySelector('.bt-tasks__brief').focus()`);
+  await typeText('Update the help page');
+  await click('.bt-tasks__aside');
+  await until('a task for later is in To do', `document.querySelector('[data-column="todo"] .bt-dash__card')?.textContent.includes('Update the help page') && document.querySelector('.bt-tasks__form') === null`);
+  await js(`${vatCard}.querySelector('.bt-dash__open').click()`);
   await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
   await typeText('y');
   await key('Enter', 'Enter', 13);
-  await click('.bt-tasks-entry');
-  await until('the card moved to Done by itself', `${taskColumn} === 'done'`, 60_000);
-  check('it says finished', await js(`document.querySelector('.bt-taskcard').textContent.includes('finished')`));
-  await shot('task-board-done');
-  await click('.bt-tasks__new');
-  await until('the box again, with the last choices', `document.querySelector('.bt-tasks__folder')?.value === '~/shop'`);
-  await key('Escape', 'Escape', 27);
-  await until('the box closed', `document.querySelector('.bt-tasks__form') === null`);
+  await until('the card moved to Ready to check by itself, not to Done', `${vatColumn} === 'check'`, 60_000);
+  await js(`[...${vatCard}.querySelectorAll('button')].find((b) => b.textContent === 'Mark done').click()`);
+  await until('only the user moves it to Done', `${vatColumn} === 'done'`);
+  await settled();
+  await shot('dashboard-done');
+
+  // Several agents at once. The stand-in answers `claude agents --json` as Claude Code does.
+  console.log('Many agents: each is in its column, by what it says of itself');
+  const agents = { 'checkout-form': 'busy', 'search-page': 'busy', 'api-tests': 'busy', 'image-upload': 'busy', 'login-fix': 'permission prompt', 'invoice-pdf': 'input needed', 'docs-update': 'idle' };
+  const report = (all) => [
+    `{ echo "["; tmux list-panes -a -F "#{session_name} #{pane_pid}" | while read -r n p; do case "$n" in`,
+    ...Object.entries(agents).map(([name, status]) => `${name}) s='${all ?? status}';;`),
+    `*) continue;; esac; case "$s" in *' '*) s="waiting\\",\\"waitingFor\\":\\"$s";; esac`,
+    `printf '%s{"pid":%s,"kind":"interactive","status":"%b"}' "$c" "$p" "$s"; c=,; done; echo "]"; } > ~/.agents.next; mv ~/.agents.next ~/.agents.json`,
+  ].join('\n');
+  const runThere = async (script, done) => {
+    await js(`document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-helper-textarea').focus()`);
+    await typeText(`clear; echo ${Buffer.from(script).toString('base64')} | base64 -d > ~/step.sh; clear; sh ~/step.sh; echo "${done}-$((6*7))"`);
+    await key('Enter', 'Enter', 13);
+    await until(`${done} ran on the server`, `[...document.querySelectorAll('.bt-main > .bt-terminal .bt-xterm:not([hidden]) .xterm-rows > div')].some((row) => row.textContent.trim() === '${done}-42')`, 60_000);
+  };
+  const cardsFit = `(() => { const out = []; for (const e of document.querySelectorAll('.bt-dash__card, .bt-dash__card button, .bt-dash__card strong')) { const c = e.closest('.bt-dash__list').getBoundingClientRect(); const r = e.getBoundingClientRect(); if (r.left < c.left - 1 || r.right > c.right + 1 || (e.tagName === 'STRONG' && e.scrollWidth > e.clientWidth + 1 && !e.textContent.startsWith('add-vat'))) out.push(e.textContent); } return JSON.stringify(out); })()`;
+  const cardIn = (name) => `[...document.querySelectorAll('.bt-dash__open')].find((c) => c.querySelector('strong').textContent === '${name}')?.closest('[data-column]').dataset.column`;
+  const openSessionNamed = async (name) => {
+    await js(`[...${hostRow('box')}.querySelectorAll('.bt-tree__session')].find((s) => s.textContent.includes('${name}')).click()`);
+    await until(`${name} is open`, `document.querySelector('.bt-session-header__title')?.textContent.includes('${name}') && document.querySelector('.bt-main > .bt-terminal .bt-xterm[data-ready="true"]:not([hidden]) .xterm-rows') !== null`);
+  };
+  // belayterm asked this server before the stand-in was there; after a "not here" it waits ten
+  // minutes, or for a new connection, before it asks again (host-service.ts).
+  await tag('box');
+  await click('[data-e2e="row"] .bt-tree__disconnect');
+  await until('box idle again', `${hostState('box')} === 'idle'`);
+  await tag('box');
+  await click('[data-e2e="row"] .bt-tree__connect');
+  await until('box sessions back again', `${sessionNames('box')}.includes('build')`);
+  await openSessionNamed('build');
+  await runThere(
+    [
+      `printf '#!/bin/sh\\necho "Reading the project"\\necho "Working on it"\\nsleep 3000\\n:\\n' > ~/.local/bin/worker; chmod +x ~/.local/bin/worker`,
+      ...Object.keys(agents).map((name) => `tmux new-session -d -s ${name} -c ~/shop "$HOME/.local/bin/worker"`),
+      report('busy'),
+    ].join('\n'),
+    'agents',
+  );
+  for (const name of Object.keys(agents)) await until(`${name} is working`, `${cardIn(name)} === 'working'`, 60_000);
+  await runThere(report(null), 'changed');
+  for (const [name, status] of Object.entries(agents)) {
+    const column = { busy: 'working', idle: 'check' }[status] ?? 'needs-you';
+    await until(`${name} is in ${column}`, `${cardIn(name)} === '${column}'`, 60_000);
+  }
+  check('the top line counts who needs the user', await js(`document.querySelector('.bt-dash__count').textContent.includes('2 need you')`));
+  await settled();
+  check('no copy of a card is left behind', await js(`document.querySelectorAll('.bt-dash__columns article:not([data-card])').length === 0`));
+  await js(`[...document.querySelectorAll('.bt-dash__open')].find((c) => c.querySelector('strong').textContent === 'search-page').click()`);
+  await until('a click opens that agent below', `document.querySelector('.bt-session-header__title')?.textContent.includes('search-page') && document.querySelector('.bt-main > .bt-terminal .xterm-rows')?.textContent.includes('Working on it')`);
+  await settled();
+  await shot('dashboard-many');
+  check('every name is whole, and nothing sticks out of a card', (await js(cardsFit)) === '[]');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1900, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await until('in a wide window the terminal is beside the agents', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().left >= document.querySelector('.bt-dash').getBoundingClientRect().right - 1`);
+  await settled();
+  await until('the session fits the space beside them', `(() => { const x = document.querySelector('.bt-main > .bt-terminal .bt-xterm:not([hidden])'); return x.scrollWidth <= x.clientWidth + 1; })()`);
+  check('its name is whole', await js(`(() => { const n = document.querySelector('.bt-session-header__name'); return n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().left + 1 || n.getBoundingClientRect().bottom <= document.querySelector('.bt-session-header__actions').getBoundingClientRect().top + 1; })()`));
+  await shot('dashboard-wide');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false });
+  await until('in a small window it is below', `document.querySelector('.bt-main > .bt-terminal').getBoundingClientRect().top >= document.querySelector('.bt-dash').getBoundingClientRect().bottom - 1`);
+  check('nothing falls off the side of a small window', await js(`document.documentElement.scrollWidth <= window.innerWidth`));
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await settled();
+  await shot('dashboard-small-light');
+  const small = await js(cardsFit);
+  check(`the cards are whole in a small window too (${small})`, small === '[]');
+  await send('Emulation.setEmulatedMedia', { features: [] });
+  await send('Emulation.clearDeviceMetricsOverride');
+  await openSessionNamed('build');
+  await runThere(Object.keys(agents).map((name) => `tmux kill-session -t =${name}`).join('\n'), 'ended');
+  await until('their cards are gone', `${cardIn('search-page')} === undefined`, 60_000);
   check('the folder group of your own is kept after reconnecting', await js(`${groupSessions('grouped')}.includes('away')`));
 
   console.log('A host whose key CHANGED is blocked loudly');

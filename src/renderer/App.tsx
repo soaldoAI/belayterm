@@ -68,15 +68,33 @@ import { SessionHeader } from './components/SessionHeader';
 import { AwayDialog } from './components/AwayDialog';
 import { AttentionPanel } from './components/AttentionPanel';
 import type { ApprovalCalls } from './components/ApprovalCard';
-import { AgentTasksPanel, type TaskCalls } from './components/AgentTasksPanel';
+import { StartAgent, type TaskCalls } from './components/AgentTasksPanel';
 import { SendSecretDialog, type SecretCalls } from './components/SendSecretDialog';
-import { taskCards, type TaskCard } from './tasks';
+import {
+  buildBoard,
+  loadBoardLayout,
+  loadMarks,
+  loadTodos,
+  nextMarks,
+  saveBoardLayout,
+  saveMarks,
+  saveTodos,
+  setDone,
+  type AgentCard,
+  type BoardLayout,
+  type Marks,
+  type Todo,
+} from './board';
 
 /** One object for the app's life, so a card does not read its window again on every render. */
 const APPROVAL_CALLS: ApprovalCalls = { read: readApproval, answer: answerApproval };
 const SECRET_CALLS: SecretCalls = { take: takeSecret, prepare: prepareSecret, send: sendSecret, drop: dropSecret };
+/** What an agent's screen needs to be usable; under the dashboard the terminal shows a part of it. */
+const LEAST_ROWS = 24;
 const TASK_CALLS: TaskCalls = { prepare: prepareTask, start: startTask };
 import { attentionItems, dismiss as dismissAttention, emptyAttention, nextAttention, opened as openedAttention, runningCount, type AttentionItem, type Watched } from './attention';
+import { Dashboard } from './components/Dashboard';
+import { LOW_DEFAULT_PX, loadLowHeight, saveLowHeight, SplitBar } from './components/SplitBar';
 import { HostChoiceDialog } from './components/HostChoiceDialog';
 import { SettingsDialog, type AppearanceState } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
@@ -108,9 +126,9 @@ type DialogState =
   | { kind: 'add-host' }
   /** Needs attention (owner 2026-12-27): the sidebar entry, View → Needs Attention, or a notification. */
   | { kind: 'attention' }
-  /** Agent tasks (RTM F-70): the board, or the Start box when there are none yet. */
+  /** Start an agent (RTM F-70); `todo` when it is one from To do. */
   /** `folder`: where the open tab was when the box was asked for; null when no session is open. */
-  | { kind: 'tasks'; folder: string | null }
+  | { kind: 'tasks'; folder: string | null; todo: Todo | null }
   /** Send a secret (RTM F-92); `takeNow` when it opened from the warning on a paste. */
   | { kind: 'secret'; takeNow: boolean; folder: string | null }
   /** RTM F-57: Help → belayterm Guide, at a section when Help → Keyboard Shortcuts opened it. */
@@ -724,21 +742,48 @@ export function App(): JSX.Element {
     openSession(item.host, item.session);
     setPreferredWindowId(item.windowId);
   }
-  const tasksRunning = useMemo(() => taskCards(taskList.tasks, hosts).filter((card) => card.column === 'running').length, [taskList, hosts]);
 
-  function openTask(card: TaskCard): void {
+  /* The dashboard (DESIGN §5, board.ts): built from the same listings, and remembered here. */
+  const [marks, setMarks] = useState<Marks>(loadMarks);
+  const seenWindows = useRef(new Set<string>());
+  const [todos, setTodos] = useState<readonly Todo[]>(loadTodos);
+  const [layout, setLayout] = useState<BoardLayout>(loadBoardLayout);
+  const [lowHeight, setLowHeight] = useState<number | null>(loadLowHeight);
+  useEffect(() => {
+    setMarks((old) => nextMarks(old, hosts, taskList.tasks, seenWindows.current, Date.now()));
+  }, [hosts, taskList]);
+  useEffect(() => saveMarks(marks), [marks]);
+  useEffect(() => saveTodos(todos), [todos]);
+  const board = useMemo(() => buildBoard(hosts, taskList.tasks, marks, Date.now()), [hosts, taskList, marks]);
+  const agentsWorking = board.cards.filter((card) => card.column === 'working' && !card.silent).length;
+  /** Someone with no agents gets the terminal and nothing else. */
+  const hasBoard = board.cards.length + board.idle.length + todos.length > 0;
+  function chooseLayout(next: BoardLayout): void {
+    setLayout(next);
+    saveBoardLayout(next);
+  }
+  function showAgents(): void {
+    if (!hasBoard) {
+      void openWithFolder({ kind: 'tasks', todo: null });
+      return;
+    }
+    if (layout === 'terminal') chooseLayout('both');
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.bt-dash__open:not(:disabled), .bt-dash__new')?.focus());
+  }
+
+  function openCard(card: AgentCard): void {
     if (card.target === null) return;
-    setDialog(null);
-    const { host, session } = card.target;
+    if (layout === 'agents') chooseLayout('both');
+    const { host, session, windowId } = card.target;
     const current = attachmentRef.current;
     if (current !== null && current.hostId === host.id && current.sessionId === session.id && current.ended === null) {
       setAttention((state) => openedAttention(state, host.id, session.id));
-      selectWindow(card.task.windowId);
+      selectWindow(windowId);
       terminalRef.current?.focus();
       return;
     }
     openSession(host, session);
-    setPreferredWindowId(card.task.windowId);
+    setPreferredWindowId(windowId);
   }
 
   /** The agent is running: show it, so the user sees its first question. */
@@ -786,6 +831,10 @@ export function App(): JSX.Element {
     openWindows[0] ??
     null;
   watchedRef.current = live === null || activeWindow === null ? null : { hostId: live.hostId, sessionId: live.sessionId, windowId: activeWindow.id };
+  const openCardKey =
+    board.cards.find(
+      ({ target }) => target !== null && target.host.id === live?.hostId && target.session.id === live.sessionId && target.windowId === activeWindow?.id,
+    )?.key ?? null;
   const terminalWindows = (live?.windows ?? []).filter((window) => !detachedWindowIds.has(window.id));
 
   /**
@@ -793,7 +842,7 @@ export function App(): JSX.Element {
    * folder is only where it was started, and a key sent there could land in another project; it is
    * the fallback for when tmux does not say.
    */
-  async function openWithFolder(box: { kind: 'tasks' } | { kind: 'secret'; takeNow: boolean }): Promise<void> {
+  async function openWithFolder(box: { kind: 'tasks'; todo: Todo | null } | { kind: 'secret'; takeNow: boolean }): Promise<void> {
     const attachId = live?.attachId ?? null;
     const started = attached?.session.folder ?? null;
     const now = attachId === null || activeWindow === null ? null : await windowFolder(attachId, activeWindow.id);
@@ -1184,12 +1233,44 @@ export function App(): JSX.Element {
         folderLayouts={folderLayouts.layouts}
         onSaveFolderLayout={(host, layout) => folderLayouts.save(host.id, layout)}
         folderNotice={folderLayouts.notice}
-        tasksRunning={tasksRunning}
-        onShowTasks={() => void openWithFolder({ kind: 'tasks' })}
+        tasksRunning={agentsWorking}
+        onShowTasks={showAgents}
       />
       <SidebarResizer width={sidebarWidth} onResize={resizeSidebar} />
 
-      <main className="bt-main">
+      <main className="bt-main" data-layout={hasBoard ? layout : 'none'} style={{ '--bt-low-height': `${String(lowHeight ?? LOW_DEFAULT_PX)}px` } as CSSProperties}>
+        {hasBoard ? (
+          <Dashboard
+            board={board}
+            todos={todos}
+            openKey={openCardKey}
+            layout={layout}
+            now={Date.now()}
+            onOpen={openCard}
+            onDone={(card, done) => setMarks((old) => setDone(old, card.key, done))}
+            onForget={(card) => {
+              if (card.task === null) return;
+              void forgetTask(card.task.id).then((next) => {
+                if (next !== null) setTaskList(next);
+              });
+            }}
+            onNewTask={() => void openWithFolder({ kind: 'tasks', todo: null })}
+            onStartTodo={(todo) => void openWithFolder({ kind: 'tasks', todo })}
+            onRemoveTodo={(todo) => setTodos((old) => old.filter((each) => each.id !== todo.id))}
+            onLayout={chooseLayout}
+          />
+        ) : null}
+        {hasBoard && layout !== 'terminal' ? (
+          <SplitBar
+            layout={layout}
+            height={lowHeight}
+            onResize={(px) => {
+              setLowHeight(px);
+              saveLowHeight(px);
+            }}
+            onLayout={chooseLayout}
+          />
+        ) : null}
         <SessionHeader
           host={attached?.host ?? null}
           session={attached?.session ?? null}
@@ -1285,6 +1366,7 @@ export function App(): JSX.Element {
               attachCalls.resize(live.attachId, columns, rows);
             }
           }}
+          leastRows={hasBoard && layout !== 'terminal' ? LEAST_ROWS : 0}
           biggerElsewhere={live?.biggerElsewhere ?? false}
           onFitHere={() => {
             if (live?.attachId !== null && live?.attachId !== undefined) {
@@ -1321,20 +1403,22 @@ export function App(): JSX.Element {
       ) : null}
 
       {dialog?.kind === 'tasks' ? (
-        <AgentTasksPanel
+        <StartAgent
           list={taskList}
           hosts={hosts}
           currentHostId={attachment?.hostId ?? null}
           currentFolder={dialog.folder}
-          now={Date.now()}
+          startWith={dialog.todo}
           calls={TASK_CALLS}
-          onStarted={(task) => void taskStarted(task)}
-          onOpen={openTask}
-          onForget={(task) =>
-            void forgetTask(task.id).then((next) => {
-              if (next !== null) setTaskList(next);
-            })
-          }
+          onPutAside={(task) => {
+            setTodos((old) => [...old, { ...task, id: crypto.randomUUID() }]);
+            setDialog(null);
+          }}
+          onStarted={(task) => {
+            const { todo } = dialog;
+            if (todo !== null) setTodos((old) => old.filter((each) => each.id !== todo.id));
+            void taskStarted(task);
+          }}
           onClose={() => setDialog(null)}
         />
       ) : null}

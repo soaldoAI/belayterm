@@ -189,14 +189,16 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
   },
   {
     id: 'agent-tasks',
-    title: 'Agent tasks: start a coding agent',
-    keywords: ['start an agent', 'new task', 'claude code', 'codex', 'gemini', 'board', 'worktree', 'branch', 'brief', 'prompt', 'starter', 'todo', 'kanban'],
+    title: 'The dashboard: start agents and see how they are doing',
+    keywords: ['start an agent', 'new task', 'claude code', 'codex', 'gemini', 'board', 'dashboard', 'columns', 'ready to check', 'small terminal', 'worktree', 'branch', 'brief', 'prompt', 'starter', 'todo', 'kanban'],
     blocks: [
-      p('Press Agent tasks in the sidebar, say what the agent should do, and press Start (or Ctrl+Enter, ⌘+Enter on a Mac). The folder is the one your open tab is in, and the agent the one you used last. The agent runs in tmux on your server, so it keeps going when you close belayterm.'),
+      p('As soon as an agent runs in a session on a connected host, the dashboard shows it, whoever started it. Working: busy now. Needs you: it waits for you, or failed. Ready to check: it stopped after work. Done: only you put something there, with Mark done. Cards move by themselves; click one to open its window under the dashboard. An agent that gave no sign for ten minutes is listed as Silent, because belayterm cannot tell if it works; one that was not seen working is under "idle" at the bottom.'),
+      p('Drag the bar above the terminal to make it taller or shorter. Full size gives it the whole window, Show agents brings the dashboard back, and Hide leaves only the agents. A small terminal shows part of the screen and follows the cursor, so the session itself does not shrink.'),
+      p('To start an agent, press New task (or Agents in the sidebar when there are none yet), say what the agent should do, and press Start (or Ctrl+Enter, ⌘+Enter on a Mac). The folder is the one your open tab is in, and the agent the one you used last. The agent runs in tmux on your server, so it keeps going when you close belayterm.'),
       p('Before you can press Start, belayterm shows the exact commands it will run. If something is missing on the server (the folder, tmux, or the agent itself) it says so, and what to do. Claude Code, Codex and Gemini can be started; install and sign in to the agent on the server first.'),
       p('When the folder is a git project, the agent gets its own branch and its own copy of the project, next to the original: two agents never edit the same files, and yours are left alone. The copy starts from your last commit, so commit first if the agent needs your latest changes. Switch this off under More options. belayterm never replaces a branch or folder that is there, and never deletes one.'),
-      p('Once you have a task, Agent tasks opens a board: Running, Needs you (waiting, stopped and ready to check, or failed) and Done. Cards move by themselves; click one to open its window. "Window closed" means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove from list only tidies the board.'),
-      p('The agent asks for permission as it always does. The list of tasks is on this computer only; belayterm does not keep what you wrote to the agent. Anyone else with a login on that server may be able to see it among the running programs, so do not put passwords in it.'),
+      p('Put in To do keeps the task for later instead; press Start… on its card when you are ready. "Window closed" on a card means the window is gone, after a server restart for example, and belayterm cannot know how the task ended. Remove only takes the card off the dashboard.'),
+      p('The agent asks for permission as it always does. The list of tasks is on this computer only. belayterm keeps what you wrote only for tasks in To do, until you start or remove them. Anyone else with a login on that server may be able to see it among the running programs, so do not put passwords in it.'),
     ],
   },
   {

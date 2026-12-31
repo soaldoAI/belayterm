@@ -25,7 +25,7 @@ A desktop app for people who run work, and AI coding agents, in **tmux on remote
   anywhere, and refuses to connect to a server whose identity has changed.
 - **Free and open source** (MIT), for macOS, Windows and Linux.
 
-![belayterm: a connected host with its sessions grouped by project folder, one open in a terminal](docs/images/main-window.png)
+![belayterm: AI agents as cards in the columns To do, Working, Needs you, Ready to check and Done, with the open session in a terminal under them](docs/images/main-window.png)
 
 ## ⬇ Install belayterm
 
@@ -232,14 +232,17 @@ maintained, cross-platform, auditable one.
   never sees it. Pick Opus 5.6, Sonnet 5.6 or Haiku 5.5, and a monthly spend limit that
   belayterm enforces before each request. Secrets are blanked out before anything is sent,
   and AI only ever suggests: it never types, runs or changes anything. Off by default.
-- **Agent tasks: start a coding agent from one box.** Say what to do, press **Start**: Claude
-  Code, Codex or Gemini runs in tmux on your server, in its own git branch and folder so two
-  agents never edit the same files. The exact commands are shown first. A board shows which are
-  running, which may need you and which are done, and a click opens the window. belayterm adds
-  no option that skips an agent's own permission questions. Don't put passwords in a task: they
-  can be seen in the server's list of running programs.
+- **A dashboard of all your agents.** Every AI agent running in tmux on your connected servers is a
+  card: Working, Needs you, Ready to check, Done. Cards move by themselves, and a click opens the
+  agent's window in the terminal below, which you can resize, hide or give the whole window. Only
+  you mark work done. What belayterm cannot know, it says: an agent that has gone quiet is "Silent",
+  not "working".
 
-  ![Agent tasks: a board with Running, Needs you and Done](docs/images/agent-tasks.png)
+- **Start a coding agent from one box.** Press **New task**, say what to do, press **Start**: Claude
+  Code, Codex or Gemini runs in tmux on your server, in its own git branch and folder so two
+  agents never edit the same files. The exact commands are shown first. Or **Put in To do** and
+  start it later. belayterm adds no option that skips an agent's own permission questions. Don't
+  put passwords in a task: they can be seen in the server's list of running programs.
 
 - **Send a secret: keep keys out of the chat.** Copy an API key or password, press **Send a
   secret**, **Paste**, then **Send**. It goes over your SSH connection into the project's `.env`,

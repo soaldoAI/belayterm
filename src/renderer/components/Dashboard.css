@@ -1,0 +1,388 @@
+/* The dashboard (DESIGN §5). Cards and columns from the approved design, in the app's own tokens. */
+
+.bt-dash {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bt-bg);
+  font-size: 13px;
+}
+
+.bt-dash button {
+  font: inherit;
+  color: inherit;
+}
+
+.bt-dash__top,
+.bt-dash__foot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  padding: 0.5rem 0.75rem;
+}
+
+.bt-dash__foot {
+  padding-top: 0;
+  color: var(--bt-text-muted);
+  flex-wrap: wrap;
+  max-height: 5rem;
+  overflow: auto;
+}
+
+.bt-dash__top button,
+.bt-dash__foot button,
+.bt-dash__acts button,
+.bt-dash__more,
+.bt-dash__find {
+  flex: none;
+  min-height: 26px;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 6px;
+  background: var(--bt-bg);
+  color: var(--bt-text);
+  white-space: nowrap;
+}
+
+.bt-dash__top button,
+.bt-dash__foot button,
+.bt-dash__acts button,
+.bt-dash__more {
+  cursor: pointer;
+}
+
+.bt-dash__top button:hover,
+.bt-dash__foot button:hover,
+.bt-dash__acts button:hover,
+.bt-dash__more:hover {
+  background: var(--bt-bg-hover);
+}
+
+.bt-dash__top .bt-dash__new {
+  border-color: var(--bt-accent);
+  background: var(--bt-accent);
+  color: var(--bt-text-on-accent);
+  font-weight: 600;
+}
+
+.bt-dash__top .bt-dash__new:hover {
+  background: var(--bt-accent-hover);
+}
+
+.bt-dash__find {
+  width: 9.5rem;
+}
+
+.bt-dash__need {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 0.4rem 0 0.7rem;
+  border: 1px solid var(--bt-border);
+  border-radius: 8px;
+}
+
+.bt-dash__need[data-on='true'] {
+  border: 2px solid var(--bt-status-awaiting);
+}
+
+.bt-dash__count {
+  flex: none;
+  color: var(--bt-status-awaiting);
+}
+
+.bt-dash__calm,
+.bt-dash__who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-dash__calm,
+.bt-dash__silent {
+  color: var(--bt-text-muted);
+}
+
+.bt-dash__silent {
+  flex: none;
+}
+
+.bt-dash__columns {
+  position: relative;
+  display: grid;
+  /* One row, exactly the space: a long column scrolls inside itself. */
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0.4rem;
+  flex: 1;
+  min-height: 0;
+  padding: 0 0.6rem 0.5rem;
+  /* Only when the window is too narrow for every column's least width. */
+  overflow: auto hidden;
+}
+
+.bt-dash__column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--bt-border);
+  border-radius: 8px;
+  background: var(--bt-bg-sunken);
+}
+
+.bt-dash__column h3 {
+  flex: none;
+  margin: 0;
+  padding: 0.4rem 0.6rem 0.25rem;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.bt-dash__column h3 span {
+  font-weight: 400;
+  color: var(--bt-text-muted);
+}
+
+.bt-dash__column[data-hot='true'] h3 {
+  color: var(--bt-status-awaiting);
+}
+
+.bt-dash__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.15rem 0.4rem 0.45rem;
+  scrollbar-width: thin;
+  container-type: inline-size;
+}
+
+/* In a narrow column the name gets a line of its own: it is what tells the cards apart. */
+@container (max-width: 15rem) {
+  .bt-dash__line {
+    flex-wrap: wrap;
+    gap: 0 0.45rem;
+  }
+
+  .bt-dash__line strong {
+    flex: 1 0 100%;
+  }
+}
+
+.bt-dash__lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: 0 0.45rem;
+  align-items: start;
+}
+
+.bt-dash__card {
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--bt-border-strong);
+  border-radius: 8px;
+  background: var(--bt-bg-raised);
+  line-height: 1.35;
+}
+
+.bt-dash__card[data-state='needs-you'] {
+  border: 2px solid var(--bt-status-awaiting);
+}
+
+.bt-dash__card[data-failed='true'] {
+  border-color: var(--bt-status-failed);
+}
+
+.bt-dash__card[data-state='todo'],
+.bt-dash__card[data-state='silent'] {
+  border-style: dashed;
+}
+
+.bt-dash__card[data-state='todo'] {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.35rem 0.55rem 0;
+}
+
+.bt-dash__card[data-open='true'] {
+  background: var(--bt-bg-selected);
+  box-shadow: 0 0 0 2px var(--bt-accent);
+}
+
+.bt-dash__open {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bt-dash__open:disabled {
+  cursor: default;
+}
+
+.bt-dash__open:not(:disabled):hover {
+  background: color-mix(in srgb, var(--bt-text) 6%, transparent);
+}
+
+.bt-dash__line {
+  display: flex;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+.bt-dash__line strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bt-dash__project {
+  flex: 1 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--bt-text-muted);
+}
+
+.bt-dash__time {
+  flex: none;
+  color: var(--bt-text-muted);
+}
+
+.bt-dash__title,
+.bt-dash__state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.bt-dash__title {
+  font-weight: 600;
+}
+
+.bt-dash__state {
+  color: var(--bt-text-muted);
+}
+
+.bt-dash__card[data-state='working'] .bt-dash__state > span {
+  color: var(--bt-status-running);
+}
+
+.bt-dash__card[data-state='needs-you'] .bt-dash__state {
+  color: var(--bt-status-awaiting);
+  font-weight: 600;
+}
+
+.bt-dash__card[data-failed='true'] .bt-dash__state {
+  color: var(--bt-status-failed);
+}
+
+.bt-dash__card[data-state='done'] .bt-dash__state {
+  color: var(--bt-status-finished);
+}
+
+.bt-dash__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0 0.45rem 0.45rem;
+}
+
+.bt-dash__acts button {
+  padding-inline: 0.45rem;
+}
+
+.bt-dash__card[data-state='todo'] .bt-dash__acts {
+  padding: 0.25rem 0 0.45rem;
+}
+
+.bt-dash__quiet h4 {
+  margin: 0.35rem 0 0.3rem;
+  font-size: 13px;
+}
+
+.bt-dash__more {
+  margin: 0.1rem 0.45rem 0.4rem;
+}
+
+.bt-dash__none {
+  position: absolute;
+  inset: 4.5rem 0 auto;
+  margin: 0;
+  text-align: center;
+}
+
+.bt-dash__idle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.bt-dash__travelling {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+/* The bar between the agents and the terminal. */
+.bt-split {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.75rem;
+  border-top: 1px solid var(--bt-border);
+  background: var(--bt-bg-sunken);
+  font-size: 12px;
+}
+
+.bt-split__space {
+  flex: 1;
+}
+
+.bt-split__grip {
+  flex: 1;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.bt-split__grip::before {
+  content: '';
+  width: 4rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bt-border-strong);
+}
+
+.bt-split button {
+  min-height: 24px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--bt-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bt-split button:hover {
+  background: var(--bt-bg-hover);
+  color: var(--bt-text);
+}

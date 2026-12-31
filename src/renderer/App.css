@@ -6,8 +6,9 @@
   /* One row, exactly the window: a pane that outgrows it scrolls inside itself, never the app. */
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
-  overflow: hidden;
-  /* The containing block for absolutely positioned descendants, so overflow: hidden clips them too. */
+  /* clip, not hidden: focusing something low can still scroll a hidden box, and moved the whole app. */
+  overflow: clip;
+  /* The containing block for absolutely positioned descendants, so they are clipped too. */
   position: relative;
 }
 
@@ -36,6 +37,99 @@
 
 .bt-main > .bt-terminal {
   grid-row: 3;
+}
+
+/*
+ * With agents to show (DESIGN §5, "The dashboard"): they get the space, and the session is under
+ * them at its own height. The rows are numbered again because the ones above are pinned.
+ */
+.bt-main[data-layout='both'],
+.bt-main[data-layout='agents'],
+.bt-main[data-layout='terminal'] {
+  /* At most that height: in a short window the terminal gives way, and nothing is drawn over it. */
+  grid-template-rows: minmax(min(9rem, 25vh), 1fr) auto auto auto minmax(0, var(--bt-low-height)) auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bt-main[data-layout='terminal'] {
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+}
+
+.bt-main[data-layout='agents'] {
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto auto;
+}
+
+.bt-main > .bt-dash {
+  grid-row: 1;
+}
+
+.bt-main > .bt-split {
+  grid-row: 2;
+}
+
+.bt-main:not([data-layout='none']) > .bt-session-header {
+  grid-row: 3;
+}
+
+.bt-main:not([data-layout='none']) > .bt-tabstrip {
+  grid-row: 4;
+}
+
+.bt-main:not([data-layout='none']) > .bt-terminal {
+  grid-row: 5;
+}
+
+.bt-main:not([data-layout='none']) > .bt-local {
+  grid-row: 6;
+}
+
+/* Hidden, not taken away: the session stays open, and its screen is kept. */
+.bt-main[data-layout='agents'] > :is(.bt-session-header, .bt-tabstrip, .bt-terminal) {
+  display: none;
+}
+
+/* A wide window has room for both beside each other. */
+@media (min-width: 110rem) {
+  .bt-main[data-layout='both'] {
+    grid-template-columns: minmax(0, 1fr) minmax(26rem, 36%);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  }
+
+  .bt-main[data-layout='both'] > .bt-dash {
+    grid-row: 1 / -1;
+  }
+
+  .bt-main[data-layout='both'] > :not(.bt-dash) {
+    grid-column: 2;
+    border-left: 1px solid var(--bt-border);
+  }
+
+  .bt-main[data-layout='both'] > .bt-split {
+    grid-row: 1;
+  }
+
+  .bt-main[data-layout='both'] > .bt-split .bt-split__grip {
+    visibility: hidden;
+  }
+
+  .bt-main[data-layout='both'] > .bt-session-header {
+    grid-row: 2;
+    /* Beside the agents there is no room for the name and every button in one line. */
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+
+  .bt-main[data-layout='both'] > .bt-tabstrip {
+    grid-row: 3;
+  }
+
+  .bt-main[data-layout='both'] > .bt-terminal {
+    grid-row: 4;
+  }
+
+  .bt-main[data-layout='both'] > .bt-local {
+    grid-row: 5;
+  }
 }
 
 /*

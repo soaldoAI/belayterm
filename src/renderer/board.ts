@@ -239,7 +239,7 @@ export function matches(card: Pick<AgentCard, 'name' | 'project' | 'title' | 'pl
 export function howLong(since: number, now: number): string {
   if (since === 0) return '';
   const minutes = Math.floor(Math.max(0, now - since) / 60_000);
-  if (minutes < 1) return 'just now';
+  if (minutes < 1) return 'now';
   if (minutes < 60) return `${String(minutes)} min`;
   const hours = Math.floor(minutes / 60);
   return hours < 48 ? `${String(hours)} h` : `${String(Math.floor(hours / 24))} days`;

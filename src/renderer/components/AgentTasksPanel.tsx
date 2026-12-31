@@ -1,5 +1,5 @@
 /**
- * Agent tasks (RTM F-70, F-72, F-87): the board, and the "Start an agent" box.
+ * The "Start an agent" box (RTM F-70, F-72, F-87). What is started shows on the dashboard.
  *
  * The box asks one question and fills in the rest. The commands under it are main's, made from
  * these fields and shown before Start can be pressed; any change to a field takes them away
@@ -9,8 +9,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { TASK_AGENTS, type TaskAgent, type TaskBranch, type TaskList, type TaskPlan, type TaskPrepareResult, type TaskProblem, type TaskRecord, type TaskRequest, type TaskStartResult } from '../../shared/ipc';
 import { briefProblem, MAX_TASK_TITLE, tidyBrief } from '../../shared/task-brief';
-import { ago } from '../attention';
-import { AGENT_NAMES, BRIEF_TEXT, COLUMNS, INSTALL, prepareProblemText, STARTERS, startProblemText, taskCards, type TaskCard, type TaskState } from '../tasks';
+import { AGENT_NAMES, BRIEF_TEXT, INSTALL, prepareProblemText, STARTERS, startProblemText } from '../tasks';
+import { secretIn } from '../secret-shapes';
 import type { Host } from '../types';
 import { Dialog } from './Dialog';
 import { FolderBox } from './FolderBox';
@@ -22,35 +22,31 @@ export interface TaskCalls {
   start: (planId: string) => Promise<TaskStartResult>;
 }
 
-interface AgentTasksPanelProps {
+/** What the box starts with: a task from To do. */
+export interface StartWith {
+  brief: string;
+  hostId: string;
+  folder: string;
+  agent: TaskAgent;
+}
+
+interface StartAgentProps {
   list: TaskList;
   hosts: readonly Host[];
   /** The host whose session is open: the first guess before there are last choices. */
   currentHostId: string | null;
   /** And that session's folder: where the user is working is the likeliest project. */
   currentFolder?: string | null;
-  now: number;
+  /** A task from To do, to start now. */
+  startWith?: StartWith | null;
+  /** "Put in To do". Not offered for a task that came from there. */
+  onPutAside?: (task: StartWith) => void;
   calls: TaskCalls;
   onStarted: (task: TaskRecord) => void;
-  onOpen: (card: TaskCard) => void;
-  /** Off belayterm's list only. */
-  onForget: (task: TaskRecord) => void;
   onClose: () => void;
   /** How long typing has to stop before the server is asked. Tests pass 0. */
   settleMs?: number;
 }
-
-const GLYPH: Readonly<Record<TaskState, string>> = {
-  running: '●',
-  quiet: '●',
-  awaiting: '◆',
-  stopped: '■',
-  failed: '✕',
-  finished: '✓',
-  ended: '–',
-  closed: '–',
-  unknown: '–',
-};
 
 /** The folders a host's sessions are in, home last: a project is the likelier choice. */
 export function taskFolders(host: Host | undefined): string[] {
@@ -91,7 +87,7 @@ type Check =
   | { state: 'ready'; plan: TaskPlan }
   | { state: 'problem'; problem: TaskProblem };
 
-function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX.Element {
+export function StartAgent(props: StartAgentProps): JSX.Element {
   const { list, calls, settleMs = 700 } = props;
   const { last } = list;
   const connected = props.hosts.filter((host) => host.state === 'connected');
@@ -100,14 +96,14 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
     (on === props.currentHostId ? here : null) ?? taskFolders(connected.find((host) => host.id === on))[0] ?? '~';
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
-  const [brief, setBrief] = useState('');
+  const [brief, setBrief] = useState(props.startWith?.brief ?? '');
   const [hostId, setHostId] = useState<string>(
-    () => [here === null ? last?.hostId : null, props.currentHostId, last?.hostId, connected[0]?.id].find((each) => connected.some((host) => host.id === each)) ?? '',
+    () => [props.startWith?.hostId, here === null ? last?.hostId : null, props.currentHostId, last?.hostId, connected[0]?.id].find((each) => connected.some((host) => host.id === each)) ?? '',
   );
   const [folder, setFolder] = useState<string>(() =>
-    last !== null && last.hostId === hostId && (here === null || hostId !== props.currentHostId) ? last.folder : likelyFolder(hostId),
+    props.startWith?.hostId === hostId ? props.startWith.folder : last !== null && last.hostId === hostId && (here === null || hostId !== props.currentHostId) ? last.folder : likelyFolder(hostId),
   );
-  const [agent, setAgent] = useState<TaskAgent>(last?.agent ?? 'claude-code');
+  const [agent, setAgent] = useState<TaskAgent>(props.startWith?.agent ?? last?.agent ?? 'claude-code');
   const [title, setTitle] = useState('');
   const [ownBranch, setOwnBranch] = useState(last?.ownBranch ?? true);
   const [check, setCheck] = useState<Check>({ state: 'idle' });
@@ -158,7 +154,7 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
         wide
         onDismiss={props.onClose}
         footer={
-          <button type="button" className="bt-button bt-button--primary" onClick={props.onCancel}>
+          <button type="button" className="bt-button bt-button--primary" onClick={props.onClose}>
             OK
           </button>
         }
@@ -210,9 +206,27 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
       onDismiss={props.onClose}
       footer={
         <>
-          <button type="button" className="bt-button" onClick={props.onCancel} disabled={starting}>
+          <button type="button" className="bt-button" onClick={props.onClose} disabled={starting}>
             Cancel
           </button>
+          {props.onPutAside !== undefined && (props.startWith ?? null) === null ? (
+            <button
+              type="button"
+              className="bt-button bt-tasks__aside"
+              title="Keeps it on the dashboard, saved with its text on this computer. Nothing starts until you press Start there."
+              disabled={!ready || starting}
+              onClick={() => {
+                // To do is kept on disk with its text, and a key or password never is (CLAUDE.md, security rule 1).
+                if (secretIn(tidied) !== null) {
+                  setStartError('Not put in To do: this looks like it holds a key or password, and To do is saved on this computer. Take it out first.');
+                  return;
+                }
+                props.onPutAside?.({ brief: tidied, hostId, folder: where, agent });
+              }}
+            >
+              Put in To do
+            </button>
+          ) : null}
           <button type="submit" form={`${id}-form`} className="bt-button bt-button--primary bt-tasks__start" disabled={check.state !== 'ready' || starting}>
             {starting ? 'Starting…' : 'Start'}
           </button>
@@ -371,106 +385,6 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
           </label>
         </details>
       </form>
-    </Dialog>
-  );
-}
-
-function Card({ card, now, onOpen, onForget }: { card: TaskCard; now: number } & Pick<AgentTasksPanelProps, 'onOpen' | 'onForget'>): JSX.Element {
-  const { task, state, text } = card;
-  const started = ago(task.startedAt, now);
-  const body = (
-    <>
-      <span className="bt-taskcard__title">{task.title}</span>
-      <span className="bt-taskcard__place">
-        {task.hostId} · {task.folder}
-      </span>
-      <span className="bt-taskcard__agent">{AGENT_NAMES[task.agent]}</span>
-      <span className="bt-taskcard__state">
-        <span className="bt-taskcard__glyph" aria-hidden="true">
-          {GLYPH[state]}
-        </span>
-        <span>
-          {text} · started {started === 'just now' ? started : `${started} ago`}
-        </span>
-      </span>
-    </>
-  );
-  return (
-    <li className="bt-taskcard" data-state={state}>
-      {card.target === null ? (
-        <div className="bt-taskcard__main">{body}</div>
-      ) : (
-        <button type="button" className="bt-taskcard__main bt-taskcard__open" title="Open its window" onClick={() => onOpen(card)}>
-          {body}
-        </button>
-      )}
-      {state === 'running' || state === 'quiet' || state === 'awaiting' ? null : (
-        <button
-          type="button"
-          className="bt-textbutton bt-taskcard__forget"
-          aria-label={`Remove ${task.title} from this list`}
-          title="Takes it off this list only. Its window, branch and folder stay on the server."
-          onClick={() => onForget(task)}
-        >
-          Remove from list
-        </button>
-      )}
-    </li>
-  );
-}
-
-export function AgentTasksPanel(props: AgentTasksPanelProps): JSX.Element {
-  const [starting, setStarting] = useState(props.list.tasks.length === 0);
-  if (starting) {
-    return <StartAgent key="start" {...props} onCancel={() => (props.list.tasks.length === 0 ? props.onClose() : setStarting(false))} />;
-  }
-  const cards = taskCards(props.list.tasks, props.hosts);
-  const unknown = cards.filter((card) => card.column === null);
-  const draw = (card: TaskCard): JSX.Element => <Card key={card.task.id} card={card} now={props.now} onOpen={props.onOpen} onForget={props.onForget} />;
-  return (
-    <Dialog
-      key="board"
-      title="Agent tasks"
-      board
-      onDismiss={props.onClose}
-      footer={
-        <button type="button" className="bt-button" onClick={props.onClose}>
-          Close
-        </button>
-      }
-    >
-      <div className="bt-tasks">
-        <div className="bt-tasks__top">
-          <span>This list is on your computer only. The agents run in tmux on your servers.</span>
-          <button type="button" className="bt-button bt-button--primary bt-tasks__new" data-autofocus onClick={() => setStarting(true)}>
-            + New task
-          </button>
-        </div>
-        <div className="bt-tasks__columns">
-          {COLUMNS.map((column) => {
-            const own = cards.filter((card) => card.column === column.id);
-            return (
-              <section key={column.id} className="bt-tasks__column" data-column={column.id} aria-label={`${column.title}, ${String(own.length)}`}>
-                <h3>
-                  {column.title} <span>{own.length}</span>
-                </h3>
-                {own.length === 0 ? <p className="bt-tasks__none">{column.empty}</p> : <ul>{own.map(draw)}</ul>}
-              </section>
-            );
-          })}
-        </div>
-        {unknown.length > 0 ? (
-          <section className="bt-tasks__unknown" aria-label={`Cannot tell right now, ${String(unknown.length)}`}>
-            <h3>
-              Cannot tell right now <span>{unknown.length}</span>
-            </h3>
-            <ul>{unknown.map(draw)}</ul>
-          </section>
-        ) : null}
-        <p className="bt-settings__note">
-          A card moves by itself, from what its window shows. &ldquo;May be waiting&rdquo; is a guess. Click a card to open its window.
-        </p>
-      </div>
     </Dialog>
   );
 }

@@ -106,6 +106,14 @@ describe('what is not known is not made up', () => {
     expect(buildBoard(away, [task()], marks, 0)).toEqual({ cards: [], idle: [], unreachable: 1 });
   });
 
+  it('does not jump while a new listing is on its way, and claims nothing before the first one', () => {
+    const { marks } = after([{ status: 'running' }], [task()]);
+    expect(buildBoard([host([{ status: 'running' }], { sessionsStatus: 'loading' })], [task()], marks, 0).cards).toMatchObject([{ column: 'working' }]);
+    for (const sessionsStatus of ['loading', 'timed-out'] as const) {
+      expect(buildBoard([host([], { sessionsStatus })], [task()], marks, 0)).toMatchObject({ cards: [], unreachable: 1 });
+    }
+  });
+
   it('a window that is gone loses its mark; a task whose window is gone says so', () => {
     const { marks } = after([{ status: 'running' }]);
     expect(nextMarks(marks, [host([])], [], new Set(), 0)).toEqual({});

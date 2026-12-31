@@ -111,7 +111,7 @@ interface SidebarProps {
   onSaveFolderLayout?: (host: Host, layout: FolderLayout) => void;
   /** Said when a folder change could not be saved for next time. */
   folderNotice?: string | null;
-  /** Agent tasks (RTM F-70): how many are running, and opening the board. */
+  /** The dashboard (RTM F-96): how many agents work, and going to it. */
   tasksRunning?: number;
   onShowTasks?: () => void;
 }
@@ -724,10 +724,10 @@ export function Sidebar({
           type="button"
           className="bt-attention-entry bt-tasks-entry"
           onClick={onShowTasks}
-          title="Start a coding agent on one of your servers, and see how each one is doing"
+          title="Every coding agent on your connected servers, and how each one is doing"
         >
-          <span>Agent tasks</span>
-          {(tasksRunning ?? 0) > 0 ? <span className="bt-tasks-entry__count">{String(tasksRunning)} running</span> : null}
+          <span>Agents</span>
+          {(tasksRunning ?? 0) > 0 ? <span className="bt-tasks-entry__count">{String(tasksRunning)} working</span> : null}
         </button>
       ) : null}
 
