@@ -102,7 +102,8 @@ import { APP_ORIGIN } from '../app-protocol.js';
 import { devServerUrl, isDevelopment } from '../env.js';
 import { createHostService, parseHostId, type HostService } from '../ssh/host-service.js';
 import { asNewHost } from '../host-files.js';
-import { ENV_NAME, parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { ENV_NAME, MAX_SESSION_FOLDER_LENGTH, parseSessionFolder, parseSessionName, pastedImageName } from '../tmux/commands.js';
+import { planFolderSearch } from '../folder-search.js';
 import { readPictureHeader } from '../dropped-image.js';
 import { parseExternalUrl } from '../external-url.js';
 import { LocalTerminals } from '../local-terminals.js';
@@ -1066,6 +1067,18 @@ function handleFoldersGet(event: IpcMainInvokeEvent, ...args: unknown[]): Folder
   return folderLayoutControl.get();
 }
 
+/** A listed host and a box's text. What it stands for is worked out here; the text is never a command. */
+function handleFoldersFind(event: IpcMainInvokeEvent, ...args: unknown[]): Promise<string[] | null> {
+  assertTrustedSender(event);
+  assertArgumentCount('folders:find', args, 2);
+  const id = listedHostId('folders:find', args.slice(0, 1));
+  if (typeof args[1] !== 'string' || args[1].length > MAX_SESSION_FOLDER_LENGTH) {
+    throw new Error('IPC rejected: folders:find expects text of at most 1024 characters');
+  }
+  const search = planFolderSearch(args[1]);
+  return search === null ? Promise.resolve([]) : hostService().findFolders(id, search);
+}
+
 /** A listed host and one whole layout that passes the shared check; nothing partial is kept. */
 function handleFoldersSet(event: IpcMainInvokeEvent, ...args: unknown[]): void {
   assertTrustedSender(event);
@@ -1506,6 +1519,7 @@ const INVOKE_HANDLERS = {
   'approvals:answer': handleApprovalsAnswer,
   'folders:get': handleFoldersGet,
   'folders:set': handleFoldersSet,
+  'folders:find': handleFoldersFind,
   'tasks:get': handleTasksGet,
   'tasks:prepare': handleTasksPrepare,
   'tasks:start': handleTasksStart,

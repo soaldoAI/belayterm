@@ -13,6 +13,7 @@ import { ago } from '../attention';
 import { AGENT_NAMES, BRIEF_TEXT, COLUMNS, INSTALL, prepareProblemText, STARTERS, startProblemText, taskCards, type TaskCard, type TaskState } from '../tasks';
 import type { Host } from '../types';
 import { Dialog } from './Dialog';
+import { FolderBox } from './FolderBox';
 import { isValidFolder } from './NewSessionForm';
 import './AgentTasksPanel.css';
 
@@ -270,23 +271,16 @@ function StartAgent(props: AgentTasksPanelProps & { onCancel: () => void }): JSX
           </label>
           <label className="bt-tasks__folderfield">
             <span>Folder</span>
-            <input
+            <FolderBox
               className="bt-tasks__folder"
+              hostId={hostId}
               value={folder}
-              list={`${id}-folders`}
+              onChange={edit(setFolder)}
+              known={taskFolders(host)}
               placeholder="~"
-              maxLength={1024}
-              autoComplete="off"
-              spellCheck={false}
               disabled={starting}
-              aria-invalid={!folderOk}
-              onChange={(event) => edit(setFolder)(event.target.value)}
+              invalid={!folderOk}
             />
-            <datalist id={`${id}-folders`}>
-              {taskFolders(host).map((known) => (
-                <option key={known} value={known} />
-              ))}
-            </datalist>
           </label>
           <label>
             <span>Agent</span>

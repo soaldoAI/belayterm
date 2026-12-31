@@ -309,6 +309,49 @@ export function newSessionInFolderCommand(name: SessionName): RemoteCommand {
   );
 }
 
+/** What a folder search may look at: folders right inside one, its hidden ones too, or by name further down. */
+export type FolderSearchKind = 'inside' | 'inside-hidden' | 'below';
+
+/** The most folders the server names for one search. The page is shown fewer (folder-search.ts). */
+export const MAX_FOLDERS_FOUND = 200;
+const SEARCH_DEPTH = 4;
+
+/**
+ * Names folders on the server, for the Folder boxes (owner 2026-12-31: "search like we do in
+ * linux"). Reads names only and changes nothing. Folder and pattern arrive on stdin, one line
+ * each, never in the command.
+ *
+ * `[ -d ]` keeps links to folders and drops links to files; and since it is asked of each line,
+ * a name with a newline in it, which arrives as two lines, is dropped too. Below: hidden folders
+ * and node_modules are not entered, or a search of a home folder would be mostly those. Stopping
+ * at the cap ends `find` as well, at its next line.
+ */
+export function findFoldersCommand(kind: FolderSearchKind): RemoteCommand {
+  const find = {
+    inside: 'find . -mindepth 1 -maxdepth 1 -name ".*" -prune -o -iname "$p" -print',
+    'inside-hidden': 'find . -mindepth 1 -maxdepth 1 -iname "$p" -print',
+    below: `find . -mindepth 1 -maxdepth ${String(SEARCH_DEPTH)} "(" -name ".*" -o -name node_modules ")" -prune -o -type d -iname "$p" -print`,
+  }[kind];
+  return forRemoteShell(
+    [
+      `IFS= read -r d || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      `IFS= read -r p || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      'case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/${d#??}";; esac',
+      `cd -- "$d" 2>/dev/null || exit ${String(NO_SUCH_FOLDER_EXIT)}`,
+      `${find} 2>/dev/null </dev/null | { n=0; while IFS= read -r f; do if [ -d "$f" ]; then printf "%s" "$f"; echo; n=$((n+1)); ` +
+        `if [ "$n" -ge ${String(MAX_FOLDERS_FOUND)} ]; then break; fi; fi; done; }`,
+    ].join('; '),
+  );
+}
+
+/** What that command reads: the folder to look in, and a `find` pattern. */
+export function findFoldersInput(folder: SessionFolder, pattern: string): Buffer {
+  if (parseSessionFolder(folder) === null || /[\p{Cc}\u2028\u2029]/u.test(pattern)) {
+    throw new Error('refusing to send a folder search that did not pass its checks');
+  }
+  return Buffer.from(`${folder}\n${pattern}\n`, 'utf8');
+}
+
 /** A pasted picture's name: local time, then `random` (8 hex digits, from main's crypto). */
 export function pastedImageName(now: Date, random: string): string {
   const two = (value: number): string => String(value).padStart(2, '0');

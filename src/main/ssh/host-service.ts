@@ -52,6 +52,7 @@ import {
   attachControlCommand,
   listSessionsCommand,
   newSessionCommand,
+  NO_SUCH_FOLDER_EXIT,
   newSessionInFolderCommand,
   sessionFolderInput,
   type SessionFolder,
@@ -72,6 +73,7 @@ import {
   type SessionName,
 } from '../tmux/commands.js';
 import { readCreateResult, readListResult, readWindowText, type RemoteResult, type WindowTextOutcome } from '../tmux/sessions.js';
+import { folderSearchCommand, parseFoundFolders, type FolderSearch } from '../folder-search.js';
 import type { PromptKey } from '../agents/approval-prompt.js';
 import {
   diskConfigFiles,
@@ -136,6 +138,8 @@ export interface HostService {
   checkTask(id: string, name: SessionName, agent: TaskAgent, folder: SessionFolder): Promise<TaskCommandOutcome>;
   /** Agent tasks: runs the one start script (tmux/commands.ts). Never connects. */
   startTask(id: string, start: TaskStart): Promise<TaskCommandOutcome>;
+  /** Folders on a CONNECTED host, for a Folder box. Never connects; reads names only. Null: could not tell. */
+  findFolders(id: string, search: FolderSearch): Promise<string[] | null>;
   /** Send a secret: is `.env` in this folder safe to write, and which names are in it. Never connects; changes nothing. */
   checkEnvFile(id: string, folder: SessionFolder, names: readonly string[]): Promise<RemoteOutcome>;
   /** Send a secret: saves the lines, on stdin only (tmux/commands.ts). Never connects. */
@@ -444,6 +448,8 @@ const TASK_CHECK_TIMEOUT_MS = 30_000;
 /** Checking out a large project into its own folder takes a while. */
 const TASK_START_TIMEOUT_MS = 180_000;
 /** One small file, read or written; generous for a slow link. */
+/** A box that is typed into: an answer later than this is no use to it. */
+const FIND_FOLDERS_TIMEOUT_MS = 10_000;
 const ENV_TIMEOUT_MS = 30_000;
 
 /**
@@ -752,6 +758,20 @@ export function createHostService(options: HostServiceOptions = {}): HostService
         return { ok: true, result: await connection.runWithInput(taskStartCommand(start.name), taskStartInput(start), TASK_START_TIMEOUT_MS) };
       } catch (error) {
         return { ok: false, problem: problemOf(error) };
+      }
+    },
+    async findFolders(id, search) {
+      const connection = known.has(id) ? manager.connection(id) : null;
+      if (connection === null) {
+        return null;
+      }
+      const { command, input } = folderSearchCommand(search);
+      try {
+        const result = await connection.runWithInput(command, input, FIND_FOLDERS_TIMEOUT_MS);
+        // No such folder is an answer too: nothing is in it.
+        return result.code === 0 ? parseFoundFolders(search, result.stdout) : result.code === NO_SUCH_FOLDER_EXIT ? [] : null;
+      } catch {
+        return null;
       }
     },
     async checkEnvFile(id, folder, names) {

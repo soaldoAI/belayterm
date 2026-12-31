@@ -338,6 +338,7 @@ const api: BelaytermApi = {
   folders: {
     get: () => invoke('folders:get') as Promise<FolderLayouts>,
     set: (hostId: string, layout: FolderLayout) => invoke('folders:set', hostId, layout) as Promise<void>,
+    find: (hostId: string, text: string) => invoke('folders:find', hostId, text) as Promise<string[] | null>,
   },
   // `start` carries a plan's id and nothing else: main holds what will run (agents/tasks.ts).
   tasks: {
