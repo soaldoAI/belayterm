@@ -57,6 +57,8 @@
 }
 
 .bt-tree {
+  /* Its visually-hidden labels are absolute: held here, they scroll with it and add no height to the app. */
+  position: relative;
   margin: 0;
   padding: 0.25rem 0;
   list-style: none;

@@ -181,7 +181,7 @@ async function windowsServer(clientPublic) {
   root(
     [
       'set -e',
-      'apk add --no-cache openssh-server tmux git >/dev/null',
+      'apk add --no-cache openssh-server tmux git procps >/dev/null',
       'ssh-keygen -A >/dev/null',
       'adduser -D alice',
       "sed -i 's/^alice:!/alice:*/' /etc/shadow",

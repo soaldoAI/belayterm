@@ -576,8 +576,9 @@ over the taskbar button (`badge.ts`, `setOverlayIcon`), 1 to 9 then 9+, read out
 waiting". No pop-up, no sound. A host that disconnects, fails to list, or leaves the config
 takes its share of the count with it.
 
-**Agent tasks (RTM F-70, F-72, F-87, first part built 2026-12-30):** the sidebar's "Agent tasks"
-entry opens a board, or, before the first task, the **Start an agent** box itself.
+**Agent tasks (RTM F-70, F-72, F-87, first part built 2026-12-30):** **New task** on
+the dashboard (below), or the sidebar's "Agents" entry while there are no agents yet, opens the
+**Start an agent** box.
 
 *The box* asks one question, "What should the agent do?". The folder is
 the one the open tab is in now (owner 2026-12-31), or the project itself when that tab is in a
@@ -613,21 +614,52 @@ and starting ends the start. Nothing on the server is ever replaced or deleted, 
 after the branch was made, both stay and the message says so. Each task is a tmux session of its
 own, with `remain-on-exit`, so its last screen can be read and finished or failed is tmux's own
 answer, not a guess. (tmux 3.2a on a busy server can lag: the window has ended and tmux has not yet
-said how. The card then says exactly that, under Done, until tmux does.)
-
-*The board* has Running, Needs you (may be waiting, or failed) and Done. Cards are placed from
-the session listing already made (`src/renderer/tasks.ts`), by session id **and** creation time,
-because tmux uses ids again after a restart. A window that is gone is "window closed; how it
-ended is not known", never "finished". A task on a server that is not connected is in no column
-but under "Cannot tell right now". Times are since the start, the one time known for certain.
+said how. The card then says exactly that, under Ready to check, until tmux does.)
 
 *Kept*, in `preferences.json` on this computer only: title (secret-shaped text blanked), host
 alias, agent, folder, branch, session and window ids, start time, and the last choices; at most
 200 tasks. **The brief is not kept**: it can hold anything the user pastes and nothing here needs
-it. That is why there is no "To do" column and no "run again" yet.
+it. That is why there is no "run again" yet. A task the user puts in To do is the exception, and is
+kept on purpose (below).
 
-Not built yet: To do, templates, schedules, "Produced", reviews, cost, limits and clean-up of
+Not built yet: templates, schedules, "Produced", reviews, cost, limits and clean-up of
 finished folders.
+
+**The dashboard (RTM F-96, step 2; design approved by the owner 2026-12-31):** agents take most of
+the window and the session is under them. It replaces the Agent tasks board. The rules are
+`src/renderer/board.ts`, apart from the drawing so that what a card may claim is tested.
+
+*Which cards.* Every window on a connected host with a known agent in it, whoever started it, and
+every task started here. Built from the session listing already made: nothing more is asked of a
+server. A task is matched to its window by session id **and** creation time, because tmux uses ids
+again after a restart.
+
+*Columns.* **To do**: put there by the user, not started. **Working**, with the agents that gave no
+sign for ten minutes apart, as "Silent: can't tell if working", and out of its count. **Needs you**:
+waiting or failed. **Ready to check**: stopped or ended after work. **Done**: only what the user marked
+done; it goes back by "Move back", or by itself when the agent works again. Needs you and Ready to
+check have the longest wait first, with unknown times last.
+
+*Not known is said, not guessed.* An agent that is open and was never seen working is "idle", named
+behind a button. A change that happened while belayterm was closed has no time. A window that is gone
+is "closed; how it ended is not known". Tasks on servers that are not connected are only counted. What
+an agent is doing now, who started it and its helpers need the detailed updates of a later step, so
+the cards leave them out and the Family tree view waits for that step.
+
+*Nothing acts by itself.* A click on a card opens its window; the terminal never switches otherwise.
+"Start…" in To do opens the Start box with its commands shown, as for any task. A card that changes
+column travels there in 450 ms, not at all with reduced motion.
+
+*The terminal* under it is 260 px by default, resized with its bar or the arrow keys, at full size, or
+hidden (the session stays open). On windows of 110 rem and wider it is beside the agents. The choice is
+kept and never changed by belayterm. In a small space the session **keeps 24 rows** and scrolls to its
+cursor, so a click on a card does not shrink a session to ten rows, for the agent or a colleague.
+Without agents or tasks there is no dashboard, only the terminal.
+
+*Kept*, in the window's own storage on this computer: per window the last status and when, whether it
+was seen working, and the user's Done; the layout; and To do items **with their full text**, until
+started or removed. The button says so, and a text that looks like it holds a key or password is
+refused (`secret-shapes.ts`, which cannot know every password).
 
 **Needs attention (owner 2026-12-27, changing the "no pop-up" above on his word):** one list,
 from the sidebar's "Needs attention" entry or View → Needs Attention, of every window on a

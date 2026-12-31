@@ -52,6 +52,12 @@ interface TerminalPaneProps {
   feed: TerminalFeed;
   theme: ITheme;
   onInput: (windowId: string, data: string) => void;
+  /**
+   * The fewest rows to ask tmux for. In a small space (under the dashboard) the session keeps this
+   * many and is scrolled to its cursor: an agent's screen is unusable in ten rows, and a session
+   * shared with a colleague must not shrink because a card was clicked here.
+   */
+  leastRows?: number;
   /** The size, in cells, that fits the space the active terminal has. */
   onFit: (columns: number, rows: number) => void;
   /**
@@ -152,6 +158,9 @@ interface XtermViewProps {
   onText: (text: string, paste: (text: string) => void, refocus: () => void) => boolean;
   /** A link was clicked: `open` is false without ⌘ (macOS) or Ctrl, so a plain click only selects. */
   onLink: ((url: string, open: boolean) => void) | undefined;
+  /** Keep the cursor in view from the start, not only once the user types. */
+  follows: boolean;
+  leastRows: number;
 }
 
 /** ⌘ on a Mac, Ctrl elsewhere: a plain click in a terminal selects text, it never opens anything. */
@@ -199,7 +208,7 @@ export function scrollToCell(
   };
 }
 
-function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, onFit, onPicture, onDropFiles, onText, onLink }: XtermViewProps): JSX.Element {
+function XtermView({ window: tmuxWindow, active, scrolls, follows, leastRows, feed, theme, onInput, onFit, onPicture, onDropFiles, onText, onLink }: XtermViewProps): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const terminal = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -418,7 +427,8 @@ function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, 
       element.scrollTop = to.top;
     };
     showCursor();
-    let typed = false;
+    // Under the dashboard the user watches it work, so the view goes with the cursor until they scroll.
+    let typed = follows;
     const typing = current.onData(() => {
       typed = true;
       showCursor();
@@ -439,7 +449,7 @@ function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, 
       element.scrollLeft = 0;
       element.scrollTop = 0;
     };
-  }, [ready, scrolls, tmuxWindow.columns, tmuxWindow.rows]);
+  }, [ready, scrolls, follows, tmuxWindow.columns, tmuxWindow.rows]);
 
   useEffect(() => {
     if (ready && terminal.current !== null) {
@@ -485,7 +495,8 @@ function XtermView({ window: tmuxWindow, active, scrolls, feed, theme, onInput, 
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [ready, active]);
+    // Measured again when the least changes: the space may be the same and the answer is not.
+  }, [ready, active, leastRows]);
 
   return (
     <div
@@ -509,6 +520,7 @@ export function TerminalPane({
   theme,
   onInput,
   onFit,
+  leastRows = 0,
   biggerElsewhere = false,
   onFitHere,
   onPasteImage,
@@ -613,6 +625,7 @@ export function TerminalPane({
   const active = windows.find((candidate) => candidate.id === activeWindowId);
   const oversize =
     biggerElsewhere && active !== undefined && space !== null && (active.columns > space.columns || active.rows > space.rows);
+  const kept = !oversize && active !== undefined && space !== null && space.rows < leastRows && active.rows > space.rows;
   return (
     <section
       id={id}
@@ -652,13 +665,15 @@ export function TerminalPane({
             key={tmuxWindow.id}
             window={tmuxWindow}
             active={tmuxWindow.id === activeWindowId}
-            scrolls={oversize && tmuxWindow.id === activeWindowId}
+            scrolls={(oversize || kept) && tmuxWindow.id === activeWindowId}
+            follows={kept}
+            leastRows={leastRows}
             feed={feed}
             theme={theme}
             onInput={onInput}
             onFit={(columns, rows) => {
               setSpace((old) => (old?.columns === columns && old.rows === rows ? old : { columns, rows }));
-              onFit(columns, rows);
+              onFit(columns, Math.max(rows, leastRows));
             }}
             onPicture={onPicture}
             onDropFiles={onDropFiles}
